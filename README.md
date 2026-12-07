@@ -133,8 +133,10 @@ Don't use `tailscale funnel` for this: that makes it public.
 | Lichess API token | none | Optional, for faster Lichess downloads. Create one with no scopes |
 
 Resource use: Pawn takes about 9 ms per position on one core. Stockfish evaluations are cached per
-position and shared across games, so openings you repeat are only analysed once. SQLite grows by
-roughly 10–20 KB per analysed game.
+position and shared across games, so openings you repeat are only analysed once. The database grows by
+roughly 35 KB per analysed game (178 games ≈ 6 MB). The app uses about 250 MB of RAM when idle
+and peaked around 650 MB while analysing with 4 workers. Stockfish processes exit when there
+is nothing to analyse.
 
 ## How the analysis works
 
