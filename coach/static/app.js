@@ -123,7 +123,7 @@ function leakCards(leaks) {
       <div class="row">
         ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button>Drill</button></a>` : ""}
         <a href="#/play?fen=${encodeURIComponent(l.fen)}&color=${l.side}"><button>Play from here</button></a>
-        <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button class="ghost">Open game</button></a>
+        <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button>Open game</button></a>
       </div></div>`;
   }).join("")}</div>`;
 }

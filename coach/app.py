@@ -44,6 +44,15 @@ async def lifespan(_app):
 app = FastAPI(title="Pawn Coach", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def no_stale_assets(request, call_next):
+    """Make browsers revalidate the UI files so an update never runs against an old cached stylesheet."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 def _filters(color=None, tc=None, days=None, platform=None):
     return dict(color=color or None, tc=tc or None, days=int(days) if days else None, platform=platform or None)
 

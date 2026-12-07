@@ -197,3 +197,4 @@ td.r, th.r { text-align: right; }
 @media (prefers-reduced-motion: reduce) { .evalbar i { transition: none; } }
 /* results read as words, not badges */
 .tag.win, .tag.loss, .tag.draw { border: 0; padding: 0; font-weight: 600; }
+.leak .row { margin-top: auto; }
