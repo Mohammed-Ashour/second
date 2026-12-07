@@ -415,7 +415,7 @@ routes.play = async (_, params) => {
   const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: saved?.level || "club", over: false } : null;
   let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: "club", over: false };
   $view.innerHTML = `<h1>Play Pawn</h1><p class="sub">Pawn is a 1-million-parameter model that plays by instinct, without searching. At "Max" it also looks two moves ahead.</p>
-    <div class="boardpage"><div><div class="evalbar" title="Pawn's win estimate for White"><i id="p-eval"></i></div><div id="pboard"></div></div>
+    <div class="boardpage"><div><div class="evalbar" title="White's winning chances according to Stockfish"><i id="p-eval"></i></div><div id="pboard"></div></div>
     <div class="card">
       <div class="row" style="margin-bottom:12px">
         <label class="small">Level <select id="p-level">
@@ -448,7 +448,7 @@ routes.play = async (_, params) => {
     save();
     board.set({ fen: s.fen, legal: s.over || busy ? [] : s.legal, movable: s.over ? null : g.color, last: s.moves[s.moves.length - 1] || null, arrows: [] });
     board.setCheck(s.check);
-    document.getElementById("p-eval").style.width = `${s.pawn_wp_white * 100}%`;
+    document.getElementById("p-eval").style.width = `${(s.sf_wp_white ?? s.pawn_wp_white) * 100}%`;
     const ml = document.getElementById("p-moves");
     const startBlack = (g.start_fen || START).split(" ")[1] === "b";
     const startNo = +((g.start_fen || START).split(" ")[5] || 1);
@@ -479,7 +479,7 @@ routes.play = async (_, params) => {
 
   async function sync(engine) {
     busy = engine;
-    const s = await post("/api/play", { start_fen: g.start_fen, moves: g.moves, level: g.level, engine_move: engine });
+    const s = await post("/api/play", { start_fen: g.start_fen, moves: g.moves, level: g.level, engine_move: engine, evaluate: true });
     busy = false;
     render(s);
   }
@@ -522,10 +522,22 @@ routes.play = async (_, params) => {
     finish(g.color === "w" ? "0-1" : "1-0", "you resigned");
     render(state);
   };
-  document.getElementById("p-hint").onclick = () => {
+  document.getElementById("p-hint").onclick = async () => {
     if (!state || state.over) return;
-    board.setArrows(state.hints.slice(0, 3).map((h, i) => ({ uci: h.uci, color: YOURS, opacity: 0.9 - i * 0.25 })));
-    document.getElementById("p-hints").innerHTML = `Pawn's first instincts: ${state.hints.map((h) => `${san(h.san)} ${pct(h.prob)}`).join(", ")}.`;
+    const box = document.getElementById("p-hints");
+    box.textContent = "Asking Stockfish…";
+    try {
+      const h = await post("/api/hint", { fen: state.fen });
+      const top = h.best[0];
+      const arrows = h.best.filter((m) => m.loss < 0.03).map((m, i) => ({ uci: m.uci, color: BEST, opacity: i ? 0.45 : 0.9 }));
+      const p = h.pawn[0];
+      if (p && !arrows.some((a) => a.uci === p.uci)) arrows.push({ uci: p.uci, color: p.verdict === "good" ? YOURS : BAD, opacity: 0.55 });
+      board.setArrows(arrows);
+      const alts = h.best.slice(1).filter((m) => m.loss < 0.03);
+      box.innerHTML = `Stockfish plays ${san(top.san)} (${esc(top.score)})${alts.length ? `; ${alts.map((m) => san(m.san)).join(" and ")} ${alts.length > 1 ? "are" : "is"} about as good` : ""}.<br>
+        Pawn's first instinct is ${san(p.san)} (${pct(p.prob)} likely)${p.verdict === "good" ? ", which is fine here."
+          : `, which ${p.verdict === "mistake" ? "is a mistake" : "is dubious"}: it gives up ${pct(p.loss)} win chance (${esc(p.score)}).`}`;
+    } catch (e) { box.textContent = e.message; }
   };
 
   if (fresh) {

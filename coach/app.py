@@ -357,6 +357,7 @@ class PlayIn(BaseModel):
     moves: list[str] = []
     level: str = "strong"
     engine_move: bool = False
+    evaluate: bool = False  # add a quick Stockfish evaluation (for the win bar)
 
 
 def _board(start_fen: str | None, moves: list[str]) -> chess.Board:
@@ -372,7 +373,28 @@ def _board(start_fen: str | None, moves: list[str]) -> chess.Board:
         raise HTTPException(400, f"illegal position or move: {e}") from e
 
 
-def _state(b: chess.Board, start_fen: str | None) -> dict:
+def _wp(score: chess.engine.PovScore, color: chess.Color) -> float:
+    s = score.pov(color)
+    return (1.0 if s.mate() > 0 else 0.0) if s.is_mate() else cp_to_wp(s.score())
+
+
+def _score_text(score: chess.engine.PovScore, color: chess.Color) -> str:
+    s = score.pov(color)
+    if s.is_mate():
+        return f"mate in {abs(s.mate())}" if s.mate() > 0 else f"gets mated in {abs(s.mate())}"
+    return f"{s.score() / 100:+.2f}"
+
+
+def _sf_wp_white(b: chess.Board, depth: int = 12) -> float | None:
+    try:
+        with _interactive_lock:
+            info = _interactive._engine().analyse(b, chess.engine.Limit(depth=depth, time=1.0))
+        return _wp(info["score"], chess.WHITE)
+    except Exception:  # noqa: BLE001 - the bar falls back to Pawn's estimate
+        return None
+
+
+def _state(b: chess.Board, start_fen: str | None, evaluate: bool = False) -> dict:
     out = b.outcome(claim_draw=True)
     ((cands, v),) = service.pawn.analyse([b], top=3) if not out else [([], 0.5)]
     wp_white = v if b.turn == chess.WHITE else 1 - v
@@ -395,6 +417,7 @@ def _state(b: chess.Board, start_fen: str | None) -> dict:
         "result": out.result() if out else None,
         "reason": out.termination.name.lower().replace("_", " ") if out else None,
         "pawn_wp_white": wp_white,
+        "sf_wp_white": (wp_white if out else _sf_wp_white(b)) if evaluate else None,
         "hints": [{"uci": c.move.uci(), "san": b.san(c.move), "prob": c.prob} for c in cands],
     }
 
@@ -404,7 +427,44 @@ def play(body: PlayIn):
     b = _board(body.start_fen, body.moves)
     if body.engine_move and not b.is_game_over(claim_draw=True):
         b.push(service.pawn.choose(b, body.level))
-    return _state(b, body.start_fen)
+    return _state(b, body.start_fen, body.evaluate)
+
+
+@app.post("/api/hint")
+def hint(body: FenIn):
+    """Stockfish's top moves, plus Pawn's instinct checked by Stockfish."""
+    try:
+        b = chess.Board(body.fen)
+    except ValueError as e:
+        raise HTTPException(400, "bad FEN") from e
+    if b.is_game_over():
+        return {"best": [], "pawn": []}
+    me = b.turn
+    depth = min(int(body.depth or 16), 22)
+    try:
+        with _interactive_lock:
+            eng = _interactive._engine()
+            lines = eng.analyse(b, chess.engine.Limit(depth=depth, time=3.0), multipv=3)
+            best_wp = _wp(lines[0]["score"], me)
+            scored = {ln["pv"][0]: ln["score"] for ln in lines if ln.get("pv")}
+            (cands, _v), = service.pawn.analyse([b], top=3)
+            for c in cands:
+                if c.move not in scored:
+                    info = eng.analyse(b, chess.engine.Limit(depth=depth, time=2.0), root_moves=[c.move])
+                    scored[c.move] = info["score"]
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, str(e)) from e
+    best = [
+        {"uci": ln["pv"][0].uci(), "san": b.san(ln["pv"][0]), "score": _score_text(ln["score"], me),
+         "loss": max(0.0, best_wp - _wp(ln["score"], me))}
+        for ln in lines if ln.get("pv")
+    ]
+    pawn = []
+    for c in cands:
+        loss = max(0.0, best_wp - _wp(scored[c.move], me))
+        pawn.append({"uci": c.move.uci(), "san": b.san(c.move), "prob": c.prob, "score": _score_text(scored[c.move], me),
+                     "loss": loss, "verdict": "good" if loss < 0.03 else "dubious" if loss < 0.10 else "mistake"})
+    return {"best": best, "pawn": pawn, "depth": depth}
 
 
 class SaveIn(BaseModel):
