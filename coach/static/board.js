@@ -1,0 +1,260 @@
+// Minimal interactive chess board: click-click or drag, promotion picker, arrows, last move and check marks.
+// Legality comes from the server (a list of UCI moves), so there is no client-side move generator.
+
+const FILES = "abcdefgh";
+const PIECE_IMG = (p) => `/static/pieces/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`;
+
+export function parseFen(fen) {
+  const [placement, turn] = fen.split(" ");
+  const map = {};
+  let rank = 7, file = 0;
+  for (const ch of placement) {
+    if (ch === "/") { rank--; file = 0; }
+    else if (/\d/.test(ch)) file += +ch;
+    else { map[FILES[file] + (rank + 1)] = ch; file++; }
+  }
+  return { map, turn };
+}
+
+function squareOrder(orientation) {
+  const out = [];
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+    const rank = orientation === "w" ? 8 - r : r + 1;
+    const file = orientation === "w" ? f : 7 - f;
+    out.push(FILES[file] + rank);
+  }
+  return out;
+}
+
+function sqXY(sq, orientation) {
+  const f = FILES.indexOf(sq[0]), r = +sq[1] - 1;
+  return orientation === "w" ? [f + 0.5, 7 - r + 0.5] : [7 - f + 0.5, r + 0.5];
+}
+
+function arrowsSvg(arrows, orientation) {
+  if (!arrows || !arrows.length) return "";
+  const parts = arrows.map((a, i) => {
+    const [x1, y1] = sqXY(a.uci.slice(0, 2), orientation);
+    const [x2, y2] = sqXY(a.uci.slice(2, 4), orientation);
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    const ex = x2 - (dx / len) * 0.32, ey = y2 - (dy / len) * 0.32;
+    const color = a.color || "#3fb27f";
+    return `<marker id="ah${i}" markerWidth="3" markerHeight="3" refX="1.4" refY="1.5" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L3,1.5 L0,3 z" fill="${color}"/></marker>
+            <line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="${a.width || 0.16}"
+              stroke-linecap="round" opacity="${a.opacity || 0.85}" marker-end="url(#ah${i})"/>`;
+  });
+  return `<svg class="arrows" viewBox="0 0 8 8">${parts.join("")}</svg>`;
+}
+
+// Static board as an HTML string (for lists and cards).
+export function miniBoard(fen, orientation = "w", arrows = [], last = null) {
+  const { map } = parseFen(fen);
+  const cells = squareOrder(orientation).map((sq) => {
+    const dark = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 0;
+    const hl = last && (last.slice(0, 2) === sq || last.slice(2, 4) === sq) ? " last" : "";
+    const p = map[sq];
+    return `<div class="sq ${dark ? "dark" : "light"}${hl}">${p ? `<img src="${PIECE_IMG(p)}" alt="">` : ""}</div>`;
+  });
+  return `<div class="board mini">${cells.join("")}${arrowsSvg(arrows, orientation)}</div>`;
+}
+
+export class Board {
+  constructor(el, { orientation = "w", onMove = null } = {}) {
+    this.el = el;
+    this.orientation = orientation;
+    this.onMove = onMove;
+    this.fen = "8/8/8/8/8/8/8/8 w - - 0 1";
+    this.legal = [];
+    this.movable = null;
+    this.last = null;
+    this.arrows = [];
+    this.selected = null;
+    this.drag = null;
+    el.classList.add("board-wrap");
+    el.addEventListener("pointerdown", (e) => this._down(e));
+    window.addEventListener("pointermove", (e) => this._move(e));
+    window.addEventListener("pointerup", (e) => this._up(e));
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    this.render();
+  }
+
+  set({ fen, legal, movable, last, arrows } = {}) {
+    if (fen !== undefined) this.fen = fen;
+    if (legal !== undefined) this.legal = legal || [];
+    if (movable !== undefined) this.movable = movable;
+    if (last !== undefined) this.last = last;
+    if (arrows !== undefined) this.arrows = arrows || [];
+    this.selected = null;
+    this.render();
+  }
+
+  setOrientation(o) { this.orientation = o; this.render(); }
+  flip() { this.setOrientation(this.orientation === "w" ? "b" : "w"); }
+  setArrows(a) { this.arrows = a || []; this.render(); }
+
+  _targets(from) {
+    return this.legal.filter((u) => u.startsWith(from)).map((u) => u.slice(2, 4));
+  }
+
+  render() {
+    const { map, turn } = parseFen(this.fen);
+    this.map = map;
+    this.turn = turn;
+    const inCheck = this.checkSquare || null;
+    const targets = this.selected ? new Set(this._targets(this.selected)) : new Set();
+    const order = squareOrder(this.orientation);
+    const cells = order.map((sq, i) => {
+      const dark = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 0;
+      const cls = ["sq", dark ? "dark" : "light"];
+      if (this.last && (this.last.slice(0, 2) === sq || this.last.slice(2, 4) === sq)) cls.push("last");
+      if (this.selected === sq) cls.push("sel");
+      if (targets.has(sq)) cls.push(map[sq] ? "target occ" : "target");
+      if (inCheck === sq) cls.push("check");
+      const p = map[sq];
+      const fileLabel = i >= 56 ? `<span class="coord f">${sq[0]}</span>` : "";
+      const rankLabel = i % 8 === 0 ? `<span class="coord r">${sq[1]}</span>` : "";
+      const hidden = this.drag && this.drag.from === sq && this.drag.moved ? " style=\"opacity:.25\"" : "";
+      return `<div class="${cls.join(" ")}" data-sq="${sq}">${fileLabel}${rankLabel}${p ? `<img src="${PIECE_IMG(p)}" alt="" draggable="false"${hidden}>` : ""}</div>`;
+    });
+    this.el.innerHTML = `<div class="board">${cells.join("")}${arrowsSvg(this.arrows, this.orientation)}</div>`;
+    this.boardEl = this.el.firstElementChild;
+  }
+
+  setCheck(on) {
+    if (!on) { this.checkSquare = null; this.render(); return; }
+    const { map, turn } = parseFen(this.fen);
+    const k = turn === "w" ? "K" : "k";
+    this.checkSquare = Object.keys(map).find((s) => map[s] === k) || null;
+    this.render();
+  }
+
+  _sqAt(e) {
+    const r = this.boardEl.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - r.left) / r.width) * 8);
+    const y = Math.floor(((e.clientY - r.top) / r.height) * 8);
+    if (x < 0 || x > 7 || y < 0 || y > 7) return null;
+    return squareOrder(this.orientation)[y * 8 + x];
+  }
+
+  _canMoveFrom(sq) {
+    const p = this.map[sq];
+    if (!p || !this.movable) return false;
+    const color = p === p.toUpperCase() ? "w" : "b";
+    return color === this.movable && color === this.turn && this._targets(sq).length > 0;
+  }
+
+  _down(e) {
+    if (e.button !== 0 || !this.boardEl) return;
+    const sq = this._sqAt(e);
+    if (!sq) return;
+    if (this.selected && this._targets(this.selected).includes(sq)) {
+      this._try(this.selected, sq);
+      return;
+    }
+    if (this._canMoveFrom(sq)) {
+      this.selected = sq;
+      this.drag = { from: sq, x: e.clientX, y: e.clientY, moved: false, ghost: null };
+      this.render();
+      e.preventDefault();
+    } else if (this.selected) {
+      this.selected = null;
+      this.render();
+    }
+  }
+
+  _move(e) {
+    if (!this.drag) return;
+    const d = this.drag;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
+    if (!d.moved) {
+      d.moved = true;
+      const size = this.boardEl.getBoundingClientRect().width / 8;
+      d.ghost = document.createElement("img");
+      d.ghost.src = PIECE_IMG(this.map[d.from]);
+      d.ghost.className = "ghost";
+      d.ghost.style.width = d.ghost.style.height = `${size}px`;
+      document.body.appendChild(d.ghost);
+      d.size = size;
+      this.render();
+    }
+    d.ghost.style.left = `${e.clientX - d.size / 2}px`;
+    d.ghost.style.top = `${e.clientY - d.size / 2}px`;
+  }
+
+  _up(e) {
+    if (!this.drag) return;
+    const d = this.drag;
+    this.drag = null;
+    if (d.ghost) d.ghost.remove();
+    if (!d.moved) { this.render(); return; }
+    const to = this._sqAt(e);
+    if (to && to !== d.from && this._targets(d.from).includes(to)) this._try(d.from, to);
+    else { this.selected = to === d.from ? d.from : null; this.render(); }
+  }
+
+  _try(from, to) {
+    const cands = this.legal.filter((u) => u.slice(0, 4) === from + to);
+    this.selected = null;
+    if (!cands.length) { this.render(); return; }
+    if (cands.length === 1) { this._commit(cands[0]); return; }
+    this._promote(from, to, cands);
+  }
+
+  _commit(uci) {
+    // Optimistic local update so the piece lands immediately.
+    const p = this.map[uci.slice(0, 2)];
+    const parts = this.fen.split(" ");
+    const map = { ...this.map };
+    delete map[uci.slice(0, 2)];
+    let piece = p;
+    if (uci.length === 5) piece = p === p.toUpperCase() ? uci[4].toUpperCase() : uci[4];
+    // castling rook + en passant
+    if (p.toLowerCase() === "k" && Math.abs(FILES.indexOf(uci[0]) - FILES.indexOf(uci[2])) === 2) {
+      const r = uci[1];
+      const [rf, rt] = uci[2] === "g" ? ["h", "f"] : ["a", "d"];
+      map[rt + r] = map[rf + r];
+      delete map[rf + r];
+    }
+    if (p.toLowerCase() === "p" && uci[0] !== uci[2] && !map[uci.slice(2, 4)]) delete map[uci[2] + uci[1]];
+    map[uci.slice(2, 4)] = piece;
+    parts[0] = mapToPlacement(map);
+    parts[1] = this.turn === "w" ? "b" : "w";
+    this.fen = parts.join(" ");
+    this.last = uci;
+    this.legal = [];
+    this.checkSquare = null;
+    this.render();
+    if (this.onMove) this.onMove(uci);
+  }
+
+  _promote(from, to, cands) {
+    const white = this.map[from] === this.map[from].toUpperCase();
+    const div = document.createElement("div");
+    div.className = "promo";
+    div.innerHTML = ["q", "r", "b", "n"].filter((p) => cands.some((c) => c[4] === p)).map((p) =>
+      `<button data-p="${p}"><img src="${PIECE_IMG(white ? p.toUpperCase() : p)}" alt="${p}"></button>`).join("");
+    div.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      const b = e.target.closest("button");
+      div.remove();
+      if (b) this._commit(from + to + b.dataset.p);
+      else this.render();
+    });
+    this.el.appendChild(div);
+  }
+}
+
+function mapToPlacement(map) {
+  const rows = [];
+  for (let r = 8; r >= 1; r--) {
+    let row = "", empty = 0;
+    for (const f of FILES) {
+      const p = map[f + r];
+      if (p) { if (empty) row += empty; empty = 0; row += p; } else empty++;
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+  return rows.join("/");
+}

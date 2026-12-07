@@ -1,0 +1,479 @@
+"""FastAPI app: JSON API + static single-page dashboard.
+
+uv run coach            # http://127.0.0.1:8765
+"""
+
+from __future__ import annotations
+
+import argparse
+import threading
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import chess
+import chess.engine
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from coach import db, queries
+from coach.analysis import Analyser, Service, cp_to_wp
+from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
+
+STATIC = Path(__file__).parent / "static"
+service = Service()
+
+# One interactive Stockfish for drills / on-demand evals, separate from the batch workers.
+_interactive = Analyser(service.pawn)
+_interactive_lock = threading.Lock()
+
+BOX_DAYS = [0, 1, 3, 7, 16, 35, 90]
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    service.start()
+    yield
+    service.shutdown()
+    _interactive.close()
+
+
+app = FastAPI(title="Pawn Coach", lifespan=lifespan)
+
+
+def _filters(color=None, tc=None, days=None, platform=None):
+    return dict(color=color or None, tc=tc or None, days=int(days) if days else None, platform=platform or None)
+
+
+# ------------------------------------------------------------------------------ status / settings
+
+
+@app.get("/api/status")
+def status():
+    return service.status()
+
+
+@app.get("/api/settings")
+def get_settings():
+    s = db.get_settings()
+    s["lichess_token"] = "set" if s.get("lichess_token") else ""
+    return s
+
+
+@app.post("/api/settings")
+def post_settings(body: dict):
+    if body.get("lichess_token") == "set":
+        body.pop("lichess_token")
+    db.set_settings({k: str(v) for k, v in body.items()})
+    return {"ok": True, "note": "Worker count and engine threads apply after a restart."}
+
+
+# ------------------------------------------------------------------------------ accounts
+
+
+class AccountIn(BaseModel):
+    input: str
+    platform: str = "auto"
+    max_games: int | None = None
+
+
+@app.get("/api/accounts")
+def accounts():
+    rows = db.rows(
+        """SELECT a.*, COUNT(g.id) AS games, SUM(g.analysed = 1) AS analysed
+           FROM accounts a LEFT JOIN games g ON g.account_id = a.id GROUP BY a.id ORDER BY a.id"""
+    )
+    for r in rows:
+        r["platform_name"] = platform_name(r["platform"])
+    return rows
+
+
+@app.post("/api/accounts")
+def post_account(body: AccountIn):
+    try:
+        found = parse_account(body.input, body.platform)
+    except AccountError as e:
+        raise HTTPException(400, str(e)) from e
+    ids = [add_account(p, u) for p, u in found]
+    service.sync(ids, max_games=body.max_games or None)
+    return {"added": [{"platform": p, "platform_name": platform_name(p), "username": u} for p, u in found]}
+
+
+@app.delete("/api/accounts/{account_id}")
+def delete_account(account_id: int):
+    c = db.connect()
+    c.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+    c.commit()
+    return {"ok": True}
+
+
+class SyncIn(BaseModel):
+    account_id: int | None = None
+    backfill: bool = False
+    max_games: int | None = None
+
+
+@app.post("/api/sync")
+def sync(body: SyncIn):
+    started = service.sync([body.account_id] if body.account_id else None, body.max_games, body.backfill)
+    return {"started": started, "message": None if started else "Already queued."}
+
+
+# ------------------------------------------------------------------------------ read views
+
+
+@app.get("/api/dashboard")
+def dashboard(color: str = "", tc: str = "", days: str = "", platform: str = ""):
+    return queries.dashboard(**_filters(color, tc, days, platform))
+
+
+@app.get("/api/games")
+def games(
+    color: str = "",
+    tc: str = "",
+    days: str = "",
+    platform: str = "",
+    opening: str = "",
+    result: str = "",
+    limit: int = 50,
+    offset: int = 0,
+):
+    return queries.games(
+        **_filters(color, tc, days, platform),
+        opening=opening or None,
+        result=result or None,
+        limit=min(limit, 500),
+        offset=offset,
+    )
+
+
+@app.get("/api/games/{game_id}")
+def game(game_id: str):
+    g = queries.game_detail(game_id)
+    if not g:
+        raise HTTPException(404)
+    return g
+
+
+@app.post("/api/games/{game_id}/reanalyse")
+def reanalyse(game_id: str):
+    c = db.connect()
+    c.execute("UPDATE games SET analysed = 0 WHERE id = ?", (game_id,))
+    c.commit()
+    service.kick()
+    return {"ok": True}
+
+
+@app.post("/api/reanalyse-failed")
+def reanalyse_failed():
+    c = db.connect()
+    c.execute("UPDATE games SET analysed = 0 WHERE analysed = -1")
+    c.commit()
+    service.kick()
+    return {"ok": True}
+
+
+@app.get("/api/tree")
+def tree(fen: str = chess.STARTING_FEN, color: str = "", tc: str = "", days: str = "", platform: str = ""):
+    try:
+        b = chess.Board(fen)
+    except ValueError as e:
+        raise HTTPException(400, "bad FEN") from e
+    return queries.tree(b.epd(), **_filters(color, tc, days, platform))
+
+
+@app.get("/api/openings")
+def openings(color: str = "", tc: str = "", days: str = "", platform: str = ""):
+    return queries.openings(**_filters(color, tc, days, platform))
+
+
+@app.get("/api/mistakes")
+def mistakes(color: str = "", tc: str = "", days: str = "", platform: str = "", max_ply: int = 0, min_missed: int = 2):
+    return queries.repeated_mistakes(
+        **_filters(color, tc, days, platform), max_ply=max_ply or None, min_missed=max(1, min_missed)
+    )
+
+
+# ------------------------------------------------------------------------------ position tools
+
+
+class FenIn(BaseModel):
+    fen: str
+    depth: int | None = None
+
+
+@app.post("/api/eval")
+def evaluate(body: FenIn):
+    """Stockfish + Pawn view of a position (cached)."""
+    try:
+        b = chess.Board(body.fen)
+    except ValueError as e:
+        raise HTTPException(400, "bad FEN") from e
+    if b.is_game_over():
+        return {"over": True}
+    depth = min(int(body.depth or db.setting("sf_depth") or 14), 24)
+    try:
+        with _interactive_lock:
+            _interactive.eval_positions([b], depth)
+            _interactive.pawn_positions([b])
+            db.connect().commit()
+    except Exception as e:
+        raise HTTPException(503, str(e)) from e
+    return queries.position_info(b.epd())
+
+
+def _move_loss(board: chess.Board, move: chess.Move) -> float:
+    """Win-probability the mover gives up with `move`, by Stockfish."""
+    depth = int(db.setting("sf_depth") or 14)
+    with _interactive_lock:
+        eng = _interactive._engine()
+        best = eng.analyse(board, chess.engine.Limit(depth=depth, time=3.0))["score"].pov(board.turn)
+        after = board.copy(stack=False)
+        after.push(move)
+        if after.is_checkmate():
+            return 0.0
+        got = eng.analyse(after, chess.engine.Limit(depth=depth, time=3.0))["score"].pov(board.turn)
+
+    def wp(s):
+        return (1.0 if s.mate() > 0 else 0.0) if s.is_mate() else cp_to_wp(s.score())
+
+    return max(0.0, wp(best) - wp(got))
+
+
+# ------------------------------------------------------------------------------ drills
+
+
+@app.get("/api/drills/stats")
+def drill_stats():
+    now = int(time.time())
+    return db.one(
+        """SELECT COUNT(*) AS total, SUM(due_at <= ?) AS due, SUM(box >= 4) AS learned,
+               SUM(kind = 'pattern') AS pattern, SUM(kind = 'calculation') AS calculation,
+               SUM(ply < 24) AS opening, MIN(CASE WHEN due_at > ? THEN due_at END) AS next_due
+           FROM drills WHERE suspended = 0""",
+        (now, now),
+    )
+
+
+@app.get("/api/drills/next")
+def drill_next(scope: str = "all", kind: str = "", id: int = 0):
+    now = int(time.time())
+    cond, args = ["suspended = 0", "due_at <= ?"], [now]
+    if id:
+        cond, args = ["id = ?"], [id]
+    if scope == "opening":
+        cond.append("ply < 24")
+    if kind in ("pattern", "calculation"):
+        cond.append("kind = ?")
+        args.append(kind)
+    d = db.one(f"SELECT * FROM drills WHERE {' AND '.join(cond)} ORDER BY box, times_seen DESC, loss DESC LIMIT 1", args)
+    if not d:
+        return {"drill": None}
+    b = chess.Board(d["fen"])
+    d["legal"] = [m.uci() for m in b.legal_moves]
+    d["played_san"] = b.san(chess.Move.from_uci(d["played"]))
+    g = db.one("SELECT white, black, played_at, url, opening FROM games WHERE id = ?", (d["game_id"],)) if d["game_id"] else None
+    d["game"] = g
+    d.pop("best")  # don't leak the answer
+    return {"drill": d}
+
+
+class AnswerIn(BaseModel):
+    uci: str
+    give_up: bool = False
+
+
+@app.post("/api/drills/{drill_id}/answer")
+def drill_answer(drill_id: int, body: AnswerIn):
+    d = db.one("SELECT * FROM drills WHERE id = ?", (drill_id,))
+    if not d:
+        raise HTTPException(404)
+    b = chess.Board(d["fen"])
+    correct, loss = False, None
+    if not body.give_up:
+        try:
+            mv = chess.Move.from_uci(body.uci)
+        except ValueError as e:
+            raise HTTPException(400, "bad move") from e
+        if mv not in b.legal_moves:
+            raise HTTPException(400, "illegal move")
+        if body.uci == d["best"]:
+            correct, loss = True, 0.0
+        elif body.uci == d["played"]:
+            correct, loss = False, d["loss"]
+        else:
+            try:
+                loss = _move_loss(b, mv)
+            except Exception as e:
+                raise HTTPException(503, str(e)) from e
+            correct = loss <= 0.03
+    now = int(time.time())
+    if correct:
+        box = min(d["box"] + 1, len(BOX_DAYS) - 1)
+        due = now + BOX_DAYS[box] * 86400
+        lapses = d["lapses"]
+    else:
+        box, due, lapses = 0, now + 600, d["lapses"] + 1
+    c = db.connect()
+    c.execute("UPDATE drills SET box = ?, due_at = ?, reps = reps + 1, lapses = ? WHERE id = ?", (box, due, lapses, drill_id))
+    c.commit()
+    pv = db.one("SELECT sf_pv FROM positions WHERE epd = ?", (d["epd"],))
+    line = []
+    if pv and pv["sf_pv"]:
+        bb = b.copy()
+        for u in pv["sf_pv"].split()[:8]:
+            m = chess.Move.from_uci(u)
+            if m not in bb.legal_moves:
+                break
+            line.append(bb.san(m))
+            bb.push(m)
+    return {
+        "correct": correct,
+        "loss": loss,
+        "best": d["best"],
+        "best_san": b.san(chess.Move.from_uci(d["best"])),
+        "line": line,
+        "next_due": due,
+        "box": box,
+    }
+
+
+@app.post("/api/drills/{drill_id}/suspend")
+def drill_suspend(drill_id: int):
+    c = db.connect()
+    c.execute("UPDATE drills SET suspended = 1 WHERE id = ?", (drill_id,))
+    c.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------------------ play vs Pawn
+
+
+class PlayIn(BaseModel):
+    start_fen: str | None = None
+    moves: list[str] = []
+    level: str = "strong"
+    engine_move: bool = False
+
+
+def _board(start_fen: str | None, moves: list[str]) -> chess.Board:
+    try:
+        b = chess.Board(start_fen or chess.STARTING_FEN)
+        for u in moves:
+            m = chess.Move.from_uci(u)
+            if m not in b.legal_moves:
+                raise ValueError(u)
+            b.push(m)
+        return b
+    except ValueError as e:
+        raise HTTPException(400, f"illegal position or move: {e}") from e
+
+
+def _state(b: chess.Board, start_fen: str | None) -> dict:
+    out = b.outcome(claim_draw=True)
+    ((cands, v),) = service.pawn.analyse([b], top=3) if not out else [([], 0.5)]
+    wp_white = v if b.turn == chess.WHITE else 1 - v
+    if out:
+        wp_white = 1.0 if out.winner is chess.WHITE else 0.0 if out.winner is chess.BLACK else 0.5
+    replay = chess.Board(start_fen or chess.STARTING_FEN)
+    sans = []
+    for m in b.move_stack:
+        sans.append(replay.san(m))
+        replay.push(m)
+    return {
+        "fen": b.fen(),
+        "moves": [m.uci() for m in b.move_stack],
+        "san": sans,
+        "start_fen": start_fen,
+        "legal": [m.uci() for m in b.legal_moves],
+        "turn": "w" if b.turn == chess.WHITE else "b",
+        "check": b.is_check(),
+        "over": out is not None,
+        "result": out.result() if out else None,
+        "reason": out.termination.name.lower().replace("_", " ") if out else None,
+        "pawn_wp_white": wp_white,
+        "hints": [{"uci": c.move.uci(), "san": b.san(c.move), "prob": c.prob} for c in cands],
+    }
+
+
+@app.post("/api/play")
+def play(body: PlayIn):
+    b = _board(body.start_fen, body.moves)
+    if body.engine_move and not b.is_game_over(claim_draw=True):
+        b.push(service.pawn.choose(b, body.level))
+    return _state(b, body.start_fen)
+
+
+class SaveIn(BaseModel):
+    start_fen: str | None = None
+    moves: list[str]
+    color: str
+    level: str
+    result: str | None = None
+
+
+@app.post("/api/play/save")
+def play_save(body: SaveIn):
+    b = _board(body.start_fen, body.moves)
+    if len(b.move_stack) < 2:
+        return {"saved": False}
+    out = b.outcome(claim_draw=True)
+    result = out.result() if out else (body.result or "*")
+    score = {"1-0": 1.0, "0-1": 0.0, "1/2-1/2": 0.5}.get(result)
+    if score is not None and body.color == "b":
+        score = 1 - score
+    gid = f"local:{uuid.uuid4().hex[:12]}"
+    me, bot = "You", f"Pawn ({body.level})"
+    start = body.start_fen if body.start_fen and body.start_fen != chess.STARTING_FEN else None
+    c = db.connect()
+    c.execute(
+        """INSERT INTO games(id, platform, played_at, white, black, user_color, result, user_score, time_class,
+               rated, termination, opening, start_fen, moves, ply_count)
+           VALUES (?, 'local', ?, ?, ?, ?, ?, ?, 'local', 0, ?, ?, ?, ?, ?)""",
+        (
+            gid,
+            int(time.time()),
+            me if body.color == "w" else bot,
+            bot if body.color == "w" else me,
+            body.color,
+            result,
+            score,
+            out.termination.name.lower() if out else "unfinished",
+            "vs Pawn",
+            start,
+            " ".join(body.moves),
+            len(body.moves),
+        ),
+    )
+    index_moves(gid, start, body.moves, body.color)
+    c.commit()
+    service.kick()
+    return {"saved": True, "id": gid}
+
+
+# ------------------------------------------------------------------------------ static
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+def main():
+    import uvicorn
+
+    ap = argparse.ArgumentParser(description="Pawn Coach")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    a = ap.parse_args()
+    uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

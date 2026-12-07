@@ -1,0 +1,682 @@
+import { Board, miniBoard } from "./board.js";
+import { evalGraph, lineChart, stackedBars, wdl } from "./charts.js";
+
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const $view = document.getElementById("view");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const pct = (v, d = 0) => (v == null ? "–" : `${(v * 100).toFixed(d)}%`);
+const fx = (v, d = 1) => (v == null ? "–" : Number(v).toFixed(d));
+const ago = (t) => {
+  if (!t) return "never";
+  const s = Date.now() / 1000 - t;
+  if (s < 90) return "just now";
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+};
+const date = (t) => new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+const SITE = { lichess: "Lichess", chesscom: "Chess.com", local: "vs Pawn" };
+const CLASS_SYM = { inaccuracy: "?!", mistake: "?", blunder: "??" };
+
+async function api(path, opts = {}) {
+  const init = { headers: { "Content-Type": "application/json" }, ...opts };
+  if (opts.body && typeof opts.body !== "string") init.body = JSON.stringify(opts.body);
+  const r = await fetch(path, init);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || `${r.status} ${r.statusText}`);
+  return data;
+}
+const post = (path, body = {}) => api(path, { method: "POST", body });
+
+function toast(msg, ms = 3500) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => (t.hidden = true), ms);
+}
+
+// ------------------------------------------------------------------ filters
+const filters = JSON.parse(localStorage.getItem("filters") || "{}");
+const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...filters, ...extra }).filter(([, v]) => v !== "" && v != null)).toString();
+document.querySelectorAll("#filters select").forEach((s) => {
+  s.value = filters[s.dataset.f] || "";
+  s.addEventListener("change", () => {
+    filters[s.dataset.f] = s.value;
+    localStorage.setItem("filters", JSON.stringify(filters));
+    route();
+  });
+});
+
+// ------------------------------------------------------------------ status
+let lastStatus = null;
+async function pollStatus() {
+  try {
+    const s = await api("/api/status");
+    const d = await api("/api/drills/stats");
+    lastStatus = s;
+    const total = s.games || 0;
+    const done = s.analysed || 0;
+    let html = `<div>${done} / ${total} games analysed</div><div class="prog"><i style="width:${total ? (done / total) * 100 : 0}%"></i></div>`;
+    if (s.pending) html += `<div>${s.pending} queued</div>`;
+    if (s.sync_running || s.sync_message) html += `<div>${esc(s.sync_message)}</div>`;
+    if (!s.stockfish) html += `<div class="err">Stockfish not found: analysis paused. See Settings.</div>`;
+    if (s.failed) html += `<div class="err">${s.failed} failed <a href="#" id="retry-failed">retry</a></div>`;
+    if (s.last_error) html += `<div class="err small" title="${esc(s.last_error)}">${esc(s.last_error.slice(0, 120))}</div>`;
+    document.getElementById("status").innerHTML = html;
+    const rf = document.getElementById("retry-failed");
+    if (rf) rf.onclick = async (e) => { e.preventDefault(); await post("/api/reanalyse-failed"); };
+    const badge = document.getElementById("due-badge");
+    badge.hidden = !d.due;
+    badge.textContent = d.due || "";
+  } catch { /* server restarting */ }
+}
+setInterval(pollStatus, 4000);
+pollStatus();
+
+// ------------------------------------------------------------------ router
+const routes = {};
+let cleanup = null;
+function route() {
+  if (cleanup) { cleanup(); cleanup = null; }
+  const [path, query] = location.hash.slice(1).split("?");
+  const parts = (path || "/").split("/").filter(Boolean);
+  const name = parts[0] || "dashboard";
+  const params = Object.fromEntries(new URLSearchParams(query || ""));
+  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.route === (name === "game" ? "games" : name)));
+  document.getElementById("filters").style.display = ["play", "settings", "drills", "game"].includes(name) ? "none" : "";
+  (routes[name] || routes.dashboard)(parts.slice(1), params);
+}
+window.addEventListener("hashchange", route);
+
+function needAccounts() {
+  return `<div class="card empty"><h3>No games yet</h3><p>Add your Lichess or Chess.com account to import your games.</p>
+    <a href="#/settings"><button class="primary">Add an account</button></a></div>`;
+}
+
+function leakCards(leaks) {
+  if (!leaks.length) return `<div class="empty">No repeated mistakes found with these filters (or analysis is still running).</div>`;
+  return `<div class="leaks">${leaks.map((l) => {
+    const arrows = l.best ? [{ uci: l.best, color: "#3fb27f" }] : [];
+    const kind = l.pattern_misses > 0 ? `<span class="tag pattern" title="Pawn finds the best move at a glance: a pattern you should recognise">pattern</span>`
+      : `<span class="tag calculation" title="Pawn also misses it: needs calculation">calculation</span>`;
+    return `<div class="leak">
+      ${miniBoard(l.fen, l.side, arrows)}
+      <div class="meta"><b>Move ${l.move_no}${l.side === "b" ? "…" : "."}</b> ${kind}<br>
+        You played ${l.played.map((p) => `<b class="c-mistake">${esc(p.san)}</b>${p.count > 1 ? ` ×${p.count}` : ""}`).join(", ")}
+        · best <b class="c-best">${esc(l.best_san || "?")}</b><br>
+        <span class="small">Reached ${l.reached}× · went wrong ${l.missed}× · avg −${pct(l.avg_loss)} win chance</span></div>
+      <div class="row">
+        ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button>Drill</button></a>` : ""}
+        <a href="#/play?fen=${encodeURIComponent(l.fen)}&color=${l.side}"><button>Play from here</button></a>
+        <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button class="ghost">Game</button></a>
+      </div></div>`;
+  }).join("")}</div>`;
+}
+
+// ------------------------------------------------------------------ dashboard
+routes.dashboard = async () => {
+  $view.innerHTML = `<div class="empty">Loading…</div>`;
+  const d = await api(`/api/dashboard?${qs()}`);
+  const k = d.kpi;
+  if (!k.games) { $view.innerHTML = `<h1>Dashboard</h1><p class="sub">Your chess at a glance.</p>${needAccounts()}`; return; }
+  const months = d.monthly.slice(-24);
+  const kinds = d.kinds || {};
+  const kt = (kinds.pattern || 0) + (kinds.calculation || 0);
+  $view.innerHTML = `
+    <h1>Dashboard</h1><p class="sub">${k.games} games · ${k.analysed || 0} analysed</p>
+    <div class="kpis">
+      <div class="kpi"><b>${k.games}</b><span>games</span></div>
+      <div class="kpi"><b>${pct(k.score, 1)}</b><span>score · ${k.wins}W ${k.draws}D ${k.losses}L</span></div>
+      <div class="kpi"><b>${fx(k.accuracy)}</b><span>avg accuracy</span></div>
+      <div class="kpi"><b>${fx(k.mistakes_per_game, 2)}</b><span>mistakes / game</span></div>
+      <div class="kpi"><b>${fx(k.blunders_per_game, 2)}</b><span>blunders / game</span></div>
+    </div>
+    <div class="grid cols-2">
+      <div class="card"><h2>Accuracy &amp; score by month</h2>${lineChart([
+        { label: "Accuracy", color: "#e2b55a", points: months.map((m) => ({ x: m.month, y: m.accuracy, n: m.games })) },
+        { label: "Score %", color: "#5c9ded", points: months.map((m) => ({ x: m.month, y: m.score * 100, n: m.games })) },
+      ], { yMin: 0, yMax: 100 })}</div>
+      <div class="card"><h2>Rating by month</h2>${lineChart([
+        { label: "Rating", color: "#3fb27f", points: months.map((m) => ({ x: m.month, y: m.rating, n: m.games })) },
+      ])}</div>
+      <div class="card"><h2>Where errors happen (per 100 of your moves)</h2>${d.phases.length ? stackedBars(d.phases.map((p) => ({
+        label: p.phase,
+        parts: [
+          { value: (p.inaccuracies / p.moves) * 100, color: "var(--inacc)", label: "inaccuracies" },
+          { value: (p.mistakes / p.moves) * 100, color: "var(--mist)", label: "mistakes" },
+          { value: (p.blunders / p.moves) * 100, color: "var(--blun)", label: "blunders" },
+        ],
+      })), { fmt: (v) => v.toFixed(1) }) : `<div class="empty small">Waiting for analysis.</div>`}
+        <div class="legend"><span><i style="background:var(--inacc)"></i>inaccuracy</span><span><i style="background:var(--mist)"></i>mistake</span><span><i style="background:var(--blun)"></i>blunder</span></div></div>
+      <div class="card"><h2>Pattern vs calculation misses</h2>
+        ${kt ? `<div class="split"><i style="width:${(kinds.pattern / kt) * 100}%;background:var(--accent)">${pct(kinds.pattern / kt)}</i><i style="width:${(kinds.calculation / kt) * 100}%;background:var(--info)">${pct(kinds.calculation / kt)}</i></div>
+        <p class="explain"><b>Pattern (${kinds.pattern})</b>: Pawn, with no calculation at all, finds the right move in one glance. These are shapes to recognise: drill them.<br>
+        <b>Calculation (${kinds.calculation})</b>: Pawn misses them too. They need concrete calculation: slow down and check forcing moves.</p>`
+        : `<div class="empty small">Waiting for analysis.</div>`}</div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Your biggest repeated leaks</h2>${leakCards(d.leaks)}
+      <p><a href="#/mistakes">All repeated mistakes →</a></p></div>
+    <div class="grid cols-2" style="margin-top:16px">
+      <div class="card"><h2>Most played openings</h2>${openingTable(d.openings)}</div>
+      <div class="card"><h2>Recent games</h2>${gameTable(d.recent, true)}</div>
+    </div>`;
+  bindGameRows();
+};
+
+function openingTable(rows) {
+  if (!rows.length) return `<div class="empty">No games.</div>`;
+  return `<table><tr><th>Opening</th><th></th><th class="r">Games</th><th>Results</th><th class="r">Score</th><th class="r">Acc.</th></tr>
+    ${rows.map((o) => `<tr class="click" data-href="#/games?opening=${encodeURIComponent(o.opening)}&color=${o.user_color}">
+      <td>${esc(o.opening)}</td><td><span class="tag">${o.user_color === "w" ? "White" : "Black"}</span></td>
+      <td class="r">${o.games}</td><td>${wdl(o.wins, o.draws, o.losses)}</td><td class="r">${pct(o.score)}</td><td class="r">${fx(o.accuracy)}</td></tr>`).join("")}</table>`;
+}
+
+function resultTag(g) {
+  if (g.user_score == null) return `<span class="tag">${esc(g.result || "*")}</span>`;
+  const t = g.user_score === 1 ? "win" : g.user_score === 0 ? "loss" : "draw";
+  return `<span class="tag ${t}">${t}</span>`;
+}
+
+function gameTable(rows, compact = false) {
+  if (!rows.length) return `<div class="empty">No games.</div>`;
+  return `<table><tr><th>Date</th><th>Opponent</th><th>Result</th>${compact ? "" : "<th>Opening</th><th>Speed</th>"}<th class="r">Acc.</th><th class="r">Err.</th></tr>
+    ${rows.map((g) => {
+      const opp = g.user_color === "w" ? `${g.black} (${g.black_elo ?? "?"})` : `${g.white} (${g.white_elo ?? "?"})`;
+      const errs = g.analysed === 1 ? `<span class="c-mistake">${g.n_mistake}</span>/<span class="c-blunder">${g.n_blunder}</span>` : g.analysed === -1 ? "failed" : "…";
+      return `<tr class="click" data-href="#/game/${encodeURIComponent(g.id)}"><td class="small">${date(g.played_at)}</td>
+        <td>${g.user_color === "w" ? "⚪" : "⚫"} ${esc(opp)}</td><td>${resultTag(g)}</td>
+        ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])} ${esc(g.time_class || "")}</td>`}
+        <td class="r">${fx(g.accuracy)}</td><td class="r">${errs}</td></tr>`;
+    }).join("")}</table>`;
+}
+
+function bindGameRows() {
+  $view.querySelectorAll("tr[data-href]").forEach((tr) => tr.addEventListener("click", () => (location.hash = tr.dataset.href)));
+}
+
+// ------------------------------------------------------------------ openings explorer
+routes.openings = async (_, params) => {
+  const color = filters.color || params.color || "w";
+  let path = [];
+  try { path = JSON.parse(sessionStorage.getItem("tree-path-" + color) || "[]"); } catch { path = []; }
+  $view.innerHTML = `
+    <h1>Opening explorer</h1><p class="sub">Every position you reached in your own games, the moves you chose there, how they scored, and what the engines prefer.</p>
+    <div class="row" style="margin-bottom:12px">
+      <span class="small">Playing as</span>
+      <button data-c="w" class="${color === "w" ? "primary" : ""}">White</button><button data-c="b" class="${color === "b" ? "primary" : ""}">Black</button>
+      ${filters.color ? `<span class="small">(set by the color filter above)</span>` : ""}
+    </div>
+    <div class="boardpage"><div><div id="tboard"></div>
+      <div class="row" style="margin-top:10px"><button id="t-back">← Back</button><button id="t-reset">Start</button><button id="t-play">Play Pawn from here</button></div></div>
+      <div><div class="path" id="tpath"></div><div class="card" id="tpos"></div><div class="card" id="tmoves" style="margin-top:12px"></div></div>
+    </div>
+    <div class="card" style="margin-top:20px"><h2>Opening report</h2><div id="oreport"><div class="empty">Loading…</div></div></div>`;
+  $view.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { location.hash = `#/openings?color=${b.dataset.c}`; });
+  const board = new Board(document.getElementById("tboard"), {
+    orientation: color,
+    onMove: (uci) => { path.push({ uci, san: uci }); load(); },
+  });
+  async function load() {
+    sessionStorage.setItem("tree-path-" + color, JSON.stringify(path));
+    // Build FEN by asking the server to replay the path.
+    const st = await post("/api/play", { moves: path.map((p) => p.uci) }).catch(() => null);
+    if (!st) { path = []; return load(); }
+    path.forEach((p, i) => (p.san = st.san[i]));
+    const t = await api(`/api/tree?${qs({ fen: st.fen, color })}`);
+    const best = t.position?.sf_best;
+    const mine = t.moves.filter((m) => m.by_user)[0];
+    const arrows = [];
+    if (best) arrows.push({ uci: best, color: "#3fb27f" });
+    if (mine && mine.uci !== best) arrows.push({ uci: mine.uci, color: "#5c9ded" });
+    board.set({ fen: st.fen, legal: st.legal, movable: st.turn, last: path.length ? path[path.length - 1].uci : null, arrows });
+    board.setCheck(st.check);
+    document.getElementById("tpath").innerHTML = path.length
+      ? path.map((p, i) => `${i % 2 === 0 ? `${i / 2 + 1}.` : ""}<a href="#" data-i="${i}">${esc(p.san)}</a>`).join(" ")
+      : "Starting position";
+    document.getElementById("tpath").querySelectorAll("a").forEach((a) => a.onclick = (e) => { e.preventDefault(); path = path.slice(0, +a.dataset.i + 1); load(); });
+    const p = t.position;
+    const yourTurn = st.turn === color;
+    document.getElementById("tpos").innerHTML = `
+      <div class="row" style="justify-content:space-between"><b>${t.reached ? `You reached this ${t.reached}×` : "Not reached in your games"}</b>
+        <span class="small">${yourTurn ? "your move" : "opponent's move"}</span></div>
+      ${p && p.wp_white != null ? `<div class="evalbar"><i style="width:${p.wp_white * 100}%"></i></div>
+        <div class="small">Stockfish (depth ${p.sf_depth}): ${p.sf_mate != null ? `mate in ${Math.abs(p.sf_mate)}` : fx((p.sf_cp || 0) / 100, 2)} · best <b class="c-best">${esc(p.sf_best_san)}</b>
+        ${p.pawn_top.length ? ` · Pawn's instinct: ${p.pawn_top.map((c) => `${esc(c.san)} ${pct(c.prob)}`).join(", ")}` : ""}</div>`
+        : `<div class="small">Not evaluated yet. <a href="#" id="t-eval">Evaluate now</a></div>`}`;
+    const te = document.getElementById("t-eval");
+    if (te) te.onclick = async (e) => { e.preventDefault(); te.textContent = "evaluating…"; try { await post("/api/eval", { fen: st.fen }); load(); } catch (err) { toast(err.message); } };
+    document.getElementById("tmoves").innerHTML = t.moves.length ? `<table>
+      <tr><th>Move</th><th class="r">Games</th><th>Results</th><th class="r">Score</th>${yourTurn ? `<th class="r">Errors</th>` : ""}<th></th></tr>
+      ${t.moves.map((m) => `<tr class="click" data-uci="${m.uci}"><td><b>${esc(m.san)}</b></td><td class="r">${m.games}</td>
+        <td>${wdl(m.wins, m.draws, m.losses)}</td><td class="r">${pct(m.score)}</td>
+        ${yourTurn ? `<td class="r">${m.errors ? `<span class="c-mistake">${m.errors}</span>` : m.analysed ? "0" : "…"}</td>` : ""}
+        <td>${m.is_best ? `<span class="tag win">best</span>` : ""}</td></tr>`).join("")}</table>`
+      : `<div class="empty small">No games continue from here.</div>`;
+    document.getElementById("tmoves").querySelectorAll("tr[data-uci]").forEach((tr) => tr.onclick = () => { path.push({ uci: tr.dataset.uci, san: "" }); load(); });
+    document.getElementById("t-play").onclick = () => { location.hash = `#/play?fen=${encodeURIComponent(st.fen)}&color=${color}`; };
+  }
+  document.getElementById("t-back").onclick = () => { path.pop(); load(); };
+  document.getElementById("t-reset").onclick = () => { path = []; load(); };
+  load();
+  const rep = await api(`/api/openings?${qs({ color })}`);
+  document.getElementById("oreport").innerHTML = rep.length ? `<table>
+    <tr><th>Opening</th><th class="r">Games</th><th>Results</th><th class="r">Score</th><th class="r">Acc.</th><th class="r">Early errors</th><th class="r">Avg move</th><th class="r">Last played</th></tr>
+    ${rep.map((o) => `<tr class="click" data-href="#/games?opening=${encodeURIComponent(o.opening)}&color=${o.user_color}">
+      <td>${esc(o.opening)} <span class="small">${esc(o.eco || "")}</span></td><td class="r">${o.games}</td><td>${wdl(o.wins, o.draws, o.losses)}</td>
+      <td class="r">${pct(o.score)}</td><td class="r">${fx(o.accuracy)}</td>
+      <td class="r">${o.early_errors ? `<span class="c-mistake">${o.early_errors}</span>` : "0"}</td><td class="r">${o.avg_error_move ?? "–"}</td>
+      <td class="r small">${date(o.last_played)}</td></tr>`).join("")}</table>` : `<div class="empty">No games.</div>`;
+  bindGameRows();
+};
+
+// ------------------------------------------------------------------ repeated mistakes
+routes.mistakes = async (_, params) => {
+  const minMissed = params.min || "2";
+  const scope = params.scope || "opening";
+  $view.innerHTML = `<h1>Repeated mistakes</h1>
+    <p class="sub">Positions you keep reaching and keep getting wrong. A mistake is losing at least 10% win chance (Lichess's scale).</p>
+    <div class="row" style="margin-bottom:14px">
+      <label class="small">Went wrong at least <select id="m-min">${[1, 2, 3, 5].map((n) => `<option ${+minMissed === n ? "selected" : ""}>${n}</option>`).join("")}</select> times</label>
+      <label class="small">Scope <select id="m-scope"><option value="opening" ${scope === "opening" ? "selected" : ""}>Openings (first 15 moves)</option><option value="all" ${scope === "all" ? "selected" : ""}>Whole game</option></select></label>
+    </div><div id="mlist"><div class="empty">Loading…</div></div>`;
+  const go = () => { location.hash = `#/mistakes?min=${document.getElementById("m-min").value}&scope=${document.getElementById("m-scope").value}`; };
+  document.getElementById("m-min").onchange = go;
+  document.getElementById("m-scope").onchange = go;
+  const rows = await api(`/api/mistakes?${qs({ min_missed: minMissed, max_ply: scope === "opening" ? 30 : 0 })}`);
+  document.getElementById("mlist").innerHTML = leakCards(rows);
+};
+
+// ------------------------------------------------------------------ drills
+routes.drills = async (_, params) => {
+  const scope = params.scope || "all";
+  const kind = params.kind || "";
+  const st = await api("/api/drills/stats");
+  $view.innerHTML = `<h1>Drills</h1>
+    <p class="sub">Your own mistakes as puzzles, with spaced repetition. Find the move you missed.</p>
+    <div class="kpis">
+      <div class="kpi"><b>${st.due || 0}</b><span>due now</span></div>
+      <div class="kpi"><b>${st.total || 0}</b><span>total positions</span></div>
+      <div class="kpi"><b>${st.learned || 0}</b><span>learned (box 4+)</span></div>
+      <div class="kpi"><b>${st.pattern || 0} / ${st.calculation || 0}</b><span>pattern / calculation</span></div>
+    </div>
+    <div class="row" style="margin-bottom:14px">
+      <label class="small">Scope <select id="d-scope"><option value="all">All</option><option value="opening">Openings only</option></select></label>
+      <label class="small">Kind <select id="d-kind"><option value="">Both</option><option value="pattern">Pattern</option><option value="calculation">Calculation</option></select></label>
+    </div>
+    <div class="boardpage"><div id="dboard"></div><div id="dside" class="card"></div></div>`;
+  document.getElementById("d-scope").value = scope;
+  document.getElementById("d-kind").value = kind;
+  const re = () => { location.hash = `#/drills?scope=${document.getElementById("d-scope").value}&kind=${document.getElementById("d-kind").value}`; };
+  document.getElementById("d-scope").onchange = re;
+  document.getElementById("d-kind").onchange = re;
+  const side = document.getElementById("dside");
+  let drill = null;
+  const board = new Board(document.getElementById("dboard"), { onMove: (uci) => answer(uci, false) });
+
+  let wanted = params.id ? +params.id : 0;
+  async function next() {
+    const r = await api(`/api/drills/next?scope=${scope}&kind=${kind}${wanted ? `&id=${wanted}` : ""}`);
+    wanted = 0;
+    drill = r.drill;
+    if (!drill) {
+      board.set({ fen: START, legal: [], movable: null, arrows: [] });
+      side.innerHTML = `<h3>Nothing due</h3><p class="small">${st.total
+        ? (st.next_due ? `Next review: ${new Date(st.next_due * 1000).toLocaleString()}.` : "All caught up.")
+        : "Drills are created from your mistakes once your games are analysed."}</p>`;
+      return;
+    }
+    const turn = drill.fen.split(" ")[1];
+    board.setOrientation(turn);
+    board.set({ fen: drill.fen, legal: drill.legal, movable: turn, last: null, arrows: [] });
+    board.setCheck(false);
+    const g = drill.game;
+    side.innerHTML = `<h3>${turn === "w" ? "White" : "Black"} to move: find the best move</h3>
+      <p class="small">Move ${Math.floor(drill.ply / 2) + 1}${g ? ` · from your game ${esc(g.white)} – ${esc(g.black)}, ${date(g.played_at)}` : ""}${g?.opening ? ` · ${esc(g.opening)}` : ""}</p>
+      <p><span class="tag ${drill.kind}">${drill.kind}</span> ${drill.times_seen > 1 ? `<span class="tag">went wrong here ${drill.times_seen}×</span>` : ""} <span class="tag">box ${drill.box}</span></p>
+      <div id="dfb"></div>
+      <div class="row"><button id="d-give">Show answer</button><button id="d-skip" class="ghost">Skip</button><button id="d-susp" class="ghost">Don't show again</button></div>`;
+    document.getElementById("d-give").onclick = () => answer("", true);
+    document.getElementById("d-skip").onclick = next;
+    document.getElementById("d-susp").onclick = async () => { await post(`/api/drills/${drill.id}/suspend`); next(); };
+  }
+
+  async function answer(uci, giveUp) {
+    if (!drill) return;
+    const fb = document.getElementById("dfb");
+    fb.innerHTML = `<div class="small">Checking…</div>`;
+    try {
+      const r = await post(`/api/drills/${drill.id}/answer`, { uci, give_up: giveUp });
+      const arrows = [{ uci: r.best, color: "#3fb27f" }, { uci: drill.played, color: "#e0604f", opacity: 0.6 }];
+      board.set({ fen: drill.fen, legal: [], movable: null, arrows, last: uci || null });
+      fb.innerHTML = `<div class="feedback ${r.correct ? "ok" : "no"}">
+        ${r.correct ? `<b>Correct.</b>${uci !== r.best ? ` Stockfish's first choice is ${esc(r.best_san)}, but yours is just as good.` : ""}`
+          : `<b>${giveUp ? "Answer" : "Not quite"}:</b> ${esc(r.best_san)}${r.loss != null && !giveUp ? ` (your move gives up ${pct(r.loss)} win chance)` : ""}`}
+        <div class="small">In the game you played <b>${esc(drill.played_san)}</b>. Engine line: ${esc(r.line.join(" "))}</div>
+        <div class="small">${r.correct
+          ? `Got it: this position moves to box ${r.box} and comes back on ${new Date(r.next_due * 1000).toLocaleDateString()}.`
+          : "Missed: this position goes back to box 0 and returns in this session in about 10 minutes. Each correct answer after that spaces it out further (1, 3, 7, 16, 35, then 90 days)."}</div></div>
+        <button class="primary" id="d-next">Next</button>
+        <a href="#/play?fen=${encodeURIComponent(drill.fen)}&color=${drill.fen.split(" ")[1]}"><button>Play it out vs Pawn</button></a>`;
+      document.getElementById("d-next").onclick = next;
+      pollStatus();
+    } catch (e) {
+      fb.innerHTML = `<div class="feedback no">${esc(e.message)}</div>`;
+      board.set({ fen: drill.fen, legal: drill.legal, movable: drill.fen.split(" ")[1], last: null });
+    }
+  }
+
+  next();
+};
+
+// ------------------------------------------------------------------ play
+routes.play = async (_, params) => {
+  const saved = JSON.parse(localStorage.getItem("play") || "null");
+  const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: saved?.level || "club", over: false } : null;
+  let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: "club", over: false };
+  $view.innerHTML = `<h1>Play Pawn</h1><p class="sub">A 1M-parameter transformer that plays by instinct (no search), plus an optional 2-move lookahead at "max".</p>
+    <div class="boardpage"><div><div class="evalbar" title="Pawn's win estimate for White"><i id="p-eval"></i></div><div id="pboard"></div></div>
+    <div class="card">
+      <div class="row" style="margin-bottom:12px">
+        <label class="small">Level <select id="p-level">
+          <option value="beginner">Beginner</option><option value="casual">Casual</option><option value="club">Club</option>
+          <option value="strong">Strong (pure Pawn)</option><option value="max">Max (Pawn + lookahead)</option></select></label>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <button id="p-white">New game as White</button><button id="p-black">New game as Black</button>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <input id="p-fen" placeholder="Start from FEN (optional)" style="flex:1;min-width:200px">
+      </div>
+      <div id="p-status" style="font-weight:600;min-height:22px"></div>
+      <div class="movelist" id="p-moves"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="p-hint">Hint</button><button id="p-undo">Take back</button><button id="p-flip">Flip</button><button id="p-resign">Resign</button>
+      </div>
+      <div id="p-hints" class="small" style="margin-top:8px"></div>
+    </div></div>`;
+  const levelSel = document.getElementById("p-level");
+  levelSel.value = g.level;
+  let state = null;
+  let busy = false;
+  const board = new Board(document.getElementById("pboard"), { orientation: g.color, onMove: (uci) => userMove(uci) });
+  const save = () => localStorage.setItem("play", JSON.stringify(g));
+
+  function render(s) {
+    state = s;
+    g.moves = s.moves;
+    save();
+    board.set({ fen: s.fen, legal: s.over || busy ? [] : s.legal, movable: s.over ? null : g.color, last: s.moves[s.moves.length - 1] || null, arrows: [] });
+    board.setCheck(s.check);
+    document.getElementById("p-eval").style.width = `${s.pawn_wp_white * 100}%`;
+    const ml = document.getElementById("p-moves");
+    const startBlack = (g.start_fen || START).split(" ")[1] === "b";
+    const startNo = +((g.start_fen || START).split(" ")[5] || 1);
+    let html = "";
+    const sans = startBlack ? ["…", ...s.san] : s.san;
+    for (let i = 0; i < sans.length; i += 2) html += `<span class="no">${startNo + i / 2}.</span><span class="mv">${esc(sans[i])}</span><span class="mv">${esc(sans[i + 1] || "")}</span>`;
+    ml.innerHTML = html;
+    ml.scrollTop = ml.scrollHeight;
+    let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : "Pawn is thinking…";
+    if (g.over && !s.over) status = `Game over: ${g.overText || "resigned"}`;
+    document.getElementById("p-status").textContent = status;
+    if (s.over && !g.over) finish(s.result);
+  }
+
+  async function finish(result, text) {
+    g.over = true;
+    g.overText = text;
+    save();
+    try {
+      const r = await post("/api/play/save", { start_fen: g.start_fen, moves: g.moves, color: g.color, level: g.level, result });
+      if (r.saved) {
+        g.savedId = r.id;
+        save();
+        document.getElementById("p-status").innerHTML += ` · <a href="#/game/${encodeURIComponent(r.id)}">review this game</a>`;
+      }
+    } catch (e) { toast(e.message); }
+  }
+
+  async function sync(engine) {
+    busy = engine;
+    const s = await post("/api/play", { start_fen: g.start_fen, moves: g.moves, level: g.level, engine_move: engine });
+    busy = false;
+    render(s);
+  }
+
+  async function userMove(uci) {
+    if (g.over) return;
+    g.moves = [...g.moves, uci];
+    document.getElementById("p-hints").textContent = "";
+    try {
+      await sync(false);
+      if (!state.over) await sync(true);
+    } catch (e) { toast(e.message); g.moves.pop(); sync(false); }
+  }
+
+  async function newGame(color) {
+    const fen = document.getElementById("p-fen").value.trim() || null;
+    g = { start_fen: fen, moves: [], color, level: levelSel.value, over: false };
+    board.setOrientation(color);
+    try {
+      await sync(false);
+      if (state.turn !== color && !state.over) await sync(true);
+    } catch (e) { toast(e.message); }
+  }
+
+  levelSel.onchange = () => { g.level = levelSel.value; save(); };
+  document.getElementById("p-white").onclick = () => newGame("w");
+  document.getElementById("p-black").onclick = () => newGame("b");
+  document.getElementById("p-flip").onclick = () => board.flip();
+  document.getElementById("p-undo").onclick = async () => {
+    if (g.over && g.savedId) return toast("This game is finished. Start a new one.");
+    // Take back to the last position where it's your move.
+    const mv = [...g.moves];
+    do { mv.pop(); } while (mv.length && (mv.length % 2 === 0) !== ((g.start_fen || START).split(" ")[1] === g.color));
+    g.moves = mv;
+    g.over = false;
+    await sync(false);
+  };
+  document.getElementById("p-resign").onclick = () => {
+    if (g.over || !g.moves.length) return;
+    finish(g.color === "w" ? "0-1" : "1-0", "you resigned");
+    render(state);
+  };
+  document.getElementById("p-hint").onclick = () => {
+    if (!state || state.over) return;
+    board.setArrows(state.hints.slice(0, 3).map((h, i) => ({ uci: h.uci, color: "#5c9ded", opacity: 0.9 - i * 0.25 })));
+    document.getElementById("p-hints").textContent = `Pawn's instinct: ${state.hints.map((h) => `${h.san} ${pct(h.prob)}`).join(", ")}`;
+  };
+
+  if (fresh) {
+    document.getElementById("p-fen").value = fresh.start_fen;
+    board.setOrientation(g.color);
+    await newGame(g.color);
+  } else {
+    board.setOrientation(g.color);
+    await sync(false);
+    if (!g.over && !state.over && state.turn !== g.color) await sync(true);
+  }
+};
+
+// ------------------------------------------------------------------ games list
+routes.games = async (_, params) => {
+  const page = +(params.page || 0);
+  const result = params.result || "";
+  const opening = params.opening || "";
+  const extra = { result, opening, limit: 50, offset: page * 50 };
+  if (params.color) extra.color = params.color;
+  const d = await api(`/api/games?${qs(extra)}`);
+  const link = (o) => `#/games?${new URLSearchParams({ ...params, ...o })}`;
+  $view.innerHTML = `<h1>Games</h1><p class="sub">${d.total} games${opening ? ` · ${esc(opening)} <a href="#/games">clear</a>` : ""}</p>
+    <div class="row" style="margin-bottom:12px">${["", "win", "draw", "loss"].map((r) => `<a href="${link({ result: r, page: 0 })}"><button class="${r === result ? "primary" : ""}">${r || "All"}</button></a>`).join("")}</div>
+    <div class="card">${gameTable(d.games)}</div>
+    <div class="row" style="margin-top:12px">${page > 0 ? `<a href="${link({ page: page - 1 })}"><button>← Newer</button></a>` : ""}
+      ${(page + 1) * 50 < d.total ? `<a href="${link({ page: page + 1 })}"><button>Older →</button></a>` : ""}</div>`;
+  bindGameRows();
+};
+
+// ------------------------------------------------------------------ single game review
+routes.game = async ([id]) => {
+  const g = await api(`/api/games/${encodeURIComponent(decodeURIComponent(id))}`);
+  const moves = g.moves_detail;
+  let cur = moves.length; // number of moves applied
+  const startFen = g.start_fen || START;
+  $view.innerHTML = `<div class="row" style="justify-content:space-between">
+      <div><h1>${esc(g.white)} – ${esc(g.black)} <span class="small">${esc(g.result)}</span></h1>
+      <p class="sub">${date(g.played_at)} · ${esc(SITE[g.platform])} ${esc(g.time_class || "")} ${esc(g.time_control || "")} · ${esc(g.opening || g.eco || "")}
+        ${g.url ? ` · <a href="${esc(g.url)}" target="_blank" rel="noopener">original</a>` : ""}</p></div>
+      <div class="row"><button id="g-re">Re-analyse</button></div></div>
+    <div class="boardpage"><div><div id="gboard"></div>
+      <div class="row" style="margin-top:10px"><button id="g-first">|◀</button><button id="g-prev">◀</button><button id="g-next">▶</button><button id="g-last">▶|</button><button id="g-flip">Flip</button><button id="g-play">Play from here</button></div></div>
+      <div><div class="card"><div id="ggraph"></div><div id="ginfo" style="margin-top:10px"></div></div>
+      <div class="movelist" id="gmoves" style="margin-top:12px;max-height:380px"></div>
+      ${g.analysed === 1 ? `<p class="small">Accuracy ${fx(g.accuracy)} · <span class="c-inaccuracy">${g.n_inaccuracy} inaccuracies</span> · <span class="c-mistake">${g.n_mistake} mistakes</span> · <span class="c-blunder">${g.n_blunder} blunders</span></p>`
+        : `<p class="small">${g.analysed === -1 ? "Analysis failed." : "Analysis pending: this page will show evaluations once the game is analysed."}</p>`}</div></div>`;
+  const board = new Board(document.getElementById("gboard"), { orientation: g.user_color });
+  const wp = [...moves.map((m) => m.wp_white), g.final_wp_white];
+  const marks = moves.map((m, i) => (m.by_user && CLASS_SYM[m.class] ? { i: i + 1, color: `var(--${m.class === "inaccuracy" ? "inacc" : m.class === "mistake" ? "mist" : "blun"})` } : null)).filter(Boolean);
+  const fenAt = (i) => (i < moves.length ? moves[i].fen : null);
+
+  let finalFen = null;
+  async function show() {
+    let fen;
+    if (cur < moves.length) fen = fenAt(cur);
+    else {
+      if (!finalFen) finalFen = (await post("/api/play", { start_fen: g.start_fen, moves: g.moves.split(" ") })).fen;
+      fen = finalFen;
+    }
+    if (cur === 0 && !moves.length) fen = startFen;
+    const prev = cur > 0 ? moves[cur - 1] : null;
+    const nextMv = cur < moves.length ? moves[cur] : null;
+    const arrows = [];
+    if (nextMv && nextMv.best && nextMv.best !== nextMv.uci) arrows.push({ uci: nextMv.best, color: "#3fb27f" });
+    board.set({ fen, legal: [], movable: null, last: prev ? prev.uci : null, arrows });
+    document.getElementById("ggraph").innerHTML = evalGraph(wp, cur, marks);
+    const graph = document.querySelector("#ggraph svg");
+    if (graph) graph.onclick = (e) => { const r = graph.getBoundingClientRect(); cur = Math.round(((e.clientX - r.left) / r.width) * (wp.length - 1)); show(); };
+    const info = document.getElementById("ginfo");
+    if (prev && prev.class) {
+      const who = prev.by_user ? "You" : "Opponent";
+      info.innerHTML = `<b>${who}: ${esc(prev.san)}</b> <span class="c-${prev.class}">${prev.class}</span>
+        ${prev.loss > 0.004 ? `<span class="small">(−${pct(prev.loss, 1)} win chance)</span>` : ""}
+        ${prev.best && prev.best !== prev.uci ? `<br>Best was <b class="c-best">${esc(prev.best_san)}</b>` : ""}
+        ${prev.by_user && prev.pawn_best_san ? `<br><span class="small">Pawn's one-glance move: ${esc(prev.pawn_best_san)} ${prev.pawn_found ? "(finds the best move: <b>pattern</b> miss if you missed it)" : "(misses it too: <b>calculation</b>)"}</span>` : ""}
+        ${nextMv && nextMv.best ? `<br><span class="small">Green arrow: best move in this position (${esc(nextMv.best_san)})</span>` : ""}`;
+    } else info.innerHTML = nextMv && nextMv.best_san ? `<span class="small">Best move here: ${esc(nextMv.best_san)}</span>` : "";
+    const ml = document.getElementById("gmoves");
+    let html = "";
+    const startBlack = startFen.split(" ")[1] === "b";
+    const cells = startBlack ? [null, ...moves] : moves;
+    for (let i = 0; i < cells.length; i += 2) {
+      html += `<span class="no">${i / 2 + 1}.</span>`;
+      for (const m of [cells[i], cells[i + 1]]) {
+        if (!m) { html += `<span class="mv"></span>`; continue; }
+        const sym = CLASS_SYM[m.class] || "";
+        html += `<span class="mv${m.ply + 1 === cur ? " cur" : ""}" data-p="${m.ply + 1}">${m.by_user ? "<b>" : ""}${esc(m.san)}${m.by_user ? "</b>" : ""}${sym ? `<span class="sym c-${m.class}">${sym}</span>` : ""}</span>`;
+      }
+    }
+    ml.innerHTML = html;
+    ml.querySelectorAll("[data-p]").forEach((s) => s.onclick = () => { cur = +s.dataset.p; show(); });
+    const c = ml.querySelector(".cur");
+    if (c) c.scrollIntoView({ block: "nearest" });
+  }
+  const step = (d) => { cur = Math.max(0, Math.min(moves.length, cur + d)); show(); };
+  document.getElementById("g-first").onclick = () => { cur = 0; show(); };
+  document.getElementById("g-prev").onclick = () => step(-1);
+  document.getElementById("g-next").onclick = () => step(1);
+  document.getElementById("g-last").onclick = () => { cur = moves.length; show(); };
+  document.getElementById("g-flip").onclick = () => board.flip();
+  document.getElementById("g-play").onclick = async () => {
+    const st = await post("/api/play", { start_fen: g.start_fen, moves: g.moves.split(" ").slice(0, cur) });
+    location.hash = `#/play?fen=${encodeURIComponent(st.fen)}&color=${g.user_color}`;
+  };
+  document.getElementById("g-re").onclick = async () => { await post(`/api/games/${encodeURIComponent(g.id)}/reanalyse`); toast("Queued for analysis."); };
+  const key = (e) => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === "ArrowLeft") step(-1);
+    else if (e.key === "ArrowRight") step(1);
+    else if (e.key === "Home") { cur = 0; show(); }
+    else if (e.key === "End") { cur = moves.length; show(); }
+  };
+  window.addEventListener("keydown", key);
+  cleanup = () => window.removeEventListener("keydown", key);
+  // Start at the user's first mistake if there is one.
+  const first = moves.find((m) => m.by_user && (m.class === "mistake" || m.class === "blunder"));
+  cur = first ? first.ply : moves.length;
+  show();
+};
+
+// ------------------------------------------------------------------ settings
+routes.settings = async () => {
+  const [accs, s, status] = await Promise.all([api("/api/accounts"), api("/api/settings"), api("/api/status")]);
+  $view.innerHTML = `<h1>Accounts &amp; settings</h1><p class="sub">Paste a profile link or just a username.</p>
+    <div class="card"><h2>Add account</h2>
+      <div class="row">
+        <input id="a-in" placeholder="https://lichess.org/@/you  ·  https://www.chess.com/member/you  ·  you" style="flex:1;min-width:320px">
+        <select id="a-plat"><option value="auto">Auto-detect</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select>
+        <select id="a-max" title="How many of your most recent games to import first"><option value="">All games</option><option value="100">Last 100</option><option value="500" selected>Last 500</option><option value="2000">Last 2000</option></select>
+        <button class="primary" id="a-add">Add &amp; import</button>
+      </div>
+      <p class="small">With a bare username and "Auto-detect", both sites are checked and every match is added. You can import older games later.</p>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Accounts</h2>
+      ${accs.length ? `<table><tr><th>Site</th><th>User</th><th class="r">Games</th><th class="r">Analysed</th><th>Last sync</th><th></th></tr>
+        ${accs.map((a) => `<tr><td>${esc(a.platform_name)}</td><td><a href="${esc(a.profile_url)}" target="_blank" rel="noopener">${esc(a.username)}</a></td>
+          <td class="r">${a.games}</td><td class="r">${a.analysed || 0}</td>
+          <td class="small">${ago(a.last_sync_at)}${a.last_sync_error ? `<br><span class="c-blunder">${esc(a.last_sync_error)}</span>` : ""}</td>
+          <td class="r"><button data-sync="${a.id}">Sync</button> <button data-back="${a.id}" title="Import games older than the oldest one you have">Import older</button> <button data-del="${a.id}" class="ghost">Remove</button></td></tr>`).join("")}</table>
+        <div class="row" style="margin-top:10px"><button id="a-syncall">Sync all now</button></div>`
+      : `<div class="empty">No accounts yet.</div>`}
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Analysis engine</h2>
+      <div class="form">
+        <label>Stockfish</label><div class="small">${status.stockfish ? `Found: <code>${esc(status.stockfish)}</code>` : `<span class="c-blunder">Not found.</span> Run <code>scripts/setup_stockfish.sh</code> or set a path below.`}</div>
+        <label>Stockfish path</label><input data-s="stockfish_path" value="${esc(s.stockfish_path)}" placeholder="auto (bin/stockfish or PATH)">
+        <label>Depth</label><input data-s="sf_depth" type="number" min="8" max="30" value="${esc(s.sf_depth)}">
+        <div class="help">12 is quick, 14 is a good default, 18+ is slow but sharper. Applies to new analysis.</div>
+        <label>Parallel workers</label><input data-s="workers" type="number" min="1" max="16" value="${esc(s.workers)}">
+        <div class="help">Stockfish processes analysing games at once (restart to apply).</div>
+        <label>Threads per worker</label><input data-s="sf_threads" type="number" min="1" max="16" value="${esc(s.sf_threads)}">
+        <label>Hash (MB) per worker</label><input data-s="sf_hash_mb" type="number" min="16" max="4096" value="${esc(s.sf_hash_mb)}">
+        <label>Analyse only first N plies</label><input data-s="analysis_max_ply" type="number" min="0" value="${esc(s.analysis_max_ply)}">
+        <div class="help">0 = whole game. 40 = first 20 moves (openings only, much faster).</div>
+        <label>Auto-sync every (hours)</label><input data-s="auto_sync_hours" type="number" min="0" step="0.5" value="${esc(s.auto_sync_hours)}">
+        <div class="help">0 disables automatic import.</div>
+        <label>Lichess API token</label><input data-s="lichess_token" type="password" value="${esc(s.lichess_token)}" placeholder="optional: faster Lichess downloads">
+        <div class="help">Optional. Create one at lichess.org/account/oauth/token with no scopes.</div>
+        <span></span><div><button class="primary" id="s-save">Save settings</button></div>
+      </div>
+    </div>`;
+  const add = async () => {
+    const btn = document.getElementById("a-add");
+    btn.disabled = true;
+    btn.textContent = "Looking up…";
+    try {
+      const max = document.getElementById("a-max").value;
+      const r = await post("/api/accounts", { input: document.getElementById("a-in").value, platform: document.getElementById("a-plat").value, max_games: max ? +max : null });
+      toast(`Added ${r.added.map((a) => `${a.platform_name}/${a.username}`).join(", ")}. Importing…`);
+      routes.settings();
+      pollStatus();
+    } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = "Add & import"; }
+  };
+  document.getElementById("a-add").onclick = add;
+  document.getElementById("a-in").onkeydown = (e) => { if (e.key === "Enter") add(); };
+  $view.querySelectorAll("[data-sync]").forEach((b) => b.onclick = async () => { const r = await post("/api/sync", { account_id: +b.dataset.sync }); toast(r.started ? "Sync started." : r.message); });
+  $view.querySelectorAll("[data-back]").forEach((b) => b.onclick = async () => { const r = await post("/api/sync", { account_id: +b.dataset.back, backfill: true, max_games: 1000 }); toast(r.started ? "Importing up to 1000 older games…" : r.message); });
+  $view.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Remove this account and all its imported games?")) return;
+    await api(`/api/accounts/${b.dataset.del}`, { method: "DELETE" });
+    routes.settings();
+  });
+  const sa = document.getElementById("a-syncall");
+  if (sa) sa.onclick = async () => { const r = await post("/api/sync", {}); toast(r.started ? "Sync started." : r.message); };
+  document.getElementById("s-save").onclick = async () => {
+    const body = {};
+    $view.querySelectorAll("[data-s]").forEach((i) => (body[i.dataset.s] = i.value));
+    const r = await post("/api/settings", body);
+    toast(`Saved. ${r.note}`);
+  };
+};
+
+route();
