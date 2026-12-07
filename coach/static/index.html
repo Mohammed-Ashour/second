@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pawn Coach</title>
-<link rel="icon" href="/static/pieces/wP.svg">
+<link rel="icon" href="/static/pieces/wN.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <aside class="side">
-  <div class="brand"><img src="/static/pieces/wP.svg" alt=""><div><b>Pawn Coach</b><small>your games, your leaks</small></div></div>
+  <div class="brand"><img src="/static/pieces/wN.svg" alt=""><b>Pawn Coach</b></div>
   <nav>
     <a href="#/" data-route="dashboard">Dashboard</a>
     <a href="#/openings" data-route="openings">Openings</a>
@@ -23,10 +23,11 @@
 </aside>
 <main>
   <div class="filters" id="filters">
-    <label>Color <select data-f="color"><option value="">Both</option><option value="w">White</option><option value="b">Black</option></select></label>
-    <label>Speed <select data-f="tc"><option value="">All</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="classical">Classical</option><option value="daily">Daily</option><option value="local">vs Pawn</option></select></label>
-    <label>Period <select data-f="days"><option value="">All time</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></label>
-    <label>Site <select data-f="platform"><option value="">All</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option><option value="local">Local</option></select></label>
+    <span>Showing</span>
+    <select data-f="color" aria-label="Colour"><option value="">games with either colour</option><option value="w">games as White</option><option value="b">games as Black</option></select>
+    <select data-f="tc" aria-label="Speed"><option value="">at any speed</option><option value="bullet">in bullet</option><option value="blitz">in blitz</option><option value="rapid">in rapid</option><option value="classical">in classical</option><option value="daily">in daily chess</option><option value="local">against Pawn</option></select>
+    <select data-f="days" aria-label="Period"><option value="">from all time</option><option value="30">from the last 30 days</option><option value="90">from the last 90 days</option><option value="365">from the last year</option></select>
+    <select data-f="platform" aria-label="Site"><option value="">on every site</option><option value="lichess">on Lichess</option><option value="chesscom">on Chess.com</option><option value="local">played here</option></select>
   </div>
   <div id="view"></div>
 </main>

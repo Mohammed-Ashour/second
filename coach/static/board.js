@@ -38,7 +38,7 @@ function arrowsSvg(arrows, orientation) {
     const [x2, y2] = sqXY(a.uci.slice(2, 4), orientation);
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
     const ex = x2 - (dx / len) * 0.32, ey = y2 - (dy / len) * 0.32;
-    const color = a.color || "#3fb27f";
+    const color = a.color || "#2a7a4b";
     return `<marker id="ah${i}" markerWidth="3" markerHeight="3" refX="1.4" refY="1.5" orient="auto" markerUnits="strokeWidth">
               <path d="M0,0 L3,1.5 L0,3 z" fill="${color}"/></marker>
             <line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="${a.width || 0.16}"
@@ -172,7 +172,7 @@ export class Board {
       const size = this.boardEl.getBoundingClientRect().width / 8;
       d.ghost = document.createElement("img");
       d.ghost.src = PIECE_IMG(this.map[d.from]);
-      d.ghost.className = "ghost";
+      d.ghost.className = "drag-ghost";
       d.ghost.style.width = d.ghost.style.height = `${size}px`;
       document.body.appendChild(d.ghost);
       d.size = size;

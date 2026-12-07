@@ -15,6 +15,12 @@ const ago = (t) => {
   return `${Math.round(s / 86400)} d ago`;
 };
 const date = (t) => new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+const FIG = { K: "wK", Q: "wQ", R: "wR", B: "wB", N: "wN" };
+const figImg = (p) => `<img class="fig" src="/static/pieces/${FIG[p]}.svg" alt="${p}">`;
+// Figurine algebraic notation, as in chess books: Nf3 -> [knight]f3.
+const san = (s) => (s == null || s === "" ? "" : `<span class="san">${esc(s).replace(/^([KQRBN])/, (_, p) => figImg(p)).replace(/=([QRBN])/, (_, p) => `=${figImg(p)}`)}</span>`);
+const times = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+const BEST = "#2a7a4b", YOURS = "#2c4c85", BAD = "#b02e28";
 const SITE = { lichess: "Lichess", chesscom: "Chess.com", local: "vs Pawn" };
 const CLASS_SYM = { inaccuracy: "?!", mistake: "?", blunder: "??" };
 
@@ -90,28 +96,58 @@ function route() {
 window.addEventListener("hashchange", route);
 
 function needAccounts() {
-  return `<div class="card empty"><h3>No games yet</h3><p>Add your Lichess or Chess.com account to import your games.</p>
-    <a href="#/settings"><button class="primary">Add an account</button></a></div>`;
+  return `<h1>Start by adding the accounts you play on.</h1>
+    <p class="sub">Pawn Coach imports your Lichess and Chess.com games, analyses every move, and shows the positions you keep getting wrong.</p>
+    <a href="#/settings"><button class="primary">Add an account</button></a>`;
+}
+
+function kindNote(l) {
+  return l.pattern_misses > 0
+    ? `<span class="tag pattern" title="Pawn finds the best move without calculating">pattern</span>`
+    : `<span class="tag calculation" title="Pawn misses it too">calculation</span>`;
+}
+
+function playedList(l) {
+  return l.played.map((p) => `${san(p.san)}${p.count > 1 ? ` (${p.count} times)` : ""}`).join(", ");
 }
 
 function leakCards(leaks) {
-  if (!leaks.length) return `<div class="empty">No repeated mistakes found with these filters (or analysis is still running).</div>`;
+  if (!leaks.length) return `<div class="empty">Nothing repeats yet with these filters. Mistakes show up here once analysis finds the same position going wrong more than once.</div>`;
   return `<div class="leaks">${leaks.map((l) => {
-    const arrows = l.best ? [{ uci: l.best, color: "#3fb27f" }] : [];
-    const kind = l.pattern_misses > 0 ? `<span class="tag pattern" title="Pawn finds the best move at a glance: a pattern you should recognise">pattern</span>`
-      : `<span class="tag calculation" title="Pawn also misses it: needs calculation">calculation</span>`;
+    const arrows = l.best ? [{ uci: l.best, color: BEST }] : [];
     return `<div class="leak">
       ${miniBoard(l.fen, l.side, arrows)}
-      <div class="meta"><b>Move ${l.move_no}${l.side === "b" ? "…" : "."}</b> ${kind}<br>
-        You played ${l.played.map((p) => `<b class="c-mistake">${esc(p.san)}</b>${p.count > 1 ? ` ×${p.count}` : ""}`).join(", ")}
-        · best <b class="c-best">${esc(l.best_san || "?")}</b><br>
-        <span class="small">Reached ${l.reached}× · went wrong ${l.missed}× · avg −${pct(l.avg_loss)} win chance</span></div>
+      <div class="meta"><div class="head">Move ${l.move_no} as ${l.side === "w" ? "White" : "Black"} ${kindNote(l)}</div>
+        You played ${playedList(l)}. Better was ${san(l.best_san || "?")}.<br>
+        <span class="small">${l.reached > 1 ? `Reached ${times(l.reached)}, wrong ${times(l.missed)}.` : "Reached once."} Cost ${pct(l.avg_loss)} win chance${l.missed > 1 ? " on average" : ""}.</span></div>
       <div class="row">
         ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button>Drill</button></a>` : ""}
         <a href="#/play?fen=${encodeURIComponent(l.fen)}&color=${l.side}"><button>Play from here</button></a>
-        <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button class="ghost">Game</button></a>
+        <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button class="ghost">Open game</button></a>
       </div></div>`;
   }).join("")}</div>`;
+}
+
+function hero(l) {
+  if (!l) return "";
+  const repeat = l.played[0] && l.played[0].count > 1;
+  const title = repeat ? `You keep playing ${san(l.played[0].san)} here.` : l.missed > 1 ? `You've gone wrong here ${l.missed} times.` : "Your most expensive recent mistake.";
+  const why = l.pattern_misses > 0
+    ? "Pawn finds it at a glance without calculating, so this is a pattern worth learning by sight."
+    : "Pawn misses it too, so it takes calculation: check the forcing moves before you commit.";
+  return `<section class="hero">
+    ${miniBoard(l.fen, l.side, l.best ? [{ uci: l.best, color: BEST }] : [])}
+    <div>
+      <h1>${title}</h1>
+      <p>Move ${l.move_no} as ${l.side === "w" ? "White" : "Black"}. ${l.reached > 1 ? `You reached this position ${times(l.reached)} and went wrong ${l.missed === l.reached ? "every time" : times(l.missed)}, giving up ${pct(l.avg_loss)} win chance on average.` : `It cost you ${pct(l.avg_loss)} win chance.`} The better move is ${san(l.best_san || "?")}.</p>
+      <p>${why}</p>
+      <div class="row">
+        ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button class="primary">Drill this position</button></a>` : ""}
+        <a href="#/play?fen=${encodeURIComponent(l.fen)}&color=${l.side}"><button>Play it out against Pawn</button></a>
+        <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button class="ghost">Open the game</button></a>
+      </div>
+    </div>
+  </section>`;
 }
 
 // ------------------------------------------------------------------ dashboard
@@ -119,28 +155,31 @@ routes.dashboard = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
   const d = await api(`/api/dashboard?${qs()}`);
   const k = d.kpi;
-  if (!k.games) { $view.innerHTML = `<h1>Dashboard</h1><p class="sub">Your chess at a glance.</p>${needAccounts()}`; return; }
+  if (!k.games) { $view.innerHTML = needAccounts(); return; }
   const months = d.monthly.slice(-24);
   const kinds = d.kinds || {};
   const kt = (kinds.pattern || 0) + (kinds.calculation || 0);
   $view.innerHTML = `
-    <h1>Dashboard</h1><p class="sub">${k.games} games · ${k.analysed || 0} analysed</p>
-    <div class="kpis">
-      <div class="kpi"><b>${k.games}</b><span>games</span></div>
-      <div class="kpi"><b>${pct(k.score, 1)}</b><span>score · ${k.wins}W ${k.draws}D ${k.losses}L</span></div>
-      <div class="kpi"><b>${fx(k.accuracy)}</b><span>avg accuracy</span></div>
-      <div class="kpi"><b>${fx(k.mistakes_per_game, 2)}</b><span>mistakes / game</span></div>
-      <div class="kpi"><b>${fx(k.blunders_per_game, 2)}</b><span>blunders / game</span></div>
+    ${hero(d.leaks[0]) || `<h1>Your games</h1><p class="sub">No repeated mistakes yet. They appear here as analysis finishes.</p>`}
+    <div class="record" role="table" aria-label="Your record">
+      <div><span>Games</span><b>${k.games}</b></div>
+      <div><span>Won</span><b>${k.wins}</b></div>
+      <div><span>Drawn</span><b>${k.draws}</b></div>
+      <div><span>Lost</span><b>${k.losses}</b></div>
+      <div><span>Score</span><b>${pct(k.score)}</b></div>
+      <div><span>Accuracy</span><b>${fx(k.accuracy)}</b></div>
+      <div><span>Mistakes a game</span><b>${fx(k.mistakes_per_game, 2)}</b></div>
+      <div><span>Blunders a game</span><b>${fx(k.blunders_per_game, 2)}</b></div>
     </div>
     <div class="grid cols-2">
       <div class="card"><h2>Accuracy &amp; score by month</h2>${lineChart([
-        { label: "Accuracy", color: "#e2b55a", points: months.map((m) => ({ x: m.month, y: m.accuracy, n: m.games })) },
-        { label: "Score %", color: "#5c9ded", points: months.map((m) => ({ x: m.month, y: m.score * 100, n: m.games })) },
+        { label: "Accuracy", color: "#2f5640", points: months.map((m) => ({ x: m.month, y: m.accuracy, n: m.games })) },
+        { label: "Score %", color: YOURS, points: months.map((m) => ({ x: m.month, y: m.score * 100, n: m.games })) },
       ], { yMin: 0, yMax: 100 })}</div>
       <div class="card"><h2>Rating by month</h2>${lineChart([
-        { label: "Rating", color: "#3fb27f", points: months.map((m) => ({ x: m.month, y: m.rating, n: m.games })) },
+        { label: "Rating", color: "#1c2620", points: months.map((m) => ({ x: m.month, y: m.rating, n: m.games })) },
       ])}</div>
-      <div class="card"><h2>Where errors happen (per 100 of your moves)</h2>${d.phases.length ? stackedBars(d.phases.map((p) => ({
+      <div class="card"><h2>Where your errors happen, per 100 moves</h2>${d.phases.length ? stackedBars(d.phases.map((p) => ({
         label: p.phase,
         parts: [
           { value: (p.inaccuracies / p.moves) * 100, color: "var(--inacc)", label: "inaccuracies" },
@@ -149,15 +188,15 @@ routes.dashboard = async () => {
         ],
       })), { fmt: (v) => v.toFixed(1) }) : `<div class="empty small">Waiting for analysis.</div>`}
         <div class="legend"><span><i style="background:var(--inacc)"></i>inaccuracy</span><span><i style="background:var(--mist)"></i>mistake</span><span><i style="background:var(--blun)"></i>blunder</span></div></div>
-      <div class="card"><h2>Pattern vs calculation misses</h2>
-        ${kt ? `<div class="split"><i style="width:${(kinds.pattern / kt) * 100}%;background:var(--accent)">${pct(kinds.pattern / kt)}</i><i style="width:${(kinds.calculation / kt) * 100}%;background:var(--info)">${pct(kinds.calculation / kt)}</i></div>
-        <p class="explain"><b>Pattern (${kinds.pattern})</b>: Pawn, with no calculation at all, finds the right move in one glance. These are shapes to recognise: drill them.<br>
-        <b>Calculation (${kinds.calculation})</b>: Pawn misses them too. They need concrete calculation: slow down and check forcing moves.</p>`
+      <div class="card"><h2>Missed patterns or missed calculation?</h2>
+        ${kt ? `<div class="split"><i style="width:${(kinds.pattern / kt) * 100}%;background:var(--best)">${pct(kinds.pattern / kt)}</i><i style="width:${(kinds.calculation / kt) * 100}%;background:var(--blue)">${pct(kinds.calculation / kt)}</i></div>
+        <p class="explain"><b>${kinds.pattern} pattern misses.</b> Pawn finds the right move in one glance, without calculating. Drill these until you see them on sight.<br>
+        <b>${kinds.calculation} calculation misses.</b> Pawn misses them too. These need concrete calculation, so slow down and check the forcing moves.</p>`
         : `<div class="empty small">Waiting for analysis.</div>`}</div>
     </div>
-    <div class="card" style="margin-top:16px"><h2>Your biggest repeated leaks</h2>${leakCards(d.leaks)}
-      <p><a href="#/mistakes">All repeated mistakes →</a></p></div>
-    <div class="grid cols-2" style="margin-top:16px">
+    <div class="card" style="margin-top:40px"><h2>Other positions that keep costing you</h2>${leakCards(d.leaks.slice(1))}
+      <p><a href="#/mistakes">See all repeated mistakes</a></p></div>
+    <div class="grid cols-2" style="margin-top:40px">
       <div class="card"><h2>Most played openings</h2>${openingTable(d.openings)}</div>
       <div class="card"><h2>Recent games</h2>${gameTable(d.recent, true)}</div>
     </div>`;
@@ -166,9 +205,9 @@ routes.dashboard = async () => {
 
 function openingTable(rows) {
   if (!rows.length) return `<div class="empty">No games.</div>`;
-  return `<table><tr><th>Opening</th><th></th><th class="r">Games</th><th>Results</th><th class="r">Score</th><th class="r">Acc.</th></tr>
+  return `<table><tr><th>Opening</th><th class="r">Games</th><th>Results</th><th class="r">Score</th><th class="r">Acc.</th></tr>
     ${rows.map((o) => `<tr class="click" data-href="#/games?opening=${encodeURIComponent(o.opening)}&color=${o.user_color}">
-      <td>${esc(o.opening)}</td><td><span class="tag">${o.user_color === "w" ? "White" : "Black"}</span></td>
+      <td><img class="fig" src="/static/pieces/${o.user_color}K.svg" alt="${o.user_color === "w" ? "White" : "Black"}" title="As ${o.user_color === "w" ? "White" : "Black"}"> ${esc(o.opening)}</td>
       <td class="r">${o.games}</td><td>${wdl(o.wins, o.draws, o.losses)}</td><td class="r">${pct(o.score)}</td><td class="r">${fx(o.accuracy)}</td></tr>`).join("")}</table>`;
 }
 
@@ -185,8 +224,8 @@ function gameTable(rows, compact = false) {
       const opp = g.user_color === "w" ? `${g.black} (${g.black_elo ?? "?"})` : `${g.white} (${g.white_elo ?? "?"})`;
       const errs = g.analysed === 1 ? `<span class="c-mistake">${g.n_mistake}</span>/<span class="c-blunder">${g.n_blunder}</span>` : g.analysed === -1 ? "failed" : "…";
       return `<tr class="click" data-href="#/game/${encodeURIComponent(g.id)}"><td class="small">${date(g.played_at)}</td>
-        <td>${g.user_color === "w" ? "⚪" : "⚫"} ${esc(opp)}</td><td>${resultTag(g)}</td>
-        ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])} ${esc(g.time_class || "")}</td>`}
+        <td><img class="fig" src="/static/pieces/${g.user_color === "w" ? "bK" : "wK"}.svg" alt="${g.user_color === "w" ? "Black" : "White"}" title="Opponent had ${g.user_color === "w" ? "Black" : "White"}"> ${esc(opp)}</td><td>${resultTag(g)}</td>
+        ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])}, ${esc(g.time_class || "")}</td>`}
         <td class="r">${fx(g.accuracy)}</td><td class="r">${errs}</td></tr>`;
     }).join("")}</table>`;
 }
@@ -208,7 +247,7 @@ routes.openings = async (_, params) => {
       ${filters.color ? `<span class="small">(set by the color filter above)</span>` : ""}
     </div>
     <div class="boardpage"><div><div id="tboard"></div>
-      <div class="row" style="margin-top:10px"><button id="t-back">← Back</button><button id="t-reset">Start</button><button id="t-play">Play Pawn from here</button></div></div>
+      <div class="row" style="margin-top:10px"><button id="t-back">Back one move</button><button id="t-reset">Starting position</button><button id="t-play">Play Pawn from here</button></div></div>
       <div><div class="path" id="tpath"></div><div class="card" id="tpos"></div><div class="card" id="tmoves" style="margin-top:12px"></div></div>
     </div>
     <div class="card" style="margin-top:20px"><h2>Opening report</h2><div id="oreport"><div class="empty">Loading…</div></div></div>`;
@@ -227,12 +266,12 @@ routes.openings = async (_, params) => {
     const best = t.position?.sf_best;
     const mine = t.moves.filter((m) => m.by_user)[0];
     const arrows = [];
-    if (best) arrows.push({ uci: best, color: "#3fb27f" });
-    if (mine && mine.uci !== best) arrows.push({ uci: mine.uci, color: "#5c9ded" });
+    if (best) arrows.push({ uci: best, color: BEST });
+    if (mine && mine.uci !== best) arrows.push({ uci: mine.uci, color: YOURS });
     board.set({ fen: st.fen, legal: st.legal, movable: st.turn, last: path.length ? path[path.length - 1].uci : null, arrows });
     board.setCheck(st.check);
     document.getElementById("tpath").innerHTML = path.length
-      ? path.map((p, i) => `${i % 2 === 0 ? `${i / 2 + 1}.` : ""}<a href="#" data-i="${i}">${esc(p.san)}</a>`).join(" ")
+      ? path.map((p, i) => `${i % 2 === 0 ? `${i / 2 + 1}.` : ""}<a href="#" data-i="${i}">${san(p.san)}</a>`).join(" ")
       : "Starting position";
     document.getElementById("tpath").querySelectorAll("a").forEach((a) => a.onclick = (e) => { e.preventDefault(); path = path.slice(0, +a.dataset.i + 1); load(); });
     const p = t.position;
@@ -241,14 +280,15 @@ routes.openings = async (_, params) => {
       <div class="row" style="justify-content:space-between"><b>${t.reached ? `You reached this ${t.reached}×` : "Not reached in your games"}</b>
         <span class="small">${yourTurn ? "your move" : "opponent's move"}</span></div>
       ${p && p.wp_white != null ? `<div class="evalbar"><i style="width:${p.wp_white * 100}%"></i></div>
-        <div class="small">Stockfish (depth ${p.sf_depth}): ${p.sf_mate != null ? `mate in ${Math.abs(p.sf_mate)}` : fx((p.sf_cp || 0) / 100, 2)} · best <b class="c-best">${esc(p.sf_best_san)}</b>
-        ${p.pawn_top.length ? ` · Pawn's instinct: ${p.pawn_top.map((c) => `${esc(c.san)} ${pct(c.prob)}`).join(", ")}` : ""}</div>`
+        <div class="small">Stockfish at depth ${p.sf_depth} says ${p.sf_mate != null ? `mate in ${Math.abs(p.sf_mate)}` : fx((p.sf_cp || 0) / 100, 2)} and plays ${san(p.sf_best_san)} (green arrow).
+        ${p.pawn_top.length ? `Pawn's first instincts: ${p.pawn_top.map((c) => `${san(c.san)} ${pct(c.prob)}`).join(", ")}.` : ""}
+        ${mine && mine.uci !== best ? `Blue arrow: your usual move.` : ""}</div>`
         : `<div class="small">Not evaluated yet. <a href="#" id="t-eval">Evaluate now</a></div>`}`;
     const te = document.getElementById("t-eval");
     if (te) te.onclick = async (e) => { e.preventDefault(); te.textContent = "evaluating…"; try { await post("/api/eval", { fen: st.fen }); load(); } catch (err) { toast(err.message); } };
     document.getElementById("tmoves").innerHTML = t.moves.length ? `<table>
       <tr><th>Move</th><th class="r">Games</th><th>Results</th><th class="r">Score</th>${yourTurn ? `<th class="r">Errors</th>` : ""}<th></th></tr>
-      ${t.moves.map((m) => `<tr class="click" data-uci="${m.uci}"><td><b>${esc(m.san)}</b></td><td class="r">${m.games}</td>
+      ${t.moves.map((m) => `<tr class="click" data-uci="${m.uci}"><td>${san(m.san)}</td><td class="r">${m.games}</td>
         <td>${wdl(m.wins, m.draws, m.losses)}</td><td class="r">${pct(m.score)}</td>
         ${yourTurn ? `<td class="r">${m.errors ? `<span class="c-mistake">${m.errors}</span>` : m.analysed ? "0" : "…"}</td>` : ""}
         <td>${m.is_best ? `<span class="tag win">best</span>` : ""}</td></tr>`).join("")}</table>`
@@ -297,7 +337,7 @@ routes.drills = async (_, params) => {
     <div class="kpis">
       <div class="kpi"><b>${st.due || 0}</b><span>due now</span></div>
       <div class="kpi"><b>${st.total || 0}</b><span>total positions</span></div>
-      <div class="kpi"><b>${st.learned || 0}</b><span>learned (box 4+)</span></div>
+      <div class="kpi"><b>${st.learned || 0}</b><span>learned</span></div>
       <div class="kpi"><b>${st.pattern || 0} / ${st.calculation || 0}</b><span>pattern / calculation</span></div>
     </div>
     <div class="row" style="margin-bottom:14px">
@@ -332,8 +372,8 @@ routes.drills = async (_, params) => {
     board.setCheck(false);
     const g = drill.game;
     side.innerHTML = `<h3>${turn === "w" ? "White" : "Black"} to move: find the best move</h3>
-      <p class="small">Move ${Math.floor(drill.ply / 2) + 1}${g ? ` · from your game ${esc(g.white)} – ${esc(g.black)}, ${date(g.played_at)}` : ""}${g?.opening ? ` · ${esc(g.opening)}` : ""}</p>
-      <p><span class="tag ${drill.kind}">${drill.kind}</span> ${drill.times_seen > 1 ? `<span class="tag">went wrong here ${drill.times_seen}×</span>` : ""} <span class="tag">box ${drill.box}</span></p>
+      <p class="small">Move ${Math.floor(drill.ply / 2) + 1}${g ? ` of your game ${esc(g.white)} vs ${esc(g.black)}, ${date(g.played_at)}` : ""}${g?.opening ? `, ${esc(g.opening)}` : ""}.</p>
+      <p><span class="tag ${drill.kind}">${drill.kind}</span> ${drill.times_seen > 1 ? `<span class="tag">went wrong here ${drill.times_seen}×</span>` : ""} <span class="tag">${drill.reps ? `review step ${drill.box} of 6` : "new"}</span></p>
       <div id="dfb"></div>
       <div class="row"><button id="d-give">Show answer</button><button id="d-skip" class="ghost">Skip</button><button id="d-susp" class="ghost">Don't show again</button></div>`;
     document.getElementById("d-give").onclick = () => answer("", true);
@@ -347,12 +387,12 @@ routes.drills = async (_, params) => {
     fb.innerHTML = `<div class="small">Checking…</div>`;
     try {
       const r = await post(`/api/drills/${drill.id}/answer`, { uci, give_up: giveUp });
-      const arrows = [{ uci: r.best, color: "#3fb27f" }, { uci: drill.played, color: "#e0604f", opacity: 0.6 }];
+      const arrows = [{ uci: r.best, color: BEST }, { uci: drill.played, color: BAD, opacity: 0.6 }];
       board.set({ fen: drill.fen, legal: [], movable: null, arrows, last: uci || null });
       fb.innerHTML = `<div class="feedback ${r.correct ? "ok" : "no"}">
-        ${r.correct ? `<b>Correct.</b>${uci !== r.best ? ` Stockfish's first choice is ${esc(r.best_san)}, but yours is just as good.` : ""}`
-          : `<b>${giveUp ? "Answer" : "Not quite"}:</b> ${esc(r.best_san)}${r.loss != null && !giveUp ? ` (your move gives up ${pct(r.loss)} win chance)` : ""}`}
-        <div class="small">In the game you played <b>${esc(drill.played_san)}</b>. Engine line: ${esc(r.line.join(" "))}</div>
+        ${r.correct ? `<b>Correct.</b>${uci !== r.best ? ` Stockfish's first choice is ${san(r.best_san)}, but yours is just as good.` : ""}`
+          : `<b>${giveUp ? "The answer is" : "Not quite. The move is"}</b> ${san(r.best_san)}${r.loss != null && !giveUp ? ` (your move gives up ${pct(r.loss)} win chance)` : ""}`}
+        <div class="small">In the game you played ${san(drill.played_san)}. Engine line: ${r.line.map(san).join(" ")}</div>
         <div class="small">${r.correct
           ? `Got it: this position moves to box ${r.box} and comes back on ${new Date(r.next_due * 1000).toLocaleDateString()}.`
           : "Missed: this position goes back to box 0 and returns in this session in about 10 minutes. Each correct answer after that spaces it out further (1, 3, 7, 16, 35, then 90 days)."}</div></div>
@@ -374,7 +414,7 @@ routes.play = async (_, params) => {
   const saved = JSON.parse(localStorage.getItem("play") || "null");
   const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: saved?.level || "club", over: false } : null;
   let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: "club", over: false };
-  $view.innerHTML = `<h1>Play Pawn</h1><p class="sub">A 1M-parameter transformer that plays by instinct (no search), plus an optional 2-move lookahead at "max".</p>
+  $view.innerHTML = `<h1>Play Pawn</h1><p class="sub">Pawn is a 1-million-parameter model that plays by instinct, without searching. At "Max" it also looks two moves ahead.</p>
     <div class="boardpage"><div><div class="evalbar" title="Pawn's win estimate for White"><i id="p-eval"></i></div><div id="pboard"></div></div>
     <div class="card">
       <div class="row" style="margin-bottom:12px">
@@ -414,7 +454,7 @@ routes.play = async (_, params) => {
     const startNo = +((g.start_fen || START).split(" ")[5] || 1);
     let html = "";
     const sans = startBlack ? ["…", ...s.san] : s.san;
-    for (let i = 0; i < sans.length; i += 2) html += `<span class="no">${startNo + i / 2}.</span><span class="mv">${esc(sans[i])}</span><span class="mv">${esc(sans[i + 1] || "")}</span>`;
+    for (let i = 0; i < sans.length; i += 2) html += `<span class="no">${startNo + i / 2}</span><span class="mv">${sans[i] === "…" ? "…" : san(sans[i])}</span><span class="mv">${san(sans[i + 1] || "")}</span>`;
     ml.innerHTML = html;
     ml.scrollTop = ml.scrollHeight;
     let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : "Pawn is thinking…";
@@ -432,7 +472,7 @@ routes.play = async (_, params) => {
       if (r.saved) {
         g.savedId = r.id;
         save();
-        document.getElementById("p-status").innerHTML += ` · <a href="#/game/${encodeURIComponent(r.id)}">review this game</a>`;
+        document.getElementById("p-status").innerHTML += `. <a href="#/game/${encodeURIComponent(r.id)}">review this game</a>`;
       }
     } catch (e) { toast(e.message); }
   }
@@ -484,8 +524,8 @@ routes.play = async (_, params) => {
   };
   document.getElementById("p-hint").onclick = () => {
     if (!state || state.over) return;
-    board.setArrows(state.hints.slice(0, 3).map((h, i) => ({ uci: h.uci, color: "#5c9ded", opacity: 0.9 - i * 0.25 })));
-    document.getElementById("p-hints").textContent = `Pawn's instinct: ${state.hints.map((h) => `${h.san} ${pct(h.prob)}`).join(", ")}`;
+    board.setArrows(state.hints.slice(0, 3).map((h, i) => ({ uci: h.uci, color: YOURS, opacity: 0.9 - i * 0.25 })));
+    document.getElementById("p-hints").innerHTML = `Pawn's first instincts: ${state.hints.map((h) => `${san(h.san)} ${pct(h.prob)}`).join(", ")}.`;
   };
 
   if (fresh) {
@@ -508,11 +548,11 @@ routes.games = async (_, params) => {
   if (params.color) extra.color = params.color;
   const d = await api(`/api/games?${qs(extra)}`);
   const link = (o) => `#/games?${new URLSearchParams({ ...params, ...o })}`;
-  $view.innerHTML = `<h1>Games</h1><p class="sub">${d.total} games${opening ? ` · ${esc(opening)} <a href="#/games">clear</a>` : ""}</p>
+  $view.innerHTML = `<h1>Games</h1><p class="sub">${d.total} games${opening ? ` in the ${esc(opening)}. <a href="#/games">Show all openings</a>` : ""}</p>
     <div class="row" style="margin-bottom:12px">${["", "win", "draw", "loss"].map((r) => `<a href="${link({ result: r, page: 0 })}"><button class="${r === result ? "primary" : ""}">${r || "All"}</button></a>`).join("")}</div>
     <div class="card">${gameTable(d.games)}</div>
-    <div class="row" style="margin-top:12px">${page > 0 ? `<a href="${link({ page: page - 1 })}"><button>← Newer</button></a>` : ""}
-      ${(page + 1) * 50 < d.total ? `<a href="${link({ page: page + 1 })}"><button>Older →</button></a>` : ""}</div>`;
+    <div class="row" style="margin-top:12px">${page > 0 ? `<a href="${link({ page: page - 1 })}"><button>Newer games</button></a>` : ""}
+      ${(page + 1) * 50 < d.total ? `<a href="${link({ page: page + 1 })}"><button>Older games</button></a>` : ""}</div>`;
   bindGameRows();
 };
 
@@ -524,14 +564,14 @@ routes.game = async ([id]) => {
   const startFen = g.start_fen || START;
   $view.innerHTML = `<div class="row" style="justify-content:space-between">
       <div><h1>${esc(g.white)} – ${esc(g.black)} <span class="small">${esc(g.result)}</span></h1>
-      <p class="sub">${date(g.played_at)} · ${esc(SITE[g.platform])} ${esc(g.time_class || "")} ${esc(g.time_control || "")} · ${esc(g.opening || g.eco || "")}
-        ${g.url ? ` · <a href="${esc(g.url)}" target="_blank" rel="noopener">original</a>` : ""}</p></div>
+      <p class="sub">${esc(g.time_class ? g.time_class[0].toUpperCase() + g.time_class.slice(1) : "")} ${esc(g.time_control || "")} on ${esc(SITE[g.platform])}, ${date(g.played_at)}.${g.opening || g.eco ? ` ${esc(g.opening || g.eco)}.` : ""}
+        ${g.url ? ` <a href="${esc(g.url)}" target="_blank" rel="noopener">Open on ${esc(SITE[g.platform])}</a>` : ""}</p></div>
       <div class="row"><button id="g-re">Re-analyse</button></div></div>
     <div class="boardpage"><div><div id="gboard"></div>
-      <div class="row" style="margin-top:10px"><button id="g-first">|◀</button><button id="g-prev">◀</button><button id="g-next">▶</button><button id="g-last">▶|</button><button id="g-flip">Flip</button><button id="g-play">Play from here</button></div></div>
+      <div class="row" style="margin-top:10px"><button id="g-first" aria-label="First move">First</button><button id="g-prev" aria-label="Previous move">Previous</button><button id="g-next" aria-label="Next move">Next</button><button id="g-last" aria-label="Last move">Last</button><button id="g-flip">Flip</button><button id="g-play">Play from here</button></div></div>
       <div><div class="card"><div id="ggraph"></div><div id="ginfo" style="margin-top:10px"></div></div>
       <div class="movelist" id="gmoves" style="margin-top:12px;max-height:380px"></div>
-      ${g.analysed === 1 ? `<p class="small">Accuracy ${fx(g.accuracy)} · <span class="c-inaccuracy">${g.n_inaccuracy} inaccuracies</span> · <span class="c-mistake">${g.n_mistake} mistakes</span> · <span class="c-blunder">${g.n_blunder} blunders</span></p>`
+      ${g.analysed === 1 ? `<p class="small">Your accuracy was ${fx(g.accuracy)}, with <span class="c-inaccuracy">${g.n_inaccuracy} ?! inaccuracies</span>, <span class="c-mistake">${g.n_mistake} ? mistakes</span> and <span class="c-blunder">${g.n_blunder} ?? blunders</span>.</p>`
         : `<p class="small">${g.analysed === -1 ? "Analysis failed." : "Analysis pending: this page will show evaluations once the game is analysed."}</p>`}</div></div>`;
   const board = new Board(document.getElementById("gboard"), { orientation: g.user_color });
   const wp = [...moves.map((m) => m.wp_white), g.final_wp_white];
@@ -550,7 +590,7 @@ routes.game = async ([id]) => {
     const prev = cur > 0 ? moves[cur - 1] : null;
     const nextMv = cur < moves.length ? moves[cur] : null;
     const arrows = [];
-    if (nextMv && nextMv.best && nextMv.best !== nextMv.uci) arrows.push({ uci: nextMv.best, color: "#3fb27f" });
+    if (nextMv && nextMv.best && nextMv.best !== nextMv.uci) arrows.push({ uci: nextMv.best, color: BEST });
     board.set({ fen, legal: [], movable: null, last: prev ? prev.uci : null, arrows });
     document.getElementById("ggraph").innerHTML = evalGraph(wp, cur, marks);
     const graph = document.querySelector("#ggraph svg");
@@ -558,22 +598,22 @@ routes.game = async ([id]) => {
     const info = document.getElementById("ginfo");
     if (prev && prev.class) {
       const who = prev.by_user ? "You" : "Opponent";
-      info.innerHTML = `<b>${who}: ${esc(prev.san)}</b> <span class="c-${prev.class}">${prev.class}</span>
-        ${prev.loss > 0.004 ? `<span class="small">(−${pct(prev.loss, 1)} win chance)</span>` : ""}
-        ${prev.best && prev.best !== prev.uci ? `<br>Best was <b class="c-best">${esc(prev.best_san)}</b>` : ""}
-        ${prev.by_user && prev.pawn_best_san ? `<br><span class="small">Pawn's one-glance move: ${esc(prev.pawn_best_san)} ${prev.pawn_found ? "(finds the best move: <b>pattern</b> miss if you missed it)" : "(misses it too: <b>calculation</b>)"}</span>` : ""}
-        ${nextMv && nextMv.best ? `<br><span class="small">Green arrow: best move in this position (${esc(nextMv.best_san)})</span>` : ""}`;
-    } else info.innerHTML = nextMv && nextMv.best_san ? `<span class="small">Best move here: ${esc(nextMv.best_san)}</span>` : "";
+      info.innerHTML = `<b>${who}: ${san(prev.san)}</b> <span class="c-${prev.class}">${prev.class}</span>
+        ${prev.loss > 0.004 ? ` <span class="small">(−${pct(prev.loss, 1)} win chance)</span>` : ""}
+        ${prev.best && prev.best !== prev.uci ? `<br>Better was ${san(prev.best_san)}` : ""}
+        ${prev.by_user && prev.pawn_best_san ? `<br><span class="small">Pawn's one-glance move was ${san(prev.pawn_best_san)}. ${prev.pawn_found ? "It finds the best move without calculating, so missing it is a pattern miss." : "It misses the best move too, so this one takes calculation."}</span>` : ""}
+        ${nextMv && nextMv.best ? `<br><span class="small">Green arrow: the best move in this position, ${san(nextMv.best_san)}.</span>` : ""}`;
+    } else info.innerHTML = nextMv && nextMv.best_san ? `<span class="small">Best move here: ${san(nextMv.best_san)}</span>` : "";
     const ml = document.getElementById("gmoves");
     let html = "";
     const startBlack = startFen.split(" ")[1] === "b";
     const cells = startBlack ? [null, ...moves] : moves;
     for (let i = 0; i < cells.length; i += 2) {
-      html += `<span class="no">${i / 2 + 1}.</span>`;
+      html += `<span class="no">${i / 2 + 1}</span>`;
       for (const m of [cells[i], cells[i + 1]]) {
         if (!m) { html += `<span class="mv"></span>`; continue; }
         const sym = CLASS_SYM[m.class] || "";
-        html += `<span class="mv${m.ply + 1 === cur ? " cur" : ""}" data-p="${m.ply + 1}">${m.by_user ? "<b>" : ""}${esc(m.san)}${m.by_user ? "</b>" : ""}${sym ? `<span class="sym c-${m.class}">${sym}</span>` : ""}</span>`;
+        html += `<span class="mv${m.ply + 1 === cur ? " cur" : ""}" data-p="${m.ply + 1}">${m.by_user ? "<b>" : ""}${san(m.san)}${m.by_user ? "</b>" : ""}${sym ? `<span class="sym c-${m.class}">${sym}</span>` : ""}</span>`;
       }
     }
     ml.innerHTML = html;
@@ -610,10 +650,10 @@ routes.game = async ([id]) => {
 // ------------------------------------------------------------------ settings
 routes.settings = async () => {
   const [accs, s, status] = await Promise.all([api("/api/accounts"), api("/api/settings"), api("/api/status")]);
-  $view.innerHTML = `<h1>Accounts &amp; settings</h1><p class="sub">Paste a profile link or just a username.</p>
+  $view.innerHTML = `<h1>Accounts and settings</h1><p class="sub">Add the accounts you play on. Paste a profile link or just a username.</p>
     <div class="card"><h2>Add account</h2>
       <div class="row">
-        <input id="a-in" placeholder="https://lichess.org/@/you  ·  https://www.chess.com/member/you  ·  you" style="flex:1;min-width:320px">
+        <input id="a-in" placeholder="lichess.org/@/you, chess.com/member/you, or just you" style="flex:1;min-width:320px">
         <select id="a-plat"><option value="auto">Auto-detect</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select>
         <select id="a-max" title="How many of your most recent games to import first"><option value="">All games</option><option value="100">Last 100</option><option value="500" selected>Last 500</option><option value="2000">Last 2000</option></select>
         <button class="primary" id="a-add">Add &amp; import</button>
