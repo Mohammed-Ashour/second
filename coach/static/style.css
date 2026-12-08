@@ -198,3 +198,11 @@ td.r, th.r { text-align: right; }
 /* results read as words, not badges */
 .tag.win, .tag.loss, .tag.draw { border: 0; padding: 0; font-weight: 600; }
 .leak .row { margin-top: auto; }
+
+/* PGN import */
+.drop { border: 1px dashed #aab4a6; border-radius: 3px; padding: 8px; background: var(--sheet); }
+.drop.over { border-color: var(--green); background: #e3eadf; }
+.drop textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 13px; resize: vertical; border: 0; padding: 4px; background: transparent; }
+.drop textarea:focus { outline: none; }
+.link-btn { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+#p-out ul { margin: 4px 0 0; padding-left: 18px; }

@@ -1,7 +1,7 @@
 # Pawn Coach
 
 A self-hosted chess coach for your own games. It imports everything you play on **Lichess** and
-**Chess.com**, analyses every move with **Stockfish** and the tiny **[Pawn](https://github.com/d3xvn/pawn)**
+**Chess.com** (plus **ChessUp** board games and any PGN), analyses every move with **Stockfish** and the tiny **[Pawn](https://github.com/d3xvn/pawn)**
 transformer, finds the positions you keep getting wrong, turns them into spaced-repetition drills,
 and lets you play them out against Pawn.
 
@@ -16,6 +16,7 @@ comfortably on a laptop or a small VPS.
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Adding your accounts](#adding-your-accounts)
+- [ChessUp and other PGN files](#chessup-and-other-pgn-files)
 - [Running it permanently](#running-it-permanently)
 - [Sharing it on your tailnet](#sharing-it-on-your-tailnet)
 - [Settings](#settings)
@@ -93,6 +94,23 @@ The first import fetches your most recent games (500 by default; you can choose 
 fetches earlier history. New games are synced automatically every 6 hours, and **Sync** does it on
 demand. Analysis starts as soon as games arrive, newest first. Progress is shown at the bottom of
 the sidebar.
+
+## ChessUp and other PGN files
+
+ChessUp has no public API, so its games are imported as PGN. Online games you play on a ChessUp board
+go to your Chess.com or Lichess account and are already imported. Games against the board's AI and
+two-player games stay in the ChessUp app:
+
+1. In the ChessUp app, open **Your Games → View All** (on ChessUp 2, import new games from the board
+   first under **Activity**), open a game and choose **Export PGN** or **Copy to clipboard**.
+2. In Pawn Coach, open **Accounts & settings → ChessUp and other PGN files** and paste the PGN or
+   drop the `.pgn` files. One file can hold many games.
+
+Your side is found from the names you enter there and your account usernames. If those don't settle it,
+you are the side the ChessUp AI didn't play; failing that, choose White or Black. Importing the same game
+twice does nothing. ChessUp's non-standard promotion notation (`g7xg8Q+`) is handled. Games without a time
+control are labelled *over the board*, and **on ChessUp** in the filter bar shows only these games.
+Any PGN works the same way, for example over-the-board tournament games or other apps.
 
 ## Running it permanently
 
@@ -182,6 +200,7 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/pawn_model.py` | NumPy Pawn forward pass and board encoding |
 | `coach/pawn_engine.py` | Move choice, levels, lookahead, repetition handling |
 | `coach/importers.py` | Link and username parsing, Lichess and Chess.com importers |
+| `coach/pgn_import.py` | PGN import (ChessUp exports, over-the-board games) |
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
 | `coach/queries.py` | Dashboard, explorer, mistakes and games queries |
 | `coach/app.py` | FastAPI routes: drills, play, hints, settings |

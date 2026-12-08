@@ -62,7 +62,7 @@ def parse_account(text: str, platform: str = "auto") -> list[tuple[str, str]]:
 
 
 def platform_name(p: str) -> str:
-    return {"lichess": "Lichess", "chesscom": "Chess.com", "local": "Local"}.get(p, p)
+    return {"lichess": "Lichess", "chesscom": "Chess.com", "chessup": "ChessUp", "pgn": "PGN", "local": "Local"}.get(p, p)
 
 
 def profile_url(platform: str, username: str) -> str:

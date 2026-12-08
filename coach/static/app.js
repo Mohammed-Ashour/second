@@ -21,7 +21,9 @@ const figImg = (p) => `<img class="fig" src="/static/pieces/${FIG[p]}.svg" alt="
 const san = (s) => (s == null || s === "" ? "" : `<span class="san">${esc(s).replace(/^([KQRBN])/, (_, p) => figImg(p)).replace(/=([QRBN])/, (_, p) => `=${figImg(p)}`)}</span>`);
 const times = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 const BEST = "#2a7a4b", YOURS = "#2c4c85", BAD = "#b02e28";
-const SITE = { lichess: "Lichess", chesscom: "Chess.com", local: "vs Pawn" };
+const SITE = { lichess: "Lichess", chesscom: "Chess.com", chessup: "ChessUp", pgn: "PGN", local: "vs Pawn" };
+const TC = { otb: "over the board", local: "vs Pawn" };
+const tcName = (t) => TC[t] || t || "";
 const CLASS_SYM = { inaccuracy: "?!", mistake: "?", blunder: "??" };
 
 async function api(path, opts = {}) {
@@ -221,11 +223,12 @@ function gameTable(rows, compact = false) {
   if (!rows.length) return `<div class="empty">No games.</div>`;
   return `<table><tr><th>Date</th><th>Opponent</th><th>Result</th>${compact ? "" : "<th>Opening</th><th>Speed</th>"}<th class="r">Acc.</th><th class="r">Err.</th></tr>
     ${rows.map((g) => {
-      const opp = g.user_color === "w" ? `${g.black} (${g.black_elo ?? "?"})` : `${g.white} (${g.white_elo ?? "?"})`;
+      const [on, oe] = g.user_color === "w" ? [g.black, g.black_elo] : [g.white, g.white_elo];
+      const opp = oe ? `${on} (${oe})` : on || "?";
       const errs = g.analysed === 1 ? `<span class="c-mistake">${g.n_mistake}</span>/<span class="c-blunder">${g.n_blunder}</span>` : g.analysed === -1 ? "failed" : "…";
       return `<tr class="click" data-href="#/game/${encodeURIComponent(g.id)}"><td class="small">${date(g.played_at)}</td>
         <td><img class="fig" src="/static/pieces/${g.user_color === "w" ? "bK" : "wK"}.svg" alt="${g.user_color === "w" ? "Black" : "White"}" title="Opponent had ${g.user_color === "w" ? "Black" : "White"}"> ${esc(opp)}</td><td>${resultTag(g)}</td>
-        ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])}, ${esc(g.time_class || "")}</td>`}
+        ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])}, ${esc(tcName(g.time_class))}</td>`}
         <td class="r">${fx(g.accuracy)}</td><td class="r">${errs}</td></tr>`;
     }).join("")}</table>`;
 }
@@ -576,7 +579,7 @@ routes.game = async ([id]) => {
   const startFen = g.start_fen || START;
   $view.innerHTML = `<div class="row" style="justify-content:space-between">
       <div><h1>${esc(g.white)} – ${esc(g.black)} <span class="small">${esc(g.result)}</span></h1>
-      <p class="sub">${esc(g.time_class ? g.time_class[0].toUpperCase() + g.time_class.slice(1) : "")} ${esc(g.time_control || "")} on ${esc(SITE[g.platform])}, ${date(g.played_at)}.${g.opening || g.eco ? ` ${esc(g.opening || g.eco)}.` : ""}
+      <p class="sub">${esc(g.time_class ? tcName(g.time_class)[0].toUpperCase() + tcName(g.time_class).slice(1) : "")} ${esc(g.time_control || "")} on ${esc(SITE[g.platform])}, ${date(g.played_at)}.${g.opening || g.eco ? ` ${esc(g.opening || g.eco)}.` : ""}
         ${g.url ? ` <a href="${esc(g.url)}" target="_blank" rel="noopener">Open on ${esc(SITE[g.platform])}</a>` : ""}</p></div>
       <div class="row"><button id="g-re">Re-analyse</button></div></div>
     <div class="boardpage"><div><div id="gboard"></div>
@@ -661,7 +664,7 @@ routes.game = async ([id]) => {
 
 // ------------------------------------------------------------------ settings
 routes.settings = async () => {
-  const [accs, s, status] = await Promise.all([api("/api/accounts"), api("/api/settings"), api("/api/status")]);
+  const [accs, s, status, pgnSum] = await Promise.all([api("/api/accounts"), api("/api/settings"), api("/api/status"), api("/api/import/pgn/summary")]);
   $view.innerHTML = `<h1>Accounts and settings</h1><p class="sub">Add the accounts you play on. Paste a profile link or just a username.</p>
     <div class="card"><h2>Add account</h2>
       <div class="row">
@@ -680,6 +683,22 @@ routes.settings = async () => {
           <td class="r"><button data-sync="${a.id}">Sync</button> <button data-back="${a.id}" title="Import games older than the oldest one you have">Import older</button> <button data-del="${a.id}" class="ghost">Remove</button></td></tr>`).join("")}</table>
         <div class="row" style="margin-top:10px"><button id="a-syncall">Sync all now</button></div>`
       : `<div class="empty">No accounts yet.</div>`}
+    </div>
+    <div class="card" style="margin-top:16px"><h2>ChessUp and other PGN files</h2>
+      <p class="small">ChessUp has no online account to link, so export your games from the ChessUp app (Your Games → View All → a game → Export PGN, or copy it) and paste or drop them here. Online games you play on the board already show up in your Lichess or Chess.com account. Re-importing the same games is harmless: duplicates are skipped.</p>
+      <div class="drop" id="p-drop">
+        <textarea id="p-text" rows="7" placeholder="[Event &quot;ChessUp&quot;]&#10;[White &quot;You&quot;]&#10;[Black &quot;ChessUp Level 6&quot;]&#10;&#10;1. e4 e5 2. Nf3 …"></textarea>
+        <div class="small">or <label class="link-btn">choose .pgn files<input type="file" id="p-file" accept=".pgn,.txt,text/plain" multiple hidden></label>, or drop them on the box</div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <select id="p-src"><option value="chessup">From ChessUp</option><option value="pgn">Other source (OTB, other apps)</option></select>
+        <select id="p-color" title="Which side you played"><option value="auto">Detect my side</option><option value="w">I played White in all of them</option><option value="b">I played Black in all of them</option></select>
+        <input data-s="pgn_names" id="p-names" value="${esc(s.pgn_names)}" placeholder="your name in these files, e.g. Mohammed" style="flex:1;min-width:220px" title="Comma separated. Used to tell which side you played">
+        <button class="primary" id="p-go">Import games</button>
+      </div>
+      <p class="small">Your side is found from the name box and your account usernames, or as whichever side the ChessUp AI didn't play.</p>
+      <div id="p-out"></div>
+      ${pgnSum.length ? `<p class="small">Imported so far: ${pgnSum.map((r) => `${esc(SITE[r.platform] || r.platform)} ${r.games} games (${r.analysed || 0} analysed, latest ${date(r.last)})`).join(" · ")}. Filter by them with "on ChessUp" at the top.</p>` : ""}
     </div>
     <div class="card" style="margin-top:16px"><h2>Analysis engine</h2>
       <div class="form">
@@ -700,6 +719,30 @@ routes.settings = async () => {
         <span></span><div><button class="primary" id="s-save">Save settings</button></div>
       </div>
     </div>`;
+  const pText = document.getElementById("p-text"), pDrop = document.getElementById("p-drop");
+  const readFiles = async (files) => {
+    const texts = await Promise.all([...files].map((f) => f.text()));
+    pText.value = [pText.value.trim(), ...texts.map((t) => t.trim())].filter(Boolean).join("\n\n");
+  };
+  document.getElementById("p-file").onchange = (e) => readFiles(e.target.files);
+  pDrop.ondragover = (e) => { e.preventDefault(); pDrop.classList.add("over"); };
+  pDrop.ondragleave = () => pDrop.classList.remove("over");
+  pDrop.ondrop = (e) => { e.preventDefault(); pDrop.classList.remove("over"); readFiles(e.dataTransfer.files); };
+  document.getElementById("p-go").onclick = async () => {
+    const btn = document.getElementById("p-go"), out = document.getElementById("p-out");
+    if (!pText.value.trim()) { toast("Paste a PGN or choose a file first."); return; }
+    btn.disabled = true;
+    btn.textContent = "Importing…";
+    try {
+      await post("/api/settings", { pgn_names: document.getElementById("p-names").value });
+      const r = await post("/api/import/pgn", { pgn: pText.value, source: document.getElementById("p-src").value, color: document.getElementById("p-color").value });
+      out.innerHTML = `<p><b>${r.added} new game${r.added === 1 ? "" : "s"} imported</b>${r.duplicates ? `, ${r.duplicates} already here` : ""}${r.skipped.length ? `, ${r.skipped.length} note${r.skipped.length === 1 ? "" : "s"}:` : "."}</p>
+        ${r.skipped.length ? `<ul class="small">${r.skipped.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`;
+      if (r.added) { pText.value = ""; pollStatus(); }
+    } catch (e) { toast(e.message); }
+    btn.disabled = false;
+    btn.textContent = "Import games";
+  };
   const add = async () => {
     const btn = document.getElementById("a-add");
     btn.disabled = true;

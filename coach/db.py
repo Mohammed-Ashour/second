@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 
 CREATE TABLE IF NOT EXISTS games (
-    id TEXT PRIMARY KEY,                -- lichess:<id> | chesscom:<id> | local:<uuid>
+    id TEXT PRIMARY KEY,                -- lichess:<id> | chesscom:<id> | chessup:<hash> | pgn:<hash> | local:<uuid>
     account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
     platform TEXT NOT NULL,
     url TEXT,
@@ -111,6 +111,7 @@ DEFAULT_SETTINGS = {
     "auto_sync_hours": "6",
     "lichess_token": "",
     "stockfish_path": "",
+    "pgn_names": "",  # comma separated: your name(s) in imported PGN files
 }
 
 _local = threading.local()

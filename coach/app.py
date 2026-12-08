@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from coach import db, queries
 from coach.analysis import Analyser, Service, cp_to_wp
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
+from coach.pgn_import import import_pgn
 
 STATIC = Path(__file__).parent / "static"
 service = Service()
@@ -117,6 +118,30 @@ def delete_account(account_id: int):
     c.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
     c.commit()
     return {"ok": True}
+
+
+class PgnIn(BaseModel):
+    pgn: str
+    source: str = "chessup"
+    color: str = "auto"
+
+
+@app.post("/api/import/pgn")
+def post_pgn(body: PgnIn):
+    if len(body.pgn) > 20_000_000:
+        raise HTTPException(413, "That file is too large (20 MB max).")
+    r = import_pgn(body.pgn, body.source, body.color)
+    if r["added"]:
+        service.kick()
+    return r
+
+
+@app.get("/api/import/pgn/summary")
+def pgn_summary():
+    return db.rows(
+        """SELECT platform, COUNT(*) AS games, SUM(analysed = 1) AS analysed, MAX(played_at) AS last
+           FROM games WHERE platform IN ('chessup', 'pgn') GROUP BY platform"""
+    )
 
 
 class SyncIn(BaseModel):
@@ -456,7 +481,7 @@ def hint(body: FenIn):
             lines = eng.analyse(b, chess.engine.Limit(depth=depth, time=3.0), multipv=3)
             best_wp = _wp(lines[0]["score"], me)
             scored = {ln["pv"][0]: ln["score"] for ln in lines if ln.get("pv")}
-            (cands, _v), = service.pawn.analyse([b], top=3)
+            ((cands, _v),) = service.pawn.analyse([b], top=3)
             for c in cands:
                 if c.move not in scored:
                     info = eng.analyse(b, chess.engine.Limit(depth=depth, time=2.0), root_moves=[c.move])
@@ -464,15 +489,28 @@ def hint(body: FenIn):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, str(e)) from e
     best = [
-        {"uci": ln["pv"][0].uci(), "san": b.san(ln["pv"][0]), "score": _score_text(ln["score"], me),
-         "loss": max(0.0, best_wp - _wp(ln["score"], me))}
-        for ln in lines if ln.get("pv")
+        {
+            "uci": ln["pv"][0].uci(),
+            "san": b.san(ln["pv"][0]),
+            "score": _score_text(ln["score"], me),
+            "loss": max(0.0, best_wp - _wp(ln["score"], me)),
+        }
+        for ln in lines
+        if ln.get("pv")
     ]
     pawn = []
     for c in cands:
         loss = max(0.0, best_wp - _wp(scored[c.move], me))
-        pawn.append({"uci": c.move.uci(), "san": b.san(c.move), "prob": c.prob, "score": _score_text(scored[c.move], me),
-                     "loss": loss, "verdict": "good" if loss < 0.03 else "dubious" if loss < 0.10 else "mistake"})
+        pawn.append(
+            {
+                "uci": c.move.uci(),
+                "san": b.san(c.move),
+                "prob": c.prob,
+                "score": _score_text(scored[c.move], me),
+                "loss": loss,
+                "verdict": "good" if loss < 0.03 else "dubious" if loss < 0.10 else "mistake",
+            }
+        )
     return {"best": best, "pawn": pawn, "depth": depth}
 
 
