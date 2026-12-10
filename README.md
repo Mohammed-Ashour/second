@@ -75,7 +75,7 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
 4. **Fix the openings you keep getting wrong.** The Repertoire page turns repeated opening mistakes into
    lines from move one to the better move. Lines you build on the analysis board work the same way, and
    their positions join the daily session when due.
-5. **Learn a repertoire.** Eight opening lessons, four for White and four for Black, each with chapters of
+5. **Learn a repertoire.** Eleven opening lessons, four for White and seven for Black, each with chapters of
    main lines and the idea behind every key move:
 
    | As White | As Black |
@@ -84,6 +84,9 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    | 1.e4 against the Scandinavian, French, Caro-Kann, Sicilian (2.c3) and Pirc | 1...Nf6 and ...d5 against the Queen's Gambit, the London and 2.Nf3 |
    | 1.Nf3 and the London setup | Pirc Defence (1...d6) |
    | Colle System (d4, Nf3, e3, Bd3, c3, Nbd2, then e4) | Against the Colle: bishop out before ...e6, or ...c5 against the classical setup |
+   | | Sicilian (1...c5): the Najdorf against 6.Be3, 6.Be2 and 6.Bg5, plus 2.c3, 3.Bb5+, the Smith-Morra and 2.Nc3 with f4 |
+   | | Caro-Kann (1...c6): Advance, Classical, Exchange, Panov and Two Knights |
+   | | Slav (1...d5 2...c6): 4.Nc3 dxc4, the slow 4.e3, the Exchange and the early Qb3 |
 
    Each lesson shows where **your** games left the book on your own move (e.g. "After 1.Nf3 d5 you played
    2.g3 12 times. The lesson plays 2.d4"). **Practise this chapter** adds it to your repertoire, so it
