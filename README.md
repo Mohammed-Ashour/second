@@ -91,6 +91,11 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    | | Caro-Kann (1...c6): Advance, Classical, Exchange, Panov and Two Knights |
    | | Slav (1...d5 2...c6): 4.Nc3 dxc4, the slow 4.e3, the Exchange and the early Qb3 |
 
+   Lessons, saved lines, opening habits and the opening report carry **colour-coded tags**: move tags
+   such as *vs 1.e4* and *1...c5* (as Black) or *1.e4* and *vs 1...e5* (as White), coloured by the move, so
+   *vs 1.e4* and *1.e4* match; and style tags such as *Solid*, *Sharp*, *System* or *Low theory*. Click
+   any tag to filter by it, and combine tags to narrow down.
+
    Each lesson shows where **your** games left the book on your own move (e.g. "After 1.Nf3 d5 you played
    2.g3 12 times. The lesson plays 2.d4"). A move that is book in another of your lessons, like 2...Nc6
    in the Sicilian, doesn't count as leaving the book. **Practise this chapter** adds it to your repertoire, so it

@@ -294,3 +294,17 @@ td.r, th.r { text-align: right; }
   .vision-modes { grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .vision-modes small { display: none; }
 }
+
+/* opening tags: move tags are pills in their move's colour, style tags have square corners; selected tags fill */
+.otags { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.lesson-card .otags, .rep-item .otags { margin: 2px 0 6px; }
+.otag { font: 500 13px/1.45 var(--cond); padding: 0 8px; border: 1px solid var(--c); color: var(--c); border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 9%, transparent); cursor: pointer; white-space: nowrap; }
+.otag.st { border-radius: 2px; }
+.otag:hover { background: color-mix(in srgb, var(--c) 18%, transparent); }
+.otag.on { background: var(--c); color: #fff; }
+.otag .san img.fig { height: 1.05em; vertical-align: -2px; }
+.otag.on .san img.fig { filter: drop-shadow(0 0 1px #000); }
+.tagbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 18px; }
+.tagbar > .small:first-child { margin-right: 4px; }
+.tagbar .tag-clear { padding: 2px 10px; }

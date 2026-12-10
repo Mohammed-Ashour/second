@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from coach import db, queries
 from coach.lessons import LESSON_BY_ID, LESSONS, chapter_plies, final_fen
 from coach.motifs import MOTIFS
+from coach.tags import lesson_tags, move_tags
 
 router = APIRouter(prefix="/api")
 
@@ -537,6 +538,7 @@ def get_lines():
             else 0
         )
         r["san"] = [p["san"] for p in _line_plies(r["start_fen"], r["moves"].split())]
+        r["tags"] = [] if r["start_fen"] else move_tags(r["side"], r["san"])
     return rows
 
 
@@ -623,6 +625,7 @@ def repertoire(color: str = "", tc: str = "", days: str = "", platform: str = ""
         plies = _line_plies(None, moves)
         lk["line"] = moves
         lk["line_san"] = [p["san"] for p in plies]
+        lk["tags"] = move_tags(lk["side"], lk["line_san"])
         lk["saved"] = db.one(
             "SELECT id FROM lines WHERE side = ? AND start_fen IS NULL AND moves = ?", (lk["side"], " ".join(moves))
         )
@@ -775,6 +778,11 @@ def _lesson_games(side: str) -> list[dict]:
     )
 
 
+def _tags(lesson: dict) -> list[str]:
+    firsts = [[p["san"] for p in chapter_plies(lesson["id"], i)[:2]] for i in range(len(lesson["chapters"]))]
+    return lesson_tags(lesson, firsts)
+
+
 def _added(lesson_id: str) -> dict[int, dict]:
     rows = db.rows("SELECT id, lesson, reps, perfect, last_trained_at FROM lines WHERE lesson LIKE ?", (f"{lesson_id}:%",))
     return {int(r["lesson"].split(":")[1]): r for r in rows}
@@ -800,6 +808,7 @@ def lessons():
                 "score": dv["score"],
                 "left_book": sum(d["count"] for d in dv["deviations"]),
                 "first": chapter_plies(lesson["id"], 0)[0]["san"],
+                "tags": _tags(lesson),
             }
         )
     return out
@@ -827,6 +836,7 @@ def lesson(lesson_id: str):
     return {k: L[k] for k in ("id", "side", "title", "summary", "ideas")} | {
         "chapters": chapters,
         "yours": _lesson_deviations(L, games),
+        "tags": _tags(L),
     }
 
 

@@ -9,6 +9,7 @@ import chess
 
 from coach import db
 from coach.analysis import MISTAKE, wp_white_from_row
+from coach.tags import move_tags, uci_to_san
 
 
 def where(
@@ -220,6 +221,18 @@ def openings(color=None, tc=None, days=None, platform=None) -> list[dict]:
         a + [MISTAKE],
     )
     e = {(r["opening"], r["user_color"]): r for r in errs}
+    # Most common first two moves per opening, for the move tags.
+    starts = db.rows(
+        f"""SELECT COALESCE(opening, eco, 'Unknown') AS opening, user_color, substr(moves, 1, 9) AS m2, COUNT(*) AS n
+            FROM games g WHERE {w} AND start_fen IS NULL GROUP BY 1, 2, 3 ORDER BY n DESC""",
+        a,
+    )
+    first: dict[tuple[str, str], str] = {}
+    for s in starts:
+        first.setdefault((s["opening"], s["user_color"]), s["m2"])
+    for r in rows:
+        m2 = first.get((r["opening"], r["user_color"]))
+        r["tags"] = move_tags(r["user_color"], list(uci_to_san(tuple(m2.split())))) if m2 else []
     for r in rows:
         x = e.get((r["opening"], r["user_color"]))
         r["early_errors"] = x["early_errors"] if x else 0

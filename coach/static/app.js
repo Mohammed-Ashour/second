@@ -312,14 +312,15 @@ routes.openings = async (_, params) => {
   document.getElementById("t-reset").onclick = () => { path = []; load(); };
   load();
   const rep = await api(`/api/openings?${qs({ color })}`);
-  document.getElementById("oreport").innerHTML = rep.length ? `<table>
+  document.getElementById("oreport").innerHTML = rep.length ? `${tagBar(sortTags(rep.flatMap((o) => o.tags)))}<table>
     <tr><th>Opening</th><th class="r">Games</th><th>Results</th><th class="r">Score</th><th class="r">Acc.</th><th class="r">Early errors</th><th class="r">Avg move</th><th class="r">Last played</th></tr>
-    ${rep.map((o) => `<tr class="click" data-href="#/games?opening=${encodeURIComponent(o.opening)}&color=${o.user_color}">
-      <td>${esc(o.opening)} <span class="small">${esc(o.eco || "")}</span></td><td class="r">${o.games}</td><td>${wdl(o.wins, o.draws, o.losses)}</td>
+    ${rep.map((o) => `<tr class="click" ${tagData(o.tags)} data-href="#/games?opening=${encodeURIComponent(o.opening)}&color=${o.user_color}">
+      <td>${esc(o.opening)} <span class="small">${esc(o.eco || "")}</span> ${tagChips(o.tags)}</td><td class="r">${o.games}</td><td>${wdl(o.wins, o.draws, o.losses)}</td>
       <td class="r">${pct(o.score)}</td><td class="r">${fx(o.accuracy)}</td>
       <td class="r">${o.early_errors ? `<span class="c-mistake">${o.early_errors}</span>` : "0"}</td><td class="r">${o.avg_error_move ?? "–"}</td>
       <td class="r small">${date(o.last_played)}</td></tr>`).join("")}</table>` : `<div class="empty">No games.</div>`;
   bindGameRows();
+  useTagFilter(document.getElementById("oreport"), "open-tags-" + color);
 };
 
 // ------------------------------------------------------------------ repeated mistakes
@@ -892,31 +893,35 @@ routes.convert = async () => {
 routes.repertoire = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
   const [r, lessons] = await Promise.all([api(`/api/repertoire?${qs()}`), api("/api/lessons")]);
-  $view.innerHTML = `<h1>Repertoire</h1>
+  const allTags = sortTags([...lessons, ...r.leaks, ...r.lines].flatMap((x) => x.tags || []));
+  const none = `<p class="small tag-none" hidden>Nothing here has all the selected tags.</p>`;
+  $view.innerHTML = `<div id="rep-root"><h1>Repertoire</h1>
     <p class="sub">Opening lessons to build a repertoire, the opening positions you keep getting wrong, and the lines you saved from the analysis board. Each line trains move by move.</p>
+    ${tagBar(allTags)}
     <div class="card"><h2>Opening lessons</h2>
       <div class="grid cols-2 lessons">
-        <div><h3>As White</h3>${lessonCards(lessons.filter((l) => l.side === "w"))}</div>
-        <div><h3>As Black</h3>${lessonCards(lessons.filter((l) => l.side === "b"))}</div>
+        <div data-tag-group><h3>As White</h3>${lessonCards(lessons.filter((l) => l.side === "w"))}${none}</div>
+        <div data-tag-group><h3>As Black</h3>${lessonCards(lessons.filter((l) => l.side === "b"))}${none}</div>
       </div>
     </div>
-    <div class="card" style="margin-top:28px"><h2>Opening habits to fix</h2>
-      ${r.leaks.length ? `<div class="rep">${r.leaks.map((l) => `<div class="rep-item">
+    <div class="card" style="margin-top:28px" data-tag-group><h2>Opening habits to fix</h2>${none}
+      ${r.leaks.length ? `<div class="rep">${r.leaks.map((l) => `<div class="rep-item" ${tagData(l.tags)}>
         ${miniBoard(l.fen, l.side, [{ uci: l.best, color: BEST }])}
-        <div><div class="rep-line">${lineText(l.line_san.slice(0, -1))} <b class="rep-fix">${lineText([l.line_san[l.line_san.length - 1]], l.line_san.length - 1)}</b></div>
+        <div>${tagChips(l.tags)}<div class="rep-line">${lineText(l.line_san.slice(0, -1))} <b class="rep-fix">${lineText([l.line_san[l.line_san.length - 1]], l.line_san.length - 1)}</b></div>
           <p class="small">Wrong here ${times(l.missed)}${l.reached > l.missed ? ` out of ${l.reached}` : ""}: you played ${playedList(l)}. ${l.opening ? esc(openingName(l.opening)) + "." : ""}</p>
           <div class="row">${l.saved ? `<a href="#/line/${l.saved.id}"><button>Train this line</button></a>` : `<button class="primary" data-learn="${esc(l.epd)}">Learn this line</button>`}
             <a href="#/analysis?fen=${encodeURIComponent(l.fen)}"><button class="ghost">Analyse</button></a></div></div></div>`).join("")}</div>`
         : `<div class="empty small">No repeated opening mistakes with these filters.</div>`}
     </div>
-    <div class="card" style="margin-top:28px"><h2>Your lines</h2>
+    <div class="card" style="margin-top:28px" data-tag-group><h2>Your lines</h2>${none}
       ${r.lines.length ? `<table><tr><th>Line</th><th>Moves</th><th class="r">Due</th><th class="r">Runs</th><th>Last trained</th><th></th></tr>
-        ${r.lines.map((x) => `<tr><td><img class="fig" src="/static/pieces/${x.side}K.svg" alt=""> ${esc(x.name)}</td>
+        ${r.lines.map((x) => `<tr ${tagData(x.tags)}><td><img class="fig" src="/static/pieces/${x.side}K.svg" alt=""> ${esc(x.name)}<div>${tagChips(x.tags)}</div></td>
           <td class="small">${lineText(x.san.slice(0, 10))}${x.san.length > 10 ? " …" : ""}</td>
           <td class="r">${x.due}</td><td class="r">${x.reps}${x.reps ? ` (${x.perfect} clean)` : ""}</td><td class="small">${x.last_trained_at ? ago(x.last_trained_at) : "never"}</td>
           <td class="r"><a href="#/line/${x.id}"><button>Train</button></a>${x.analysis_id ? ` <a href="#/analysis/${x.analysis_id}"><button class="ghost">Analysis</button></a>` : ""} <button class="ghost" data-del="${x.id}">Delete</button></td></tr>`).join("")}</table>`
         : `<div class="empty small">No saved lines yet. Learn one above, or open the <a href="#/analysis">analysis board</a>, explore a line and press “Train this line”.</div>`}
-    </div>`;
+    </div></div>`;
+  useTagFilter(document.getElementById("rep-root"), "rep-tags");
   $view.querySelectorAll("[data-learn]").forEach((b) => (b.onclick = async () => {
     const l = r.leaks.find((x) => x.epd === b.dataset.learn);
     const name = `${openingName(l.opening) || "Opening"}: ${l.line_san[l.line_san.length - 1]} on move ${l.move_no}`;
@@ -930,14 +935,77 @@ routes.repertoire = async () => {
   }));
 };
 
+
+// ------------------------------------------------------------------ opening tags
+// Move tags ("vs 1.e4", "1...c5", "1.e4", "vs 1...e5") take the colour of their move, so "vs 1.e4" as Black
+// and "1.e4" as White match. Style tags ("Solid", "Sharp") have their own colours and square corners.
+const TAG_MOVE = {
+  e4: "#b5482b", d4: "#2b5fb0", Nf3: "#6b46c1", c4: "#0f8277", Nc3: "#7a5230", g3: "#5a6b7d", b3: "#8a4f7d", f4: "#9a3412",
+  e5: "#c27c0e", c5: "#b8325f", c6: "#2f855a", e6: "#7d6a12", d5: "#4048c8", d6: "#8a5a2b", Nf6: "#9c36b5", Nc6: "#4d7c0f", g6: "#0e7490", b6: "#64748b",
+};
+const TAG_STYLE = {
+  Solid: "#475569", Sharp: "#c53030", Flexible: "#a16207", System: "#0f766e", "Open game": "#c2410c", "Closed game": "#1e40af",
+  Hypermodern: "#7c3aed", Fianchetto: "#0369a1", "Low theory": "#15803d", "Theory-heavy": "#86198f",
+};
+const STYLE_ORDER = Object.keys(TAG_STYLE);
+const TAG_RE = /^(vs )?(1\.(?:\.\.)?)(.+)$/;
+const hashColor = (t) => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 55% 38%)`; };
+const tagColor = (t) => { const m = TAG_RE.exec(t); return m ? TAG_MOVE[m[3]] || hashColor(m[3]) : TAG_STYLE[t] || hashColor(t); };
+function tagChip(t) {
+  const m = TAG_RE.exec(t);
+  const label = m ? `${m[1] || ""}${m[2].replace("...", "…")}${san(m[3])}` : esc(t);
+  return `<button type="button" class="otag ${m ? "mv" : "st"}" data-tag="${esc(t)}" style="--c:${tagColor(t)}" title="Show only “${esc(t)}”">${label}</button>`;
+}
+const tagChips = (tags) => (tags && tags.length ? `<span class="otags">${tags.map(tagChip).join("")}</span>` : "");
+const tagData = (tags) => `data-tags="${esc(JSON.stringify(tags || []))}"`;
+function sortTags(tags) {
+  const rank = (t) => { const m = TAG_RE.exec(t); return m ? (m[1] ? 1 : 0) * 100 + (m[2].length > 2 ? 50 : 0) : 1000 + STYLE_ORDER.indexOf(t); };
+  return [...new Set(tags)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+const tagBar = (tags) => `<div class="tagbar"><span class="small">Filter by tag</span>${tags.map(tagChip).join("")}
+  <button type="button" class="ghost tag-clear" hidden>Clear</button><span class="small tag-count"></span></div>`;
+// Clicking any tag inside `root` toggles it; items with data-tags must carry every selected tag to stay visible.
+// Sections marked data-tag-group show their .tag-none note when everything in them is hidden.
+function useTagFilter(root, storeKey) {
+  let sel = new Set();
+  try { sel = new Set(JSON.parse(sessionStorage.getItem(storeKey) || "[]")); } catch { /* ignore */ }
+  const apply = () => {
+    sessionStorage.setItem(storeKey, JSON.stringify([...sel]));
+    let shown = 0, total = 0;
+    root.querySelectorAll("[data-tags]").forEach((el) => {
+      const ts = JSON.parse(el.dataset.tags);
+      el.hidden = ![...sel].every((t) => ts.includes(t));
+      total++; if (!el.hidden) shown++;
+    });
+    root.querySelectorAll(".otag[data-tag]").forEach((b) => b.classList.toggle("on", sel.has(b.dataset.tag)));
+    root.querySelectorAll("[data-tag-group]").forEach((g) => {
+      const none = g.querySelector(".tag-none");
+      if (none) none.hidden = !sel.size || [...g.querySelectorAll("[data-tags]")].some((el) => !el.hidden);
+    });
+    root.querySelectorAll(".tag-clear").forEach((b) => (b.hidden = !sel.size));
+    root.querySelectorAll(".tag-count").forEach((c) => (c.textContent = sel.size ? `${shown} of ${total} shown` : ""));
+  };
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest(".otag[data-tag]");
+    if (b) {
+      e.preventDefault(); e.stopPropagation();
+      const t = b.dataset.tag;
+      if (sel.has(t)) sel.delete(t); else sel.add(t);
+      apply();
+    } else if (e.target.closest(".tag-clear")) { sel.clear(); apply(); }
+  }, true);
+  apply();
+}
+
 // ------------------------------------------------------------------ opening lessons
 // "3...Bc5" -> "3…"; path items are "1.e4"-style labels for White moves, bare SAN for Black's.
 const moveNo = (label) => label.replace(/[^.]+$/, "").replace("...", "…");
 const pathMove = (x) => { const m = /^(\d+\.(?:\.\.)?)(.+)$/.exec(x); return m ? `${m[1].replace("...", "…")}${san(m[2])}` : san(x); };
 
 function lessonCards(list) {
-  return list.map((l) => `<div class="lesson-card">
+  return list.map((l) => `<div class="lesson-card" ${tagData(l.tags)}>
     <div class="lesson-head"><img class="fig" src="/static/pieces/${l.side}K.svg" alt=""> <b>${esc(l.title)}</b></div>
+    ${tagChips(l.tags)}
     <p>${esc(l.summary)}</p>
     <p class="small">${l.reached ? `In your games: ${l.reached} game${l.reached === 1 ? "" : "s"}, ${pct(l.score)} score${l.left_book ? `; you left the book ${times(l.left_book)}` : ""}.` : "You haven't played into it yet."}
       ${l.chapters} chapters${l.added ? `, ${l.added} in your repertoire` : ""}.</p>
@@ -953,7 +1021,7 @@ routes.lesson = async ([id], params) => {
   let ci = Math.min(+(params.ch || 0), L.chapters.length - 1);
   let pos = 0; // number of moves shown
   $view.innerHTML = `<p class="small"><a href="#/repertoire">Repertoire</a> › Opening lessons</p>
-    <h1>${esc(L.title)}</h1><p class="sub">${esc(L.summary)}</p>
+    <h1>${esc(L.title)}</h1><div id="ls-tags">${tagChips(L.tags)}</div><p class="sub">${esc(L.summary)}</p>
     <div class="grid cols-2" style="margin-bottom:30px">
       <div class="card"><h2>Key ideas</h2><ul class="ideas">${L.ideas.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>
       <div class="card"><h2>In your games</h2>
@@ -973,6 +1041,12 @@ routes.lesson = async ([id], params) => {
       <div class="row" style="margin-top:16px" id="ls-actions"></div>
     </div></div>`;
   const board = new Board(document.getElementById("lsboard"), { orientation: side });
+  document.getElementById("ls-tags").onclick = (e) => {
+    const b = e.target.closest("[data-tag]");
+    if (!b) return;
+    sessionStorage.setItem("rep-tags", JSON.stringify([b.dataset.tag]));
+    location.hash = "#/repertoire";
+  };
 
   function show() {
     const ch = L.chapters[ci];

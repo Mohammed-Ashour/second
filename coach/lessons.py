@@ -19,6 +19,7 @@ LESSONS: list[dict] = [
     {
         "id": "italian",
         "side": "w",
+        "tags": ["Open game", "Low theory"],
         "title": "Italian Game",
         "summary": "1.e4 e5 2.Nf3 Nc6 3.Bc4: fast development, castle, then build the centre with c3 and d3 or d4. Calm, plan-based and hard to go wrong in.",
         "ideas": [
@@ -82,6 +83,7 @@ LESSONS: list[dict] = [
     {
         "id": "e4-others",
         "side": "w",
+        "tags": ["Low theory"],
         "title": "1.e4 against everything else",
         "summary": "Simple, sound answers to the Scandinavian, French, Caro-Kann, Sicilian and Pirc, so 1.e4 never leaves you guessing.",
         "ideas": [
@@ -146,6 +148,7 @@ LESSONS: list[dict] = [
     {
         "id": "nf3-london",
         "side": "w",
+        "tags": ["System", "Solid", "Low theory"],
         "title": "1.Nf3 and the London setup",
         "summary": "You open 1.Nf3 a lot. This turns it into one easy system (d4, Bf4, e3, c3, Bd3, Nbd2) that works against almost anything, and takes the free pawn when Black plays 1...e5.",
         "ideas": [
@@ -200,6 +203,7 @@ LESSONS: list[dict] = [
     {
         "id": "colle",
         "side": "w",
+        "tags": ["System", "Solid", "Low theory"],
         "title": "Colle System",
         "summary": "1.d4, Nf3, e3, Bd3, c3, Nbd2 and castle: the same quiet setup every game, then one plan, the e4 break, that opens the centre when your pieces are ready.",
         "ideas": [
@@ -260,6 +264,7 @@ LESSONS: list[dict] = [
     {
         "id": "e5-vs-e4",
         "side": "b",
+        "tags": ["Open game", "Solid"],
         "title": "1...e5 against 1.e4",
         "summary": "The classical reply you already play. Develop, castle and contest the centre against the Italian, Ruy Lopez, Scotch, Four Knights and King's Gambit.",
         "ideas": [
@@ -342,6 +347,7 @@ LESSONS: list[dict] = [
     {
         "id": "nf6-vs-d4",
         "side": "b",
+        "tags": ["Closed game", "Solid"],
         "title": "1...Nf6 and ...d5 against 1.d4",
         "summary": "You already answer 1.d4 with 1...Nf6. Follow it with ...e6 and ...d5 for a solid Queen's Gambit Declined setup, and a simple plan against the London.",
         "ideas": [
@@ -389,6 +395,7 @@ LESSONS: list[dict] = [
     {
         "id": "vs-colle",
         "side": "b",
+        "tags": ["Closed game", "Solid"],
         "title": "Against the Colle System",
         "summary": "White plays d4, Nf3, e3 and Bd3, then breaks with e4. The antidote: get your light-squared bishop out before you play ...e6, or meet the e4 break with ...c5 and good piece play.",
         "ideas": [
@@ -434,6 +441,7 @@ LESSONS: list[dict] = [
     {
         "id": "pirc",
         "side": "b",
+        "tags": ["Hypermodern", "Fianchetto", "Sharp"],
         "title": "Pirc Defence: 1...d6",
         "summary": "You play 1...d6 against 1.e4 often. Here's how to play it properly: ...Nf6, ...g6, ...Bg7, castle, then hit back at the centre with ...c6 and ...b5, or ...e5.",
         "ideas": [
@@ -467,6 +475,7 @@ LESSONS: list[dict] = [
     {
         "id": "sicilian",
         "side": "b",
+        "tags": ["Sharp", "Theory-heavy"],
         "title": "Sicilian: Najdorf and White's sidelines",
         "summary": "The fighting answer to 1.e4: an unbalanced game with winning chances for Black. The main line is the Najdorf (2.Nf3 d6 and 5...a6), with simple answers to White's sidelines.",
         "ideas": [
@@ -562,6 +571,7 @@ LESSONS: list[dict] = [
     {
         "id": "sicilian-e6",
         "side": "b",
+        "tags": ["Flexible", "Low theory"],
         "title": "Sicilian: Kan and Taimanov (2...e6)",
         "summary": "2...e6 keeps your setup flexible: ...a6 and ...Qc7 (Kan), or ...Nc6 and ...Qc7 (Taimanov). Fewer forcing lines to learn than the Najdorf, and the same queenside counterplay.",
         "ideas": [
@@ -649,6 +659,7 @@ LESSONS: list[dict] = [
     {
         "id": "sicilian-dragon",
         "side": "b",
+        "tags": ["Sharp", "Fianchetto", "Theory-heavy"],
         "title": "Sicilian: Accelerated Dragon and Dragon",
         "summary": "Put your bishop on g7, aimed down the long diagonal at White's queenside. The Accelerated Dragon (2...Nc6 and 4...g6) can play ...d5 in one go; the Dragon (2...d6 and 5...g6) is the sharpest line in the Sicilian.",
         "ideas": [
@@ -732,6 +743,7 @@ LESSONS: list[dict] = [
     {
         "id": "sicilian-open",
         "side": "b",
+        "tags": ["Sharp", "Theory-heavy"],
         "title": "Sicilian: Sveshnikov, Classical and Scheveningen",
         "summary": "The other big Open Sicilians: the Sveshnikov (...e5 with the knights on c6 and f6), the Classical (...d6 and ...Nc6) and the Scheveningen (...d6 and ...e6).",
         "ideas": [
@@ -811,6 +823,7 @@ LESSONS: list[dict] = [
     {
         "id": "caro-kann",
         "side": "b",
+        "tags": ["Solid", "Low theory"],
         "title": "Caro-Kann Defence: 1...c6",
         "summary": "A solid answer to 1.e4: ...c6 and ...d5, with your light-squared bishop out before ...e6. Few traps to learn, clear plans and good endgames.",
         "ideas": [
@@ -888,6 +901,7 @@ LESSONS: list[dict] = [
     {
         "id": "slav",
         "side": "b",
+        "tags": ["Solid", "Closed game"],
         "title": "Slav Defence: 1...d5 2...c6",
         "summary": "The Caro-Kann's cousin against 1.d4 and 2.c4: hold d5 with ...c6 so your light-squared bishop can come out before ...e6.",
         "ideas": [

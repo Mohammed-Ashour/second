@@ -180,3 +180,17 @@ def test_other_lesson_book_move_is_not_a_deviation():
     assert najdorf["reached"] == 1
     assert [d["played"] for d in najdorf["deviations"]] == ["h6"]
     assert _lesson_deviations(LESSON_BY_ID["sicilian-dragon"], [dragon])["reached"] == 1
+
+
+def test_tags():
+    from coach.lessons import LESSONS
+    from coach.tags import STYLE_TAGS, move_tags
+    from coach.training import _tags
+
+    assert move_tags("w", ["e4", "e5", "Nf3"]) == ["1.e4", "vs 1...e5"]
+    assert move_tags("b", ["e4", "c5"]) == ["vs 1.e4", "1...c5"]
+    for lesson in LESSONS:
+        assert set(lesson["tags"]) <= set(STYLE_TAGS), lesson["id"]
+    by_id = {x["id"]: _tags(x) for x in LESSONS}
+    assert by_id["caro-kann"][:2] == ["vs 1.e4", "1...c6"]
+    assert "vs 1...c5" in by_id["e4-others"] and "1.e4" in by_id["e4-others"]
