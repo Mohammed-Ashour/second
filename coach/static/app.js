@@ -1098,6 +1098,13 @@ routes.line = async ([id]) => {
   step();
 };
 
+// ------------------------------------------------------------------ board vision (coach/static/vision.js)
+routes.vision = async (_, params) => {
+  const { visionView } = await import("./vision.js");
+  const stop = await visionView($view, params, { api, post, esc, toast, Board });
+  cleanup = stop;
+};
+
 // ------------------------------------------------------------------ analysis board (coach/static/analysis.js)
 routes.analysis = async (parts, params) => {
   const { analysisView } = await import("./analysis.js");

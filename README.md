@@ -38,6 +38,7 @@ comfortably on a laptop or a small VPS.
 | **Repertoire** | **Opening lessons** for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you |
 | **Drills** | Every mistake becomes a puzzle on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct |
 | **Won positions** | Positions where you were winning and then blundered. Play them out against Pawn at full strength until you convert them |
+| **Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
 | **Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
 | **Play Pawn** | Play Pawn at five levels from any position. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
 | **Games** | Every game, with a review page: evaluation graph, move classifications, best-move arrows and Pawn's one-glance move |
@@ -74,7 +75,7 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
 4. **Fix the openings you keep getting wrong.** The Repertoire page turns repeated opening mistakes into
    lines from move one to the better move. Lines you build on the analysis board work the same way, and
    their positions join the daily session when due.
-5. **Learn a repertoire.** Six opening lessons, three for White and three for Black, each with chapters of
+5. **Learn a repertoire.** Eight opening lessons, four for White and four for Black, each with chapters of
    main lines and the idea behind every key move:
 
    | As White | As Black |
@@ -82,6 +83,7 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    | Italian Game (and Black's 2...d6 or 2...Nf6) | 1...e5 against the Italian, Ruy Lopez, Scotch, Four Knights and King's Gambit |
    | 1.e4 against the Scandinavian, French, Caro-Kann, Sicilian (2.c3) and Pirc | 1...Nf6 and ...d5 against the Queen's Gambit, the London and 2.Nf3 |
    | 1.Nf3 and the London setup | Pirc Defence (1...d6) |
+   | Colle System (d4, Nf3, e3, Bd3, c3, Nbd2, then e4) | Against the Colle: bishop out before ...e6, or ...c5 against the classical setup |
 
    Each lesson shows where **your** games left the book on your own move (e.g. "After 1.Nf3 d5 you played
    2.g3 12 times. The lesson plays 2.d4"). **Practise this chapter** adds it to your repertoire, so it
@@ -89,7 +91,9 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    tests for legality and was checked with Stockfish at depth 18: no move for your side gives up more than 4%.
 6. **Learn to win won games.** Positions where you had 75% or more and then blundered are listed under Won
    positions. Each attempt against Pawn is recorded.
-7. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
+7. **See the board.** Board vision drills train you to know every square by name and colour from either
+   side, and to see knight and bishop moves without counting. Each run counts toward your streak.
+8. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
    checks, captures and threats before each move.
 
 ## Screenshots

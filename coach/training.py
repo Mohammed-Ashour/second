@@ -838,3 +838,40 @@ def lesson_add(lesson_id: str, body: LessonAdd):
             )
         )
     return {"ids": ids}
+
+
+# ------------------------------------------------------------------------------ board vision
+
+VISION_MODES = ("find", "name", "colour", "knight", "bishop")
+
+
+class VisionIn(BaseModel):
+    mode: str
+    side: str = "w"
+    score: int
+    errors: int = 0
+
+
+@router.post("/vision")
+def vision_result(body: VisionIn):
+    if body.mode not in VISION_MODES:
+        raise HTTPException(400, "unknown mode")
+    c = db.connect()
+    prev = db.one("SELECT MAX(score) AS best FROM vision WHERE mode = ? AND side = ?", (body.mode, body.side))
+    c.execute(
+        "INSERT INTO vision(mode, side, score, errors, at) VALUES (?, ?, ?, ?, ?)",
+        (body.mode, body.side, max(0, body.score), max(0, body.errors), int(time.time())),
+    )
+    record_activity(1, 1)
+    c.commit()
+    return {"best_before": prev["best"] if prev else None}
+
+
+@router.get("/vision")
+def vision_stats():
+    out = {}
+    for mode in VISION_MODES:
+        rows = db.rows("SELECT side, score, errors, at FROM vision WHERE mode = ? ORDER BY at DESC LIMIT 20", (mode,))
+        best = db.rows("SELECT side, MAX(score) AS best, COUNT(*) AS runs FROM vision WHERE mode = ? GROUP BY side", (mode,))
+        out[mode] = {"recent": rows[::-1], "best": {r["side"]: r["best"] for r in best}, "runs": sum(r["runs"] for r in best)}
+    return out

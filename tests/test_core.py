@@ -155,3 +155,16 @@ def test_lessons_are_valid():
             labels = {p["label"] for p in plies}
             assert set(ch["notes"]) <= labels, (lesson["id"], i, set(ch["notes"]) - labels)
             assert plies[-1]["turn"] == lesson["side"], (lesson["id"], i, "a line should end on your own move")
+
+
+def test_vision_scores(tmp_path, monkeypatch):
+    from coach import db
+    from coach.training import VisionIn, vision_result, vision_stats
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "t.db")
+    db._local.__dict__.clear()
+    db.init()
+    assert vision_result(VisionIn(mode="find", side="b", score=12, errors=1))["best_before"] is None
+    assert vision_result(VisionIn(mode="find", side="b", score=15))["best_before"] == 12
+    st = vision_stats()
+    assert st["find"]["best"]["b"] == 15 and st["find"]["runs"] == 2

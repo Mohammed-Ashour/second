@@ -141,6 +141,16 @@ CREATE TABLE IF NOT EXISTS conversions (
     last_at INTEGER
 );
 
+-- Board vision trainer runs.
+CREATE TABLE IF NOT EXISTS vision (
+    id INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL,                 -- find | name | colour | knight | bishop
+    side TEXT NOT NULL,                 -- w | b | random
+    score INTEGER NOT NULL,
+    errors INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL
+);
+
 -- One row per day you trained, for the streak.
 CREATE TABLE IF NOT EXISTS activity (
     day TEXT PRIMARY KEY,               -- YYYY-MM-DD, local time

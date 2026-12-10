@@ -197,6 +197,65 @@ LESSONS: list[dict] = [
             },
         ],
     },
+    {
+        "id": "colle",
+        "side": "w",
+        "title": "Colle System",
+        "summary": "1.d4, Nf3, e3, Bd3, c3, Nbd2 and castle: the same quiet setup every game, then one plan, the e4 break, that opens the centre when your pieces are ready.",
+        "ideas": [
+            "The setup is d4, Nf3, e3, Bd3, c3, Nbd2, O-O. Play it in roughly that order whatever Black does.",
+            "The plan is e3-e4. Prepare it with Nbd2, Qe2 or Re1. When it lands, your pieces spring to life.",
+            "The d3 bishop is your attacking piece, aimed at h7. Keep it unless Black offers a good trade.",
+            "If Black develops the c8 bishop early (...Bf5, ...Bg4), the quiet Colle has less bite: hit b7 with Qb3 or switch to c4.",
+        ],
+        "chapters": [
+            {
+                "title": "Main line: the e4 break",
+                "moves": "d4 d5 Nf3 Nf6 e3 e6 Bd3 c5 c3 Nc6 Nbd2 Bd6 O-O O-O dxc5 Bxc5 e4 Qc7 Qe2",
+                "notes": {
+                    "1.d4": "The Colle starts like any queen's pawn opening.",
+                    "3.e3": "The Colle move: solid, opens the f1 bishop. The c1 bishop stays home for now.",
+                    "4.Bd3": "The bishop's best square: it aims at h7.",
+                    "5.c3": "Answer ...c5 with c3 so d4 stays protected by a pawn.",
+                    "6.Nbd2": "Supports the e4 push. That's why the knight goes to d2, not c3.",
+                    "7.O-O": "King safe; now the centre can open.",
+                    "8.dxc5": "Clear d4 first, so that after e4 your pieces have open lines.",
+                    "9.e4": "The key break. If ...dxe4, Nxe4 trades Black's best defender and your pieces flood in.",
+                    "10.Qe2": "Protects e4 and connects your rooks. Next Re1 or e5, kicking the f6 knight away from the king.",
+                },
+            },
+            {
+                "title": "Black plays 3...Bf5",
+                "moves": "d4 d5 Nf3 Nf6 e3 Bf5 Bd3 e6 Bxf5 exf5 Qd3 Qc8 c4",
+                "notes": {
+                    "3...Bf5": "Black brings the bishop out before ...e6, the best way to meet the Colle.",
+                    "4.Bd3": "Challenge it: Black's bishop was the piece that would have stopped your attack.",
+                    "5.Bxf5": "Take, leaving Black with doubled f-pawns.",
+                    "6.Qd3": "Hits f5. Next Qb5+ would also hit b7, so Black has to cover both.",
+                    "7.c4": "Open the position against Black's loose pawns. Nc3 and O-O follow.",
+                },
+            },
+            {
+                "title": "Black plays 3...Bg4",
+                "moves": "d4 d5 Nf3 Nf6 e3 Bg4 c4 e6 Nc3 Nbd7 Qb3",
+                "notes": {
+                    "3...Bg4": "The bishop pins your knight and has left b7 undefended.",
+                    "4.c4": "Against an early bishop, switch to a Queen's Gambit style with c4.",
+                    "6.Qb3": "Hits b7, which the bishop no longer defends. Black has to spend time on it.",
+                },
+            },
+            {
+                "title": "Against a King's Indian setup",
+                "moves": "d4 Nf6 Nf3 g6 e3 Bg7 Bd3 O-O O-O d6 c3 Nbd7 Nbd2 e5 e4",
+                "notes": {
+                    "2...g6": "Black fianchettoes: the d3 bishop has less to aim at, so plan for the centre.",
+                    "4.Bd3": "Same setup. It still supports e4.",
+                    "6.c3": "A solid centre that blunts the g7 bishop.",
+                    "8.e4": "Push e4 even after ...e5. Now you have a share of the centre and easy development.",
+                },
+            },
+        ],
+    },
     # ------------------------------------------------------------------ Black
     {
         "id": "e5-vs-e4",
@@ -323,6 +382,51 @@ LESSONS: list[dict] = [
                     "4...Be7": "Develop and castle.",
                     "5...O-O": "King safety first.",
                     "6...c5": "With the king safe, hit the centre. Then ...Nc6 and develop the c8 bishop.",
+                },
+            },
+        ],
+    },
+    {
+        "id": "vs-colle",
+        "side": "b",
+        "title": "Against the Colle System",
+        "summary": "White plays d4, Nf3, e3 and Bd3, then breaks with e4. The antidote: get your light-squared bishop out before you play ...e6, or meet the e4 break with ...c5 and good piece play.",
+        "ideas": [
+            "The Colle's attacking piece is the d3 bishop. Trade it off with ...Bf5, or get your bishop out before ...e6.",
+            "Once your bishop is out, ...e6 and ...c6 give a rock-solid position with no bad pieces.",
+            "If you've already played ...e6, use ...c5 and ...Nc6, and meet White's e4 with ...Qc7 and ...Bd6.",
+        ],
+        "chapters": [
+            {
+                "title": "Bishop out first: 3...Bf5",
+                "moves": "d4 Nf6 Nf3 d5 e3 Bf5 Bd3 e6 Bxf5 exf5 Qd3 Qc8 c4 c6",
+                "notes": {
+                    "2...d5": "Same start as your 1.d4 setup.",
+                    "3...Bf5": "The key move: the bishop goes out before ...e6 locks it in.",
+                    "4...e6": "Now ...e6 is fine: your bishop is outside the pawn chain.",
+                    "5...exf5": "Doubled pawns, but they control e4, White's key square.",
+                    "6...Qc8": "Protects f5 and b7 at once.",
+                    "7...c6": "Rock solid. Develop with ...Nbd7, ...Bd6 or ...Be7, and castle.",
+                },
+            },
+            {
+                "title": "White switches to 4.c4",
+                "moves": "d4 Nf6 Nf3 d5 e3 Bf5 c4 e6 Nc3 c6 Qb3 Qb6",
+                "notes": {
+                    "4...e6": "Same idea: the bishop is already out, so the pawn chain is no problem.",
+                    "5...c6": "The Slav-style triangle. d5 is solid.",
+                    "6...Qb6": "Meet Qb3 with Qb6. If White trades on b6, take back with the a-pawn and use the open a-file.",
+                },
+            },
+            {
+                "title": "The classical Colle with ...e6 and ...c5",
+                "moves": "d4 Nf6 Nf3 e6 e3 c5 Bd3 d5 c3 Nc6 Nbd2 Bd6 O-O O-O dxc5 Bxc5 e4 Qc7 Qe2 Bd6",
+                "notes": {
+                    "3...c5": "With ...e6 played, hit the centre with ...c5 at once.",
+                    "5...Nc6": "More pressure on d4.",
+                    "6...Bd6": "Active: it eyes h2 and controls e5.",
+                    "9...Qc7": "White pushed e4. Your queen eyes e5 and h2.",
+                    "10...Bd6": "Back to d6, so after e5 or exd5 your pieces aim at the kingside. ...Ng4 and ...e5 ideas follow.",
                 },
             },
         ],

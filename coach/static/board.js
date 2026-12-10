@@ -75,10 +75,13 @@ export function miniBoard(fen, orientation = "w", arrows = [], last = null) {
 }
 
 export class Board {
-  constructor(el, { orientation = "w", onMove = null } = {}) {
+  constructor(el, { orientation = "w", onMove = null, onSquare = null, coords = true } = {}) {
     this.el = el;
     this.orientation = orientation;
     this.onMove = onMove;
+    this.onSquare = onSquare; // trainer mode: report clicked squares instead of moving pieces
+    this.coords = coords;
+    this.marks = {}; // {square: "good" | "bad" | "hint"}
     this.fen = "8/8/8/8/8/8/8/8 w - - 0 1";
     this.legal = [];
     this.movable = null;
@@ -100,7 +103,8 @@ export class Board {
     this.render();
   }
 
-  set({ fen, legal, movable, last, arrows } = {}) {
+  set({ fen, legal, movable, last, arrows, marks } = {}) {
+    if (marks !== undefined) this.marks = marks || {};
     if (fen !== undefined && fen.split(" ")[0] !== this.fen.split(" ")[0]) this.clearDrawings(false);
     if (fen !== undefined) this.fen = fen;
     if (legal !== undefined) this.legal = legal || [];
@@ -144,9 +148,10 @@ export class Board {
       if (this.selected === sq) cls.push("sel");
       if (targets.has(sq)) cls.push(map[sq] ? "target occ" : "target");
       if (inCheck === sq) cls.push("check");
+      if (this.marks[sq]) cls.push(`mark-${this.marks[sq]}`);
       const p = map[sq];
-      const fileLabel = i >= 56 ? `<span class="coord f">${sq[0]}</span>` : "";
-      const rankLabel = i % 8 === 0 ? `<span class="coord r">${sq[1]}</span>` : "";
+      const fileLabel = this.coords && i >= 56 ? `<span class="coord f">${sq[0]}</span>` : "";
+      const rankLabel = this.coords && i % 8 === 0 ? `<span class="coord r">${sq[1]}</span>` : "";
       const hidden = this.drag && this.drag.from === sq && this.drag.moved ? " style=\"opacity:.25\"" : "";
       return `<div class="${cls.join(" ")}" data-sq="${sq}">${fileLabel}${rankLabel}${p ? `<img src="${PIECE_IMG(p)}" alt="" draggable="false"${hidden}>` : ""}</div>`;
     });
@@ -223,6 +228,7 @@ export class Board {
     if (e.button !== 0) return;
     const sq = this._sqAt(e);
     if (!sq) return;
+    if (this.onSquare) { e.preventDefault(); this.onSquare(sq); return; }
     this.clearDrawings();
     if (this.selected && this._targets(this.selected).includes(sq)) {
       this._try(this.selected, sq);
