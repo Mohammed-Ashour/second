@@ -75,7 +75,7 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
 4. **Fix the openings you keep getting wrong.** The Repertoire page turns repeated opening mistakes into
    lines from move one to the better move. Lines you build on the analysis board work the same way, and
    their positions join the daily session when due.
-5. **Learn a repertoire.** Fourteen opening lessons, four for White and ten for Black, each with chapters of
+5. **Learn a repertoire.** Fifteen opening lessons, four for White and eleven for Black, each with chapters of
    main lines and the idea behind every key move:
 
    | As White | As Black |
@@ -90,6 +90,7 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    | | Sicilian Sveshnikov, Classical (Richter-Rauzer, Sozin) and Scheveningen (6.Be2, the Keres Attack) |
    | | Caro-Kann (1...c6): Advance, Classical, Exchange, Panov and Two Knights |
    | | Slav (1...d5 2...c6): 4.Nc3 dxc4, the slow 4.e3, the Exchange and the early Qb3 |
+   | | The ...Bf5 system against 1.d4 (low theory): one setup against the London, Colle, Queen's Gambit and Trompowsky |
 
    Lessons, saved lines, opening habits and the opening report carry **colour-coded tags**: move tags
    such as *vs 1.e4* and *1...c5* (as Black) or *1.e4* and *vs 1...e5* (as White), coloured by the move, so
