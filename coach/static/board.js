@@ -66,7 +66,7 @@ function drawColor(e) {
 export function miniBoard(fen, orientation = "w", arrows = [], last = null) {
   const { map } = parseFen(fen);
   const cells = squareOrder(orientation).map((sq) => {
-    const dark = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 0;
+    const dark = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 1; // a1 (0 + 1) is dark, h1 light
     const hl = last && (last.slice(0, 2) === sq || last.slice(2, 4) === sq) ? " last" : "";
     const p = map[sq];
     return `<div class="sq ${dark ? "dark" : "light"}${hl}">${p ? `<img src="${PIECE_IMG(p)}" alt="">` : ""}</div>`;
@@ -142,7 +142,7 @@ export class Board {
     const targets = this.selected ? new Set(this._targets(this.selected)) : new Set();
     const order = squareOrder(this.orientation);
     const cells = order.map((sq, i) => {
-      const dark = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 0;
+      const dark = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 1; // a1 (0 + 1) is dark, h1 light
       const cls = ["sq", dark ? "dark" : "light"];
       if (this.last && (this.last.slice(0, 2) === sq || this.last.slice(2, 4) === sq)) cls.push("last");
       if (this.selected === sq) cls.push("sel");
