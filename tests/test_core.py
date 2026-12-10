@@ -168,3 +168,15 @@ def test_vision_scores(tmp_path, monkeypatch):
     assert vision_result(VisionIn(mode="find", side="b", score=15))["best_before"] == 12
     st = vision_stats()
     assert st["find"]["best"]["b"] == 15 and st["find"]["runs"] == 2
+
+
+def test_other_lesson_book_move_is_not_a_deviation():
+    from coach.lessons import LESSON_BY_ID
+    from coach.training import _lesson_deviations
+
+    dragon = {"moves": "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4", "user_score": 1.0}  # 2...Nc6: book in the Dragon lesson
+    off = {"moves": "e2e4 c7c5 g1f3 h7h6", "user_score": 0.0}  # 2...h6: in no lesson
+    najdorf = _lesson_deviations(LESSON_BY_ID["sicilian"], [dragon, off])
+    assert najdorf["reached"] == 1
+    assert [d["played"] for d in najdorf["deviations"]] == ["h6"]
+    assert _lesson_deviations(LESSON_BY_ID["sicilian-dragon"], [dragon])["reached"] == 1

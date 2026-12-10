@@ -10,6 +10,7 @@ import io
 import json
 import time
 from datetime import date, timedelta
+from functools import cache
 
 import chess
 import chess.engine
@@ -688,6 +689,19 @@ def _chapter_stats(lesson: dict, idx: int, games: list[dict]) -> dict:
     }
 
 
+@cache
+def _book_moves(side: str) -> frozenset[tuple[str, str]]:
+    """Every (position, move) you play in any lesson for this side."""
+    return frozenset(
+        (p["epd"], p["uci"])
+        for lesson in LESSONS
+        if lesson["side"] == side
+        for i in range(len(lesson["chapters"]))
+        for p in chapter_plies(lesson["id"], i)
+        if p["turn"] == side
+    )
+
+
 def _lesson_deviations(lesson: dict, games: list[dict]) -> dict:
     """Match each game against every chapter; where you left the book on your own move, and how often."""
     lines = [[p["uci"] for p in chapter_plies(lesson["id"], i)] for i in range(len(lesson["chapters"]))]
@@ -704,10 +718,14 @@ def _lesson_deviations(lesson: dict, games: list[dict]) -> dict:
                 best_k, best_i = k, i
         if best_k < 2:
             continue
+        line = lines[best_i]
+        if best_k < min(len(line), len(mv)):
+            p = chapter_plies(lesson["id"], best_i)[best_k]
+            if p["turn"] == lesson["side"] and (p["epd"], mv[best_k]) in _book_moves(lesson["side"]):
+                continue  # you followed another lesson's line: this game belongs there
         reached += 1
         if g["user_score"] is not None:
             scores.append(g["user_score"])
-        line = lines[best_i]
         if best_k >= len(line):
             completed += 1
             continue

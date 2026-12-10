@@ -75,7 +75,7 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
 4. **Fix the openings you keep getting wrong.** The Repertoire page turns repeated opening mistakes into
    lines from move one to the better move. Lines you build on the analysis board work the same way, and
    their positions join the daily session when due.
-5. **Learn a repertoire.** Eleven opening lessons, four for White and seven for Black, each with chapters of
+5. **Learn a repertoire.** Fourteen opening lessons, four for White and ten for Black, each with chapters of
    main lines and the idea behind every key move:
 
    | As White | As Black |
@@ -85,11 +85,15 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    | 1.Nf3 and the London setup | Pirc Defence (1...d6) |
    | Colle System (d4, Nf3, e3, Bd3, c3, Nbd2, then e4) | Against the Colle: bishop out before ...e6, or ...c5 against the classical setup |
    | | Sicilian (1...c5): the Najdorf against 6.Be3, 6.Be2 and 6.Bg5, plus 2.c3, 3.Bb5+, the Smith-Morra and 2.Nc3 with f4 |
+   | | Sicilian Kan and Taimanov (2...e6), including the hedgehog and the King's Indian Attack |
+   | | Sicilian Accelerated Dragon and Dragon: 5.Nc3, the Maroczy bind, the Rossolimo and the Yugoslav Attack |
+   | | Sicilian Sveshnikov, Classical (Richter-Rauzer, Sozin) and Scheveningen (6.Be2, the Keres Attack) |
    | | Caro-Kann (1...c6): Advance, Classical, Exchange, Panov and Two Knights |
    | | Slav (1...d5 2...c6): 4.Nc3 dxc4, the slow 4.e3, the Exchange and the early Qb3 |
 
    Each lesson shows where **your** games left the book on your own move (e.g. "After 1.Nf3 d5 you played
-   2.g3 12 times. The lesson plays 2.d4"). **Practise this chapter** adds it to your repertoire, so it
+   2.g3 12 times. The lesson plays 2.d4"). A move that is book in another of your lessons, like 2...Nc6
+   in the Sicilian, doesn't count as leaving the book. **Practise this chapter** adds it to your repertoire, so it
    trains move by move, explanations included, and joins the daily session. Every line is checked by the
    tests for legality and was checked with Stockfish at depth 18: no move for your side gives up more than 4%.
 6. **Learn to win won games.** Positions where you had 75% or more and then blundered are listed under Won
