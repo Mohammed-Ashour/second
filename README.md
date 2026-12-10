@@ -2,17 +2,19 @@
 
 A self-hosted chess coach for your own games. It imports everything you play on **Lichess** and
 **Chess.com** (plus **ChessUp** board games and any PGN), analyses every move with **Stockfish** and the tiny **[Pawn](https://github.com/d3xvn/pawn)**
-transformer, finds the positions you keep getting wrong, turns them into spaced-repetition drills,
-and lets you play them out against Pawn.
+transformer, finds the positions you keep getting wrong and *why* (hanging pieces, missed tactics, allowed
+mates), and turns all of it into a ten-minute daily session: your own mistakes as puzzles, opening lines to
+learn, and won positions to convert against Pawn.
 
 It is one Python process, one SQLite file, a 2 MB model and the Stockfish binary. It runs
 comfortably on a laptop or a small VPS.
 
-![Dashboard: the position you most often get wrong, your record, trends and leaks](docs/screenshots/dashboard.png)
+![Today: the daily session, this week's focus, games to review and won positions to convert](docs/screenshots/today.png)
 
 ## Contents
 
 - [What it does](#what-it-does)
+- [How it trains you](#how-it-trains-you)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Adding your accounts](#adding-your-accounts)
@@ -29,12 +31,19 @@ comfortably on a laptop or a small VPS.
 
 | Page | What you get |
 |---|---|
+| **Today** | A ten-minute session picked for you: key moments from games you haven't reviewed, due positions from your saved lines, then drills aimed at your worst habit. A streak, this week's focus, and won positions to convert |
 | **Dashboard** | Opens with the position that costs you most often, then your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games |
 | **Openings** | An explorer built from *your* games: every position you reached, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct. Below it, a report per opening with early errors |
 | **Repeated mistakes** | Positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
-| **Drills** | Every mistake becomes a puzzle on a spaced-repetition schedule. Any move within 3% of the best counts as correct |
-| **Play Pawn** | Play Pawn at five levels from any position: the start, a FEN, a mistake or an explorer node. Hints come from Stockfish, and Pawn's own instinct is shown with a verdict. Finished games are analysed like your other games |
+| **Repertoire** | Your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), plus the lines you saved. Each line trains move by move, with the opponent's moves played for you |
+| **Drills** | Every mistake becomes a puzzle on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct |
+| **Won positions** | Positions where you were winning and then blundered. Play them out against Pawn at full strength until you convert them |
+| **Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
+| **Play Pawn** | Play Pawn at five levels from any position. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
 | **Games** | Every game, with a review page: evaluation graph, move classifications, best-move arrows and Pawn's one-glance move |
+
+Every board supports **right-click drawing** as on Lichess: drag with the right button for an arrow,
+right-click a square for a circle; hold Shift for red, Alt or Ctrl for blue, both for yellow. A left click clears them.
 
 ### Pattern or calculation?
 
@@ -42,20 +51,53 @@ For every mistake, the coach checks whether Pawn finds the right move in a singl
 searching. If it does, the miss is a **pattern** you should learn to see. If Pawn misses it too, it
 needed **calculation**. The dashboard shows how your mistakes split, and drills can be filtered by kind.
 
+## How it trains you
+
+1. **Every error gets a name.** Each mistake and blunder is labelled from Stockfish's lines with plain
+   python-chess logic (no extra engine time):
+
+   | Label | Meaning |
+   |---|---|
+   | Left material hanging | Your opponent's best reply simply takes something you left undefended |
+   | Allowed a tactic | Their best reply is a check, a double attack or a combination that wins material |
+   | Allowed a mate | After your move, they have a forced mate |
+   | Missed a free piece / a double attack / a forcing move / a mate | You had a tactic and didn't play it |
+   | Slow or aimless move | No tactic either way: a positional error |
+
+   The dashboard shows how your errors split. The top tactical one becomes *this week's focus*, with
+   the habit that fixes it.
+2. **Review each game while it's fresh.** New games' key moments go first in the daily session, as "find
+   the better move" puzzles. From any game page, **Quiz me on my mistakes** does the same on demand.
+3. **Practise your worst habit.** The rest of the session is drills tagged with your top habits, with
+   repeated positions and pattern misses first. A missed position comes back once at the end of the session,
+   then on the spaced-repetition schedule.
+4. **Fix the openings you keep getting wrong.** The Repertoire page turns repeated opening mistakes into
+   lines from move one to the better move. Lines you build on the analysis board work the same way, and
+   their positions join the daily session when due.
+5. **Learn to win won games.** Positions where you had 75% or more and then blundered are listed under Won
+   positions. Each attempt against Pawn is recorded.
+6. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
+   checks, captures and threats before each move.
+
 ## Screenshots
 
 The screenshots use 120 public Lichess games of a well-known player as demo data.
 
 | | |
 |---|---|
-| ![Opening explorer](docs/screenshots/openings.png) | ![Repeated mistakes](docs/screenshots/mistakes.png) |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Analysis board](docs/screenshots/analysis.png) |
+| **Dashboard.** The position you most often get wrong, your record, trends and the kinds of errors you make. | **Analysis board.** Variations, Stockfish's top lines, Pawn's instinct, and "Train this line". |
+| ![Repertoire](docs/screenshots/repertoire.png) | ![Opening explorer](docs/screenshots/openings.png) |
+| **Repertoire.** Repeated opening mistakes as lines to learn, and your saved lines. | **Opening explorer.** Your moves from each position, results, errors, and the engines' view. |
+| ![Repeated mistakes](docs/screenshots/mistakes.png) | ![Drills](docs/screenshots/drills.png) |
+| **Repeated mistakes.** Positions you keep reaching and keep getting wrong. | **Drills.** Your own mistakes, scheduled for review. |
 | **Opening explorer.** Your moves from each position, results, errors, and the engines' view. | **Repeated mistakes.** Positions you keep reaching and keep getting wrong. |
-| ![Drills](docs/screenshots/drills.png) | ![Play Pawn with a hint](docs/screenshots/play.png) |
-| **Drills.** Your own mistakes, scheduled for review. | **Play Pawn.** Stockfish hints, with Pawn's instinct checked. |
+| ![Play Pawn with the blunder check](docs/screenshots/play.png) | ![Won positions](docs/screenshots/convert.png) |
+| **Play Pawn.** The blunder check stops you before a bad move. | **Won positions.** Winning positions you threw away, to convert against Pawn. |
 | ![Game review](docs/screenshots/game.png) | ![Accounts and settings](docs/screenshots/settings.png) |
 | **Game review.** Evaluation graph, annotations and best moves. | **Accounts and settings.** Paste a link or a username. |
 
-<img src="docs/screenshots/mobile.png" alt="Dashboard on a phone" width="300">
+<img src="docs/screenshots/mobile.png" alt="Today on a phone" width="300">
 
 ## Installation
 
@@ -202,9 +244,11 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/importers.py` | Link and username parsing, Lichess and Chess.com importers |
 | `coach/pgn_import.py` | PGN import (ChessUp exports, over-the-board games) |
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
+| `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
+| `coach/training.py` | Today's session, habits, lines, analysis board, won positions, blunder check API |
 | `coach/queries.py` | Dashboard, explorer, mistakes and games queries |
 | `coach/app.py` | FastAPI routes: drills, play, hints, settings |
-| `coach/static/` | Dependency-free single-page UI (board, charts, app) |
+| `coach/static/` | Dependency-free single-page UI (board, charts, app, analysis board) |
 | `weights/` | Pawn weights (MIT, see `weights/LICENSE-pawn`) |
 | `deploy/` | systemd user service |
 

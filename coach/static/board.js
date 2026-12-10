@@ -31,20 +31,35 @@ function sqXY(sq, orientation) {
   return orientation === "w" ? [f + 0.5, 7 - r + 0.5] : [7 - f + 0.5, r + 0.5];
 }
 
-function arrowsSvg(arrows, orientation) {
-  if (!arrows || !arrows.length) return "";
-  const parts = arrows.map((a, i) => {
+function arrowsSvg(arrows, orientation, circles = []) {
+  if ((!arrows || !arrows.length) && !circles.length) return "";
+  const parts = (arrows || []).map((a) => {
     const [x1, y1] = sqXY(a.uci.slice(0, 2), orientation);
     const [x2, y2] = sqXY(a.uci.slice(2, 4), orientation);
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
     const ex = x2 - (dx / len) * 0.32, ey = y2 - (dy / len) * 0.32;
     const color = a.color || "#2a7a4b";
-    return `<marker id="ah${i}" markerWidth="3" markerHeight="3" refX="1.4" refY="1.5" orient="auto" markerUnits="strokeWidth">
+    // Marker ids are per colour, so boards sharing a page can't pick up each other's colours.
+    const id = `ah-${color.replace(/[^a-z0-9]/gi, "")}`;
+    return `<marker id="${id}" markerWidth="3" markerHeight="3" refX="1.4" refY="1.5" orient="auto" markerUnits="strokeWidth">
               <path d="M0,0 L3,1.5 L0,3 z" fill="${color}"/></marker>
             <line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="${a.width || 0.16}"
-              stroke-linecap="round" opacity="${a.opacity || 0.85}" marker-end="url(#ah${i})"/>`;
+              stroke-linecap="round" opacity="${a.opacity || 0.85}" marker-end="url(#${id})"/>`;
   });
+  for (const c of circles) {
+    const [x, y] = sqXY(c.sq, orientation);
+    parts.push(`<circle cx="${x}" cy="${y}" r="0.44" fill="none" stroke="${c.color}" stroke-width="0.07" opacity="0.85"/>`);
+  }
   return `<svg class="arrows" viewBox="0 0 8 8">${parts.join("")}</svg>`;
+}
+
+// Right-click drawing colours, as on Lichess: plain green, shift red, alt/ctrl blue, shift+alt yellow.
+const DRAW = { g: "#15781b", r: "#b02e28", b: "#2c4c85", y: "#c49a06" };
+function drawColor(e) {
+  if (e.shiftKey && (e.altKey || e.ctrlKey || e.metaKey)) return DRAW.y;
+  if (e.shiftKey) return DRAW.r;
+  if (e.altKey || e.ctrlKey || e.metaKey) return DRAW.b;
+  return DRAW.g;
 }
 
 // Static board as an HTML string (for lists and cards).
@@ -71,15 +86,22 @@ export class Board {
     this.arrows = [];
     this.selected = null;
     this.drag = null;
+    this.drawn = []; // right-click arrows [{uci, color}]
+    this.circles = []; // right-click circles [{sq, color}]
+    this.rdrag = null;
     el.classList.add("board-wrap");
     el.addEventListener("pointerdown", (e) => this._down(e));
-    window.addEventListener("pointermove", (e) => this._move(e));
-    window.addEventListener("pointerup", (e) => this._up(e));
+    // Window listeners remove themselves once the board has left the page.
+    this._onMove = (e) => (this.el.isConnected ? this._move(e) : this.destroy());
+    this._onUp = (e) => (this.el.isConnected ? this._up(e) : this.destroy());
+    window.addEventListener("pointermove", this._onMove);
+    window.addEventListener("pointerup", this._onUp);
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     this.render();
   }
 
   set({ fen, legal, movable, last, arrows } = {}) {
+    if (fen !== undefined && fen.split(" ")[0] !== this.fen.split(" ")[0]) this.clearDrawings(false);
     if (fen !== undefined) this.fen = fen;
     if (legal !== undefined) this.legal = legal || [];
     if (movable !== undefined) this.movable = movable;
@@ -89,9 +111,20 @@ export class Board {
     this.render();
   }
 
+  destroy() {
+    window.removeEventListener("pointermove", this._onMove);
+    window.removeEventListener("pointerup", this._onUp);
+  }
+
   setOrientation(o) { this.orientation = o; this.render(); }
   flip() { this.setOrientation(this.orientation === "w" ? "b" : "w"); }
   setArrows(a) { this.arrows = a || []; this.render(); }
+  clearDrawings(render = true) {
+    const had = this.drawn.length || this.circles.length;
+    this.drawn = [];
+    this.circles = [];
+    if (had && render) this.render();
+  }
 
   _targets(from) {
     return this.legal.filter((u) => u.startsWith(from)).map((u) => u.slice(2, 4));
@@ -117,8 +150,48 @@ export class Board {
       const hidden = this.drag && this.drag.from === sq && this.drag.moved ? " style=\"opacity:.25\"" : "";
       return `<div class="${cls.join(" ")}" data-sq="${sq}">${fileLabel}${rankLabel}${p ? `<img src="${PIECE_IMG(p)}" alt="" draggable="false"${hidden}>` : ""}</div>`;
     });
-    this.el.innerHTML = `<div class="board">${cells.join("")}${arrowsSvg(this.arrows, this.orientation)}</div>`;
+    this.el.innerHTML = `<div class="board">${cells.join("")}${this._overlay()}</div>`;
     this.boardEl = this.el.firstElementChild;
+  }
+
+  _overlay() {
+    const arrows = [...this.arrows, ...this.drawn.map((d) => ({ ...d, opacity: 0.8 }))];
+    const r = this.rdrag;
+    if (r && r.to && r.to !== r.from) arrows.push({ uci: r.from + r.to, color: r.color, opacity: 0.55 });
+    return arrowsSvg(arrows, this.orientation, this.circles);
+  }
+
+  _refreshOverlay() {
+    if (!this.boardEl) return;
+    const old = this.boardEl.querySelector("svg.arrows");
+    if (old) old.remove();
+    this.boardEl.insertAdjacentHTML("beforeend", this._overlay());
+  }
+
+  _rightDown(e) {
+    const sq = this._sqAt(e);
+    if (!sq) return;
+    this.rdrag = { from: sq, to: sq, color: drawColor(e) };
+    e.preventDefault();
+  }
+
+  _rightUp(e) {
+    const r = this.rdrag;
+    this.rdrag = null;
+    const to = this._sqAt(e) || r.to;
+    if (to === r.from) {
+      const i = this.circles.findIndex((c) => c.sq === to);
+      if (i >= 0 && this.circles[i].color === r.color) this.circles.splice(i, 1);
+      else if (i >= 0) this.circles[i].color = r.color;
+      else this.circles.push({ sq: to, color: r.color });
+    } else {
+      const uci = r.from + to;
+      const i = this.drawn.findIndex((d) => d.uci === uci);
+      if (i >= 0 && this.drawn[i].color === r.color) this.drawn.splice(i, 1);
+      else if (i >= 0) this.drawn[i].color = r.color;
+      else this.drawn.push({ uci, color: r.color });
+    }
+    this._refreshOverlay();
   }
 
   setCheck(on) {
@@ -145,9 +218,12 @@ export class Board {
   }
 
   _down(e) {
-    if (e.button !== 0 || !this.boardEl) return;
+    if (!this.boardEl) return;
+    if (e.button === 2) { this._rightDown(e); return; }
+    if (e.button !== 0) return;
     const sq = this._sqAt(e);
     if (!sq) return;
+    this.clearDrawings();
     if (this.selected && this._targets(this.selected).includes(sq)) {
       this._try(this.selected, sq);
       return;
@@ -164,6 +240,11 @@ export class Board {
   }
 
   _move(e) {
+    if (this.rdrag) {
+      const to = this._sqAt(e);
+      if (to && to !== this.rdrag.to) { this.rdrag.to = to; this._refreshOverlay(); }
+      return;
+    }
     if (!this.drag) return;
     const d = this.drag;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
@@ -183,6 +264,7 @@ export class Board {
   }
 
   _up(e) {
+    if (this.rdrag && e.button === 2) { this._rightUp(e); return; }
     if (!this.drag) return;
     const d = this.drag;
     this.drag = null;

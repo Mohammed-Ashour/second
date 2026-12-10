@@ -1,0 +1,66 @@
+/* Analysis board (analysis.js). Builds on style.css; everything here is scoped with an- */
+
+.an-head .sub { margin-bottom: 14px; }
+.an-load { margin: 0 0 22px; max-width: 760px; }
+.an-load > summary { cursor: pointer; color: var(--blue); font-weight: 500; padding: 2px 0 8px; width: max-content; }
+.an-load[open] > summary { color: var(--ink); }
+.an-gap { margin-top: 10px; }
+.an-between { justify-content: space-between; align-items: baseline; }
+.an-between h2 { margin-bottom: 8px; }
+.an-grow { flex: 1; min-width: 140px; }
+.an-tight { margin: 4px 0 8px; }
+.an-nowrap { white-space: nowrap; }
+
+.an-boardcol { min-width: 0; }
+.an-nav { margin-top: 10px; }
+.an-nav button { min-width: 44px; font-size: 17px; line-height: 1.2; }
+.an-nav #an-flip { font-size: 15px; }
+.an-side { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.an-side .card h2 { margin-bottom: 8px; }
+
+/* move list: scoresheet paper, standard notation, variations inline */
+.an-moves { background: var(--sheet); border: 1px solid var(--ink); padding: 8px 10px; max-height: 300px; overflow-y: auto; line-height: 1.75; font-size: 15px; font-variant-numeric: tabular-nums; }
+.an-mv { cursor: pointer; padding: 1px 2px; border-radius: 2px; white-space: nowrap; }
+.an-mv:hover { background: rgba(110, 148, 116, .18); }
+.an-mv.cur { background: var(--buff); box-shadow: inset 0 -2px 0 var(--blue); }
+.an-num { color: var(--muted); margin-right: 2px; font-weight: 400; }
+.an-sym { font-weight: 700; margin-left: 1px; }
+.an-cmt { font-style: italic; color: var(--muted); font-size: 14px; }
+.an-var { color: var(--muted); font-size: 14px; }
+.an-var .san { font-weight: 500; }
+.an-var .an-mv:not(.cur) .san { color: #3d4a42; }
+.an-d1 { display: block; margin: 2px 0 2px 12px; padding-left: 8px; border-left: 2px solid var(--rule); }
+.an-d2, .an-d3 { font-size: 13.5px; }
+.an-tools input { flex: 1; min-width: 160px; }
+.an-tools button { padding: 5px 10px; font-size: 14px; }
+
+/* engine */
+.an-toggle { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.an-wp { margin-bottom: 6px; }
+.an-elines { border-top: 1px solid var(--rule); }
+.an-eline { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.an-score { flex: none; min-width: 62px; padding: 1px 6px; font: 600 14px/1.4 var(--cond); font-variant-numeric: tabular-nums; text-align: center; }
+.an-eline:first-child .an-score { background: var(--green); border-color: var(--green); color: #fbf9ec; }
+.an-pv { min-width: 0; font-size: 14px; line-height: 1.7; }
+.an-pvm { cursor: pointer; padding: 1px 2px; border-radius: 2px; white-space: nowrap; }
+.an-pvm:hover { background: rgba(110, 148, 116, .2); }
+.an-pawn { margin: 10px 0 4px; }
+
+/* save and train */
+.an-train { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.an-train .feedback { margin: 10px 0 0; }
+.an-list { margin: 0; padding-left: 18px; }
+.an-list li { margin: 2px 0; }
+.an-saved { margin-top: 40px; max-width: 760px; }
+.an-saved td { padding: 5px 8px; }
+.an-saved button.ghost { padding: 2px 6px; font-size: 14px; }
+
+@media (max-width: 1000px) {
+  .an-boardcol .board-wrap { width: min(560px, 100%); }
+  .an-side { gap: 24px; }
+  .an-moves { max-height: 240px; }
+}
+@media (max-width: 560px) {
+  #an-lname { flex-basis: 100%; }
+  .an-train select { flex: 1; }
+}

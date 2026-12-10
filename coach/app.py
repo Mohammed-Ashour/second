@@ -22,7 +22,10 @@ from pydantic import BaseModel
 from coach import db, queries
 from coach.analysis import Analyser, Service, cp_to_wp
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
+from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
+from coach.training import SESSION_SIZE, record_activity, streak
+from coach.training import router as training_router
 
 STATIC = Path(__file__).parent / "static"
 service = Service()
@@ -43,6 +46,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Pawn Coach", lifespan=lifespan)
+app.include_router(training_router)
 
 
 @app.middleware("http")
@@ -283,32 +287,56 @@ def _move_loss(board: chess.Board, move: chess.Move) -> float:
 @app.get("/api/drills/stats")
 def drill_stats():
     now = int(time.time())
-    return db.one(
+    out = db.one(
         """SELECT COUNT(*) AS total, SUM(due_at <= ?) AS due, SUM(box >= 4) AS learned,
                SUM(kind = 'pattern') AS pattern, SUM(kind = 'calculation') AS calculation,
-               SUM(ply < 24) AS opening, MIN(CASE WHEN due_at > ? THEN due_at END) AS next_due
+               SUM(ply < 24) AS opening, SUM(source = 'line') AS lines, MIN(CASE WHEN due_at > ? THEN due_at END) AS next_due
            FROM drills WHERE suspended = 0""",
         (now, now),
     )
+    out["motifs"] = [
+        {"motif": r["motif"], "label": MOTIFS[r["motif"]][0], "n": r["n"], "due": r["due"]}
+        for r in db.rows(
+            """SELECT motif, COUNT(*) AS n, SUM(due_at <= ?) AS due FROM drills
+               WHERE suspended = 0 AND motif IS NOT NULL GROUP BY motif ORDER BY n DESC""",
+            (now,),
+        )
+        if r["motif"] in MOTIFS
+    ]
+    out["done_today"] = streak()["today"]
+    out["goal"] = SESSION_SIZE
+    return out
 
 
 @app.get("/api/drills/next")
-def drill_next(scope: str = "all", kind: str = "", id: int = 0):
+def drill_next(scope: str = "all", kind: str = "", id: int = 0, motif: str = ""):
     now = int(time.time())
     cond, args = ["suspended = 0", "due_at <= ?"], [now]
     if id:
         cond, args = ["id = ?"], [id]
     if scope == "opening":
         cond.append("ply < 24")
-    if kind in ("pattern", "calculation"):
+    if kind in ("pattern", "calculation", "line"):
         cond.append("kind = ?")
         args.append(kind)
+    if motif in MOTIFS:
+        cond.append("motif = ?")
+        args.append(motif)
     d = db.one(f"SELECT * FROM drills WHERE {' AND '.join(cond)} ORDER BY box, times_seen DESC, loss DESC LIMIT 1", args)
     if not d:
         return {"drill": None}
     b = chess.Board(d["fen"])
     d["legal"] = [m.uci() for m in b.legal_moves]
-    d["played_san"] = b.san(chess.Move.from_uci(d["played"]))
+    d["played_san"] = b.san(chess.Move.from_uci(d["played"])) if d["played"] else None
+    d["motif_label"] = MOTIFS[d["motif"]][0] if d["motif"] in MOTIFS else None
+    d["motif_advice"] = MOTIFS[d["motif"]][1] if d["motif"] in MOTIFS else None
+    line = (
+        db.one("SELECT name FROM lines WHERE ' ' || moves || ' ' LIKE ? LIMIT 1", (f"% {d['line_move']} %",))
+        if d["line_move"]
+        else None
+    )
+    d["line_name"] = line["name"] if line else None
+    d.pop("line_move")
     g = db.one("SELECT white, black, played_at, url, opening FROM games WHERE id = ?", (d["game_id"],)) if d["game_id"] else None
     d["game"] = g
     d.pop("best")  # don't leak the answer
@@ -334,7 +362,7 @@ def drill_answer(drill_id: int, body: AnswerIn):
             raise HTTPException(400, "bad move") from e
         if mv not in b.legal_moves:
             raise HTTPException(400, "illegal move")
-        if body.uci == d["best"]:
+        if body.uci in (d["best"], d["line_move"]):
             correct, loss = True, 0.0
         elif body.uci == d["played"]:
             correct, loss = False, d["loss"]
@@ -353,6 +381,7 @@ def drill_answer(drill_id: int, body: AnswerIn):
         box, due, lapses = 0, now + 600, d["lapses"] + 1
     c = db.connect()
     c.execute("UPDATE drills SET box = ?, due_at = ?, reps = reps + 1, lapses = ? WHERE id = ?", (box, due, lapses, drill_id))
+    record_activity(1, int(correct))
     c.commit()
     pv = db.one("SELECT sf_pv FROM positions WHERE epd = ?", (d["epd"],))
     line = []
@@ -369,6 +398,8 @@ def drill_answer(drill_id: int, body: AnswerIn):
         "loss": loss,
         "best": d["best"],
         "best_san": b.san(chess.Move.from_uci(d["best"])),
+        "line_move": d["line_move"],
+        "line_move_san": b.san(chess.Move.from_uci(d["line_move"])) if d["line_move"] else None,
         "line": line,
         "next_due": due,
         "box": box,
@@ -464,6 +495,16 @@ def play(body: PlayIn):
     return _state(b, body.start_fen, body.evaluate)
 
 
+def _pv_san(b: chess.Board, pv: list[chess.Move]) -> list[str]:
+    bb, out = b.copy(stack=False), []
+    for m in pv:
+        if m not in bb.legal_moves:
+            break
+        out.append(bb.san(m))
+        bb.push(m)
+    return out
+
+
 @app.post("/api/hint")
 def hint(body: FenIn):
     """Stockfish's top moves, plus Pawn's instinct checked by Stockfish."""
@@ -472,7 +513,7 @@ def hint(body: FenIn):
     except ValueError as e:
         raise HTTPException(400, "bad FEN") from e
     if b.is_game_over():
-        return {"best": [], "pawn": []}
+        return {"best": [], "pawn": [], "depth": 0}
     me = b.turn
     depth = min(int(body.depth or 16), 22)
     try:
@@ -494,6 +535,9 @@ def hint(body: FenIn):
             "san": b.san(ln["pv"][0]),
             "score": _score_text(ln["score"], me),
             "loss": max(0.0, best_wp - _wp(ln["score"], me)),
+            "line": _pv_san(b, ln["pv"][:10]),
+            "line_uci": [m.uci() for m in ln["pv"][:10]],
+            "wp_white": _wp(ln["score"], chess.WHITE),
         }
         for ln in lines
         if ln.get("pv")
@@ -520,6 +564,7 @@ class SaveIn(BaseModel):
     color: str
     level: str
     result: str | None = None
+    conv: str | None = None  # epd of a won position being converted
 
 
 @app.post("/api/play/save")
@@ -556,6 +601,12 @@ def play_save(body: SaveIn):
         ),
     )
     index_moves(gid, start, body.moves, body.color)
+    if body.conv:
+        c.execute(
+            "UPDATE conversions SET attempts = attempts + 1, wins = wins + ?, last_at = ? WHERE epd = ?",
+            (int(score == 1.0), int(time.time()), body.conv),
+        )
+        record_activity(1, int(score == 1.0))
     c.commit()
     service.kick()
     return {"saved": True, "id": gid}

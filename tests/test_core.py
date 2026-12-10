@@ -104,3 +104,42 @@ def test_pgn_import_chessup(tmp_path, monkeypatch):
     assert g[0]["time_class"] == "otb" and g[0]["platform"] == "chessup"
     assert import_pgn(CHESSUP_PGN, "chessup")["duplicates"] == 2
     assert import_pgn(CHESSUP_PGN, "chessup", color="w")["added"] == 1
+
+
+def test_motifs():
+    import chess
+
+    from coach.motifs import classify_error
+
+    # Qe2?? walks into Rxe2: the queen is lost for a rook.
+    b = chess.Board("4k3/4r3/8/8/8/8/8/3QK3 w - - 0 1")
+    after = {"sf_cp": -450, "sf_mate": None, "sf_best": "e7e2", "sf_pv": "e7e2 e1e2"}
+    before = {"sf_cp": 420, "sf_mate": None, "sf_best": "d1d8", "sf_pv": "d1d8 e8d8"}
+    assert classify_error(b, "d1e2", before, after) == "hung_piece"
+    # Mate in one on the board (Rh8#), played something else.
+    b = chess.Board("6k1/5ppp/8/8/8/8/8/K6R w - - 0 1")
+    before = {"sf_cp": None, "sf_mate": 1, "sf_best": "h1h8", "sf_pv": "h1h8"}
+    after = {"sf_cp": 500, "sf_mate": None, "sf_best": "g8f8", "sf_pv": "g8f8"}
+    assert classify_error(b, "a1b2", before, after) == "missed_mate"
+    # Walking into a back-rank mate.
+    b = chess.Board("6k1/5ppp/8/8/8/8/r7/K6R w - - 0 1")
+    after = {"sf_cp": None, "sf_mate": -1, "sf_best": "a2a1", "sf_pv": "a2a1"}
+    before = {"sf_cp": 0, "sf_mate": None, "sf_best": "a1b1", "sf_pv": "a1b1"}
+    assert classify_error(b, "h1h2", before, after) in ("allowed_mate", "hung_piece")
+
+
+def test_lines_and_streak(tmp_path, monkeypatch):
+    from coach import db
+    from coach.training import LineIn, create_line, record_activity, streak
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "t.db")
+    db._local.__dict__.clear()
+    db.init()
+    lid = create_line(LineIn(name="Englund fix", side="w", moves=["g1f3", "e7e5", "f3e5"]))
+    drills = db.rows("SELECT * FROM drills WHERE source = 'line'")
+    assert len(drills) == 1 and drills[0]["best"] == "f3e5"  # no drill for move one from the start
+    assert create_line(LineIn(name="again", side="w", moves=["g1f3", "e7e5", "f3e5"])) == lid
+    record_activity(3, 2)
+    db.connect().commit()
+    s = streak()
+    assert s["days"] == 1 and s["today"] == 3

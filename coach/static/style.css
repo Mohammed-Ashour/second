@@ -206,3 +206,45 @@ td.r, th.r { text-align: right; }
 .drop textarea:focus { outline: none; }
 .link-btn { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 #p-out ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* Today, habits, sessions */
+.streak { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dots { display: inline-flex; gap: 4px; }
+.dots i { width: 12px; height: 12px; border: 1.5px solid var(--green); border-radius: 50%; }
+.dots i.on { background: var(--green); }
+.today-hero { grid-template-columns: 1fr minmax(240px, 340px); align-items: stretch; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--rule); padding: 22px 0; }
+.today-hero h1 { max-width: none; }
+.today-hero .focus { background: var(--sheet); border-left: 4px solid var(--green); padding: 14px 16px; }
+.today-hero .focus b { display: block; font: 600 22px/1.2 var(--cond); margin: 2px 0 6px; }
+.today-hero .focus p { font-size: 15px; margin: 0; }
+.habit { margin: 0 0 14px; }
+.habit-row { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+.habit-bar { height: 8px; background: var(--rule); margin: 4px 0; }
+.habit-bar i { display: block; height: 100%; background: var(--muted); }
+.habit.first .habit-bar i { background: var(--blun); }
+.habit-advice { font-size: 14px; margin: 6px 0 4px; }
+.habit-note { border-left: 3px solid var(--mist); padding: 6px 10px; margin: 10px 0; font-size: 14px; background: var(--paper); }
+.newgame { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.newgame:last-child { border-bottom: 0; }
+.convs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 26px; }
+.conv { display: flex; flex-direction: column; gap: 8px; }
+.conv button { align-self: flex-start; }
+.sessbar { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.sessbar .prog { flex: 1; height: 6px; background: var(--rule); }
+.sessbar .prog i { display: block; height: 100%; background: var(--green); transition: width .3s; }
+.feedback.check { border-color: var(--mist); }
+.habits-grid { gap: 20px 40px; }
+
+/* Repertoire and line trainer */
+.rep { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 26px 34px; }
+.rep-item { display: grid; grid-template-columns: 170px 1fr; gap: 16px; align-items: start; }
+.rep-line { font-size: 15px; line-height: 1.9; }
+.rep-line .no { color: var(--muted); margin-right: 2px; font-variant-numeric: tabular-nums; }
+.rep-fix { background: #dcebdf; padding: 1px 5px; border-radius: 3px; }
+@media (max-width: 1000px) {
+  .today-hero { grid-template-columns: 1fr; }
+  .rep { grid-template-columns: 1fr; }
+  .rep-item { grid-template-columns: 120px 1fr; }
+  .newgame { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 600px) { .convs { grid-template-columns: repeat(2, 1fr); gap: 16px; } }

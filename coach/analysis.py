@@ -22,6 +22,7 @@ import chess
 import chess.engine
 
 from coach import db
+from coach.motifs import classify_error
 from coach.pawn_engine import PawnEngine
 
 INACCURACY, MISTAKE, BLUNDER = 0.05, 0.10, 0.15  # win-probability drops (Lichess thresholds)
@@ -197,22 +198,32 @@ class Analyser:
                     counts[cls] += 1
                 if pos["pawn_best"]:
                     pawn_found = int(pos["pawn_best"] == pos["sf_best"])
-            rows.append((game_id, i, epd(b), u, san, int(by_user), wpb, wpa, loss, cls, pawn_found))
+            motif = None
+            if by_user and cls in ("mistake", "blunder"):
+                motif = classify_error(b, u, pos, cache.get(epd(positions[i + 1])))
+            rows.append((game_id, i, epd(b), u, san, int(by_user), wpb, wpa, loss, cls, pawn_found, motif))
 
         c.execute("DELETE FROM moves WHERE game_id = ?", (game_id,))
-        c.executemany("INSERT INTO moves VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+        c.executemany(
+            """INSERT INTO moves(game_id, ply, epd, uci, san, by_user, wp_before, wp_after, loss, class, pawn_found, motif)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            rows,
+        )
         acc = sum(accs) / len(accs) if accs else None
         c.execute(
             "UPDATE games SET analysed = 1, accuracy = ?, n_inaccuracy = ?, n_mistake = ?, n_blunder = ? WHERE id = ?",
             (acc, counts["inaccuracy"], counts["mistake"], counts["blunder"], game_id),
         )
         self._make_drills(g, before, rows, cache)
+        for (_gid, ply, key, _u, _san, by_user, wpb, _wpa, _loss, cls, _pf, _motif), b in zip(rows, before):
+            if by_user and cls == "blunder" and wpb >= CONVERT_MIN_WP:
+                record_conversion(g, ply, b.fen(), key, wpb)
         c.commit()
 
     def _make_drills(self, g, before, rows, cache):
         c = db.connect()
         now = int(time.time())
-        for (gid, ply, key, u, san, by_user, wpb, wpa, loss, cls, pawn_found), b in zip(rows, before):
+        for (gid, ply, key, u, san, by_user, wpb, wpa, loss, cls, pawn_found, motif), b in zip(rows, before):
             if not by_user or loss < DRILL_MIN_LOSS or wpb < 0.25:
                 continue
             best = cache[key]["sf_best"]
@@ -222,12 +233,48 @@ class Analyser:
                 "SELECT COUNT(*) FROM moves WHERE epd = ? AND by_user = 1 AND loss >= ?", (key, DRILL_MIN_LOSS)
             ).fetchone()[0]
             c.execute(
-                """INSERT INTO drills(epd, fen, played, best, loss, ply, kind, game_id, times_seen, box, due_at, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """INSERT INTO drills(epd, fen, played, best, loss, ply, kind, game_id, times_seen, box, due_at, created_at, motif)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
                    ON CONFLICT(epd) DO UPDATE SET times_seen = excluded.times_seen,
-                       loss = MAX(drills.loss, excluded.loss), best = excluded.best""",
-                (key, b.fen(), u, best, loss, ply, "pattern" if pawn_found else "calculation", gid, missed, now, now),
+                       loss = MAX(drills.loss, excluded.loss), best = excluded.best,
+                       played = CASE WHEN drills.source = 'line' THEN excluded.played ELSE drills.played END,
+                       game_id = COALESCE(drills.game_id, excluded.game_id), motif = excluded.motif""",
+                (key, b.fen(), u, best, loss, ply, "pattern" if pawn_found else "calculation", gid, missed, now, now, motif),
             )
+
+
+def record_conversion(g: dict, ply: int, fen: str, key: str, wpb: float):
+    """A position where you were clearly winning and then blundered: practise converting it."""
+    db.connect().execute(
+        """INSERT INTO conversions(epd, fen, side, game_id, ply, wp) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(epd) DO NOTHING""",
+        (key, fen, g["user_color"], g["id"], ply, wpb),
+    )
+
+
+CONVERT_MIN_WP = 0.75
+
+
+def backfill_motifs() -> int:
+    """Label mistakes analysed before motifs existed, and collect won-then-lost positions. Cheap: no engine."""
+    c = db.connect()
+    todo = db.rows(
+        """SELECT m.game_id, m.ply, m.epd, m.uci, m.class, m.wp_before, g.user_color FROM moves m JOIN games g ON g.id = m.game_id
+           WHERE m.by_user = 1 AND m.class IN ('mistake', 'blunder') AND m.motif IS NULL"""
+    )
+    for r in todo:
+        b = chess.Board(r["epd"] + " 0 1")
+        after = b.copy(stack=False)
+        after.push(chess.Move.from_uci(r["uci"]))
+        before_row = db.one("SELECT * FROM positions WHERE epd = ?", (r["epd"],))
+        after_row = db.one("SELECT * FROM positions WHERE epd = ?", (after.epd(),))
+        motif = classify_error(b, r["uci"], before_row, after_row)
+        c.execute("UPDATE moves SET motif = ? WHERE game_id = ? AND ply = ?", (motif, r["game_id"], r["ply"]))
+        c.execute("UPDATE drills SET motif = ? WHERE epd = ? AND source = 'game'", (motif, r["epd"]))
+        if r["class"] == "blunder" and r["wp_before"] >= CONVERT_MIN_WP:
+            record_conversion({"user_color": r["user_color"], "id": r["game_id"]}, r["ply"], b.fen(), r["epd"], r["wp_before"])
+    c.commit()
+    return len(todo)
 
 
 class Service:
@@ -250,6 +297,7 @@ class Service:
         c = db.connect()
         c.execute("UPDATE games SET analysed = 0 WHERE analysed = 2")
         c.commit()
+        threading.Thread(target=backfill_motifs, daemon=True, name="motifs").start()
         n = int(db.setting("workers") or 1)
         for i in range(n):
             t = threading.Thread(target=self._work, args=(i,), daemon=True, name=f"analyser-{i}")

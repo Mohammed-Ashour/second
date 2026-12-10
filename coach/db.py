@@ -100,7 +100,62 @@ CREATE TABLE IF NOT EXISTS drills (
 CREATE INDEX IF NOT EXISTS drills_due ON drills(suspended, due_at);
 
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+
+-- Lines you saved from the analysis board or the repertoire page, trained move by move.
+CREATE TABLE IF NOT EXISTS lines (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    side TEXT NOT NULL,                 -- w | b: the side you train
+    start_fen TEXT,                     -- NULL = standard start
+    moves TEXT NOT NULL,                -- space separated UCI
+    source TEXT NOT NULL DEFAULT 'analysis',  -- analysis | repertoire
+    analysis_id INTEGER,
+    reps INTEGER NOT NULL DEFAULT 0,
+    perfect INTEGER NOT NULL DEFAULT 0, -- runs with no mistakes
+    last_trained_at INTEGER,
+    created_at INTEGER NOT NULL
+);
+
+-- Analysis boards (a move tree) you saved.
+CREATE TABLE IF NOT EXISTS analyses (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    root_fen TEXT NOT NULL,
+    tree TEXT NOT NULL,                 -- JSON {children: [{uci, san, children: [...]}]}
+    side TEXT NOT NULL DEFAULT 'w',     -- board orientation / your side
+    game_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+-- Winning positions you later threw away, to convert against Pawn.
+CREATE TABLE IF NOT EXISTS conversions (
+    epd TEXT PRIMARY KEY,
+    fen TEXT NOT NULL,
+    side TEXT NOT NULL,
+    game_id TEXT,
+    ply INTEGER,
+    wp REAL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    last_at INTEGER
+);
+
+-- One row per day you trained, for the streak.
+CREATE TABLE IF NOT EXISTS activity (
+    day TEXT PRIMARY KEY,               -- YYYY-MM-DD, local time
+    exercises INTEGER NOT NULL DEFAULT 0,
+    correct INTEGER NOT NULL DEFAULT 0
+);
 """
+
+# Columns added after the first release: (table, column, definition).
+MIGRATIONS = [
+    ("moves", "motif", "TEXT"),
+    ("drills", "motif", "TEXT"),
+    ("drills", "source", "TEXT NOT NULL DEFAULT 'game'"),  # game | line
+    ("drills", "line_move", "TEXT"),  # the move your saved line plays here
+]
 
 DEFAULT_SETTINGS = {
     "sf_depth": "14",
@@ -133,6 +188,10 @@ def connect() -> sqlite3.Connection:
 def init():
     c = connect()
     c.executescript(SCHEMA)
+    for table, col, decl in MIGRATIONS:
+        have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        if col not in have:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
     c.commit()
