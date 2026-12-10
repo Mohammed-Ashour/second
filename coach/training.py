@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from coach import db, queries
+from coach.lessons import LESSON_BY_ID, LESSONS, chapter_plies, final_fen
 from coach.motifs import MOTIFS
 
 router = APIRouter(prefix="/api")
@@ -447,6 +448,7 @@ class LineIn(BaseModel):
     moves: list[str]
     source: str = "analysis"
     analysis_id: int | None = None
+    lesson: str | None = None
 
 
 def _line_plies(start_fen: str | None, moves: list[str]) -> list[dict]:
@@ -485,13 +487,16 @@ def create_line(body: LineIn) -> int:
         (body.side, start or "", " ".join(body.moves)),
     )
     if existing:
+        if body.lesson:
+            c.execute("UPDATE lines SET lesson = COALESCE(lesson, ?) WHERE id = ?", (body.lesson, existing["id"]))
+            c.commit()
         if body.analysis_id:
             c.execute("UPDATE lines SET analysis_id = ? WHERE id = ?", (body.analysis_id, existing["id"]))
             c.commit()
         return existing["id"]
     lid = c.execute(
-        "INSERT INTO lines(name, side, start_fen, moves, source, analysis_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (body.name.strip() or "Line", body.side, start, " ".join(body.moves), body.source, body.analysis_id, now),
+        "INSERT INTO lines(name, side, start_fen, moves, source, analysis_id, lesson, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (body.name.strip() or "Line", body.side, start, " ".join(body.moves), body.source, body.analysis_id, body.lesson, now),
     ).lastrowid
     for p in plies:
         if p["turn"] != body.side or p["epd"] == chess.Board().epd():
@@ -540,6 +545,13 @@ def get_line(lid: int):
     if not r:
         raise HTTPException(404)
     r["plies"] = _line_plies(r["start_fen"], r["moves"].split())
+    if r.get("lesson"):
+        lid_, idx = r["lesson"].split(":")
+        if lid_ in LESSON_BY_ID:
+            notes = {p["uci"] + str(i): p["note"] for i, p in enumerate(chapter_plies(lid_, int(idx)))}
+            for i, p in enumerate(r["plies"]):
+                p["note"] = notes.get(p["uci"] + str(i), "")
+            r["lesson_title"] = LESSON_BY_ID[lid_]["title"]
     b = _board(r["start_fen"])
     for u in r["moves"].split():
         b.push_uci(u)
@@ -615,3 +627,214 @@ def repertoire(color: str = "", tc: str = "", days: str = "", platform: str = ""
         )
         out.append(lk)
     return {"leaks": out, "lines": get_lines()}
+
+
+# ------------------------------------------------------------------------------ opening lessons
+
+
+def _entry_ply(lesson: dict, idx: int) -> int:
+    """How many plies into a chapter before it's this chapter and not a sibling (at least 2)."""
+    mine = [p["uci"] for p in chapter_plies(lesson["id"], idx)]
+    need = 2
+    for j in range(len(lesson["chapters"])):
+        if j == idx:
+            continue
+        other = [p["uci"] for p in chapter_plies(lesson["id"], j)]
+        common = 0
+        while common < min(len(mine), len(other)) and mine[common] == other[common]:
+            common += 1
+        need = max(need, common + 1)
+    return min(need, len(mine))
+
+
+def _chapter_stats(lesson: dict, idx: int, games: list[dict]) -> dict:
+    """How your games went in this line: how often you reached it, and where you left it."""
+    plies = chapter_plies(lesson["id"], idx)
+    line = [p["uci"] for p in plies]
+    entry = _entry_ply(lesson, idx)
+    reached, scores, completed = 0, [], 0
+    left: dict[tuple[int, str], int] = {}
+    ids: list[str] = []
+    for g in games:
+        mv = g["moves"].split()
+        k = 0
+        while k < min(len(mv), len(line)) and mv[k] == line[k]:
+            k += 1
+        if k < entry:
+            continue
+        reached += 1
+        ids.append(g["id"])
+        if g["user_score"] is not None:
+            scores.append(g["user_score"])
+        if k >= len(line):
+            completed += 1
+        elif k < len(mv) and plies[k]["turn"] == lesson["side"]:
+            left[(k, mv[k])] = left.get((k, mv[k]), 0) + 1
+    deviations = []
+    for (k, u), n in sorted(left.items(), key=lambda x: -x[1])[:3]:
+        b = chess.Board(plies[k]["fen"])
+        try:
+            played = b.san(chess.Move.from_uci(u))
+        except (ValueError, AssertionError):
+            continue
+        deviations.append({"ply": k, "label": plies[k]["label"], "book": plies[k]["san"], "played": played, "count": n})
+    return {
+        "reached": reached,
+        "score": sum(scores) / len(scores) if scores else None,
+        "completed": completed,
+        "deviations": deviations,
+        "entry": entry,
+        "game_ids": ids[:20],
+    }
+
+
+def _lesson_deviations(lesson: dict, games: list[dict]) -> dict:
+    """Match each game against every chapter; where you left the book on your own move, and how often."""
+    lines = [[p["uci"] for p in chapter_plies(lesson["id"], i)] for i in range(len(lesson["chapters"]))]
+    reached, scores, completed = 0, [], 0
+    left: dict[tuple[str, str], dict] = {}
+    for g in games:
+        mv = g["moves"].split()
+        best_k, best_i = 0, 0
+        for i, line in enumerate(lines):
+            k = 0
+            while k < min(len(mv), len(line)) and mv[k] == line[k]:
+                k += 1
+            if k > best_k:
+                best_k, best_i = k, i
+        if best_k < 2:
+            continue
+        reached += 1
+        if g["user_score"] is not None:
+            scores.append(g["user_score"])
+        line = lines[best_i]
+        if best_k >= len(line):
+            completed += 1
+            continue
+        if best_k >= len(mv):
+            continue
+        p = chapter_plies(lesson["id"], best_i)[best_k]
+        if p["turn"] != lesson["side"]:
+            continue  # your opponent left the book: not your mistake
+        key = (p["epd"], mv[best_k])
+        if key not in left:
+            b = chess.Board(p["fen"])
+            try:
+                played = b.san(chess.Move.from_uci(mv[best_k]))
+            except (ValueError, AssertionError):
+                continue
+            path = chapter_plies(lesson["id"], best_i)[:best_k]
+            left[key] = {
+                "path": [q["label"] if q["turn"] == "w" or i == 0 else q["san"] for i, q in enumerate(path)],
+                "label": p["label"],
+                "book": p["san"],
+                "book_uci": p["uci"],
+                "played": played,
+                "played_uci": mv[best_k],
+                "fen": p["fen"],
+                "chapter": best_i,
+                "count": 0,
+                "scores": [],
+            }
+        left[key]["count"] += 1
+        if g["user_score"] is not None:
+            left[key]["scores"].append(g["user_score"])
+    devs = sorted(left.values(), key=lambda d: -d["count"])[:6]
+    for d in devs:
+        sc = d.pop("scores")
+        d["score"] = sum(sc) / len(sc) if sc else None
+    return {
+        "reached": reached,
+        "score": sum(scores) / len(scores) if scores else None,
+        "completed": completed,
+        "deviations": devs,
+    }
+
+
+def _lesson_games(side: str) -> list[dict]:
+    return db.rows(
+        "SELECT id, moves, user_score FROM games WHERE user_color = ? AND start_fen IS NULL ORDER BY played_at DESC", (side,)
+    )
+
+
+def _added(lesson_id: str) -> dict[int, dict]:
+    rows = db.rows("SELECT id, lesson, reps, perfect, last_trained_at FROM lines WHERE lesson LIKE ?", (f"{lesson_id}:%",))
+    return {int(r["lesson"].split(":")[1]): r for r in rows}
+
+
+@router.get("/lessons")
+def lessons():
+    games = {"w": _lesson_games("w"), "b": _lesson_games("b")}
+    out = []
+    for lesson in LESSONS:
+        added = _added(lesson["id"])
+        dv = _lesson_deviations(lesson, games[lesson["side"]])
+        out.append(
+            {
+                "id": lesson["id"],
+                "side": lesson["side"],
+                "title": lesson["title"],
+                "summary": lesson["summary"],
+                "chapters": len(lesson["chapters"]),
+                "added": len(added),
+                "trained": sum(1 for r in added.values() if r["reps"]),
+                "reached": dv["reached"],
+                "score": dv["score"],
+                "left_book": sum(d["count"] for d in dv["deviations"]),
+                "first": chapter_plies(lesson["id"], 0)[0]["san"],
+            }
+        )
+    return out
+
+
+@router.get("/lessons/{lesson_id}")
+def lesson(lesson_id: str):
+    L = LESSON_BY_ID.get(lesson_id)
+    if not L:
+        raise HTTPException(404)
+    games = _lesson_games(L["side"])
+    added = _added(lesson_id)
+    chapters = []
+    for i, ch in enumerate(L["chapters"]):
+        chapters.append(
+            {
+                "index": i,
+                "title": ch["title"],
+                "plies": list(chapter_plies(lesson_id, i)),
+                "final_fen": final_fen(lesson_id, i),
+                "stats": _chapter_stats(L, i, games),
+                "line": added.get(i),
+            }
+        )
+    return {k: L[k] for k in ("id", "side", "title", "summary", "ideas")} | {
+        "chapters": chapters,
+        "yours": _lesson_deviations(L, games),
+    }
+
+
+class LessonAdd(BaseModel):
+    chapter: int | None = None  # None = every chapter
+
+
+@router.post("/lessons/{lesson_id}/add")
+def lesson_add(lesson_id: str, body: LessonAdd):
+    L = LESSON_BY_ID.get(lesson_id)
+    if not L:
+        raise HTTPException(404)
+    idxs = [body.chapter] if body.chapter is not None else list(range(len(L["chapters"])))
+    ids = []
+    for i in idxs:
+        if not 0 <= i < len(L["chapters"]):
+            raise HTTPException(400, "no such chapter")
+        ids.append(
+            create_line(
+                LineIn(
+                    name=f"{L['title']}: {L['chapters'][i]['title']}",
+                    side=L["side"],
+                    moves=[p["uci"] for p in chapter_plies(lesson_id, i)],
+                    source="lesson",
+                    lesson=f"{lesson_id}:{i}",
+                )
+            )
+        )
+    return {"ids": ids}

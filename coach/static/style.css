@@ -248,3 +248,22 @@ td.r, th.r { text-align: right; }
   .newgame { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 600px) { .convs { grid-template-columns: repeat(2, 1fr); gap: 16px; } }
+
+/* Opening lessons */
+.lessons h3 { font: 600 15px/1.3 var(--cond); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+.lesson-card { border-top: 1px solid var(--rule); padding: 14px 0 16px; }
+.lesson-card p { margin: 6px 0 10px; font-size: 15px; }
+.lesson-head b { font: 600 19px/1.2 var(--cond); }
+.ideas { margin: 0; padding-left: 18px; } .ideas li { margin: 0 0 8px; }
+.devs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; margin-top: 10px; }
+.dev { cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.dev:hover .board.mini { box-shadow: 0 0 0 2px var(--green); }
+.chapters { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.chap { text-align: left; border-color: transparent; background: none; padding: 5px 8px; }
+.chap.on { background: var(--sheet); border-color: var(--rule); font-weight: 600; box-shadow: inset 3px 0 0 var(--green); }
+#ls-moves { margin: 12px 0; }
+#ls-moves .mv { color: var(--ink); text-decoration: none; padding: 1px 3px; border-radius: 3px; }
+#ls-moves .mv.mine { font-weight: 700; }
+#ls-moves .mv.noted { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+#ls-moves .mv.cur { background: var(--sq-light); box-shadow: inset 0 -2px 0 var(--green); }
+.lesson-note { background: var(--sheet); border-left: 4px solid var(--green); padding: 10px 14px; min-height: 48px; font-size: 15px; }

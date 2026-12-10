@@ -143,3 +143,15 @@ def test_lines_and_streak(tmp_path, monkeypatch):
     db.connect().commit()
     s = streak()
     assert s["days"] == 1 and s["today"] == 3
+
+
+def test_lessons_are_valid():
+    from coach.lessons import LESSONS, chapter_plies
+
+    assert {x["side"] for x in LESSONS} == {"w", "b"}
+    for lesson in LESSONS:
+        for i, ch in enumerate(lesson["chapters"]):
+            plies = chapter_plies(lesson["id"], i)  # raises on an illegal or ambiguous move
+            labels = {p["label"] for p in plies}
+            assert set(ch["notes"]) <= labels, (lesson["id"], i, set(ch["notes"]) - labels)
+            assert plies[-1]["turn"] == lesson["side"], (lesson["id"], i, "a line should end on your own move")

@@ -155,6 +155,7 @@ MIGRATIONS = [
     ("drills", "motif", "TEXT"),
     ("drills", "source", "TEXT NOT NULL DEFAULT 'game'"),  # game | line
     ("drills", "line_move", "TEXT"),  # the move your saved line plays here
+    ("lines", "lesson", "TEXT"),  # "<lesson id>:<chapter index>" for lines added from a lesson
 ]
 
 DEFAULT_SETTINGS = {

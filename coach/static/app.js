@@ -93,7 +93,7 @@ function route() {
   const parts = (path || "/").split("/").filter(Boolean);
   const name = parts[0] || (location.hash ? "dashboard" : "today");
   const params = Object.fromEntries(new URLSearchParams(query || ""));
-  const navName = { game: "games", line: "repertoire" }[name] || name;
+  const navName = { game: "games", line: "repertoire", lesson: "repertoire" }[name] || name;
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.route === navName));
   document.getElementById("filters").style.display = ["dashboard", "openings", "mistakes", "games", "repertoire"].includes(name) ? "" : "none";
   (routes[name] || routes.dashboard)(parts.slice(1), params);
@@ -891,10 +891,16 @@ routes.convert = async () => {
 // ------------------------------------------------------------------ repertoire
 routes.repertoire = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
-  const r = await api(`/api/repertoire?${qs()}`);
+  const [r, lessons] = await Promise.all([api(`/api/repertoire?${qs()}`), api("/api/lessons")]);
   $view.innerHTML = `<h1>Repertoire</h1>
-    <p class="sub">Opening positions you keep getting wrong, as short lines to learn, and the lines you saved from the analysis board. Each line trains move by move.</p>
-    <div class="card"><h2>Opening habits to fix</h2>
+    <p class="sub">Opening lessons to build a repertoire, the opening positions you keep getting wrong, and the lines you saved from the analysis board. Each line trains move by move.</p>
+    <div class="card"><h2>Opening lessons</h2>
+      <div class="grid cols-2 lessons">
+        <div><h3>As White</h3>${lessonCards(lessons.filter((l) => l.side === "w"))}</div>
+        <div><h3>As Black</h3>${lessonCards(lessons.filter((l) => l.side === "b"))}</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:28px"><h2>Opening habits to fix</h2>
       ${r.leaks.length ? `<div class="rep">${r.leaks.map((l) => `<div class="rep-item">
         ${miniBoard(l.fen, l.side, [{ uci: l.best, color: BEST }])}
         <div><div class="rep-line">${lineText(l.line_san.slice(0, -1))} <b class="rep-fix">${lineText([l.line_san[l.line_san.length - 1]], l.line_san.length - 1)}</b></div>
@@ -924,16 +930,111 @@ routes.repertoire = async () => {
   }));
 };
 
+// ------------------------------------------------------------------ opening lessons
+// "3...Bc5" -> "3…"; path items are "1.e4"-style labels for White moves, bare SAN for Black's.
+const moveNo = (label) => label.replace(/[^.]+$/, "").replace("...", "…");
+const pathMove = (x) => { const m = /^(\d+\.(?:\.\.)?)(.+)$/.exec(x); return m ? `${m[1].replace("...", "…")}${san(m[2])}` : san(x); };
+
+function lessonCards(list) {
+  return list.map((l) => `<div class="lesson-card">
+    <div class="lesson-head"><img class="fig" src="/static/pieces/${l.side}K.svg" alt=""> <b>${esc(l.title)}</b></div>
+    <p>${esc(l.summary)}</p>
+    <p class="small">${l.reached ? `In your games: ${l.reached} game${l.reached === 1 ? "" : "s"}, ${pct(l.score)} score${l.left_book ? `; you left the book ${times(l.left_book)}` : ""}.` : "You haven't played into it yet."}
+      ${l.chapters} chapters${l.added ? `, ${l.added} in your repertoire` : ""}.</p>
+    <a href="#/lesson/${l.id}"><button class="${l.added ? "" : "primary"}">${l.added ? "Continue" : "Open lesson"}</button></a>
+  </div>`).join("");
+}
+
+routes.lesson = async ([id], params) => {
+  $view.innerHTML = `<div class="empty">Loading…</div>`;
+  const L = await api(`/api/lessons/${id}`);
+  const side = L.side;
+  const y = L.yours;
+  let ci = Math.min(+(params.ch || 0), L.chapters.length - 1);
+  let pos = 0; // number of moves shown
+  $view.innerHTML = `<p class="small"><a href="#/repertoire">Repertoire</a> › Opening lessons</p>
+    <h1>${esc(L.title)}</h1><p class="sub">${esc(L.summary)}</p>
+    <div class="grid cols-2" style="margin-bottom:30px">
+      <div class="card"><h2>Key ideas</h2><ul class="ideas">${L.ideas.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>
+      <div class="card"><h2>In your games</h2>
+        ${y.reached ? `<p class="small">You reached these lines in ${y.reached} games and scored ${pct(y.score)}.${y.deviations.length ? " Where you left the book on your own move:" : " You never left the book on your own move."}</p>
+          <div class="devs">${y.deviations.map((d, k) => `<div class="dev" data-dev="${k}">
+            ${miniBoard(d.fen, side, [{ uci: d.book_uci, color: BEST }, { uci: d.played_uci, color: BAD, opacity: 0.6 }])}
+            <div class="small">After ${d.path.map(pathMove).join(" ")} you played <b>${moveNo(d.label)}${san(d.played)}</b> ${times(d.count)}${d.score != null ? ` (${pct(d.score)} score)` : ""}. The lesson plays <b>${moveNo(d.label)}${san(d.book)}</b>.</div></div>`).join("")}</div>`
+          : `<p class="small">None of your games went into these lines yet. Learn them now and you'll be ready.</p>`}
+      </div>
+    </div>
+    <div class="boardpage"><div id="lsboard"></div><div class="card">
+      <div class="chapters" id="ls-chs">${L.chapters.map((c, k) => `<button data-ch="${k}" class="chap">${k + 1}. ${esc(c.title)}${c.line ? ` <span class="tag">in repertoire</span>` : ""}</button>`).join("")}</div>
+      <div id="ls-stats" class="small"></div>
+      <div class="rep-line" id="ls-moves"></div>
+      <div class="lesson-note" id="ls-note"></div>
+      <div class="row" style="margin-top:10px"><button id="ls-first">«</button><button id="ls-prev">‹ Back</button><button id="ls-next" class="primary">Next move ›</button><button id="ls-last">»</button></div>
+      <div class="row" style="margin-top:16px" id="ls-actions"></div>
+    </div></div>`;
+  const board = new Board(document.getElementById("lsboard"), { orientation: side });
+
+  function show() {
+    const ch = L.chapters[ci];
+    const plies = ch.plies;
+    const fen = pos < plies.length ? plies[pos].fen : ch.final_fen;
+    board.set({ fen, legal: [], movable: null, last: pos ? plies[pos - 1].uci : null, arrows: [] });
+    document.querySelectorAll("#ls-chs .chap").forEach((b) => b.classList.toggle("on", +b.dataset.ch === ci));
+    document.getElementById("ls-moves").innerHTML = plies.map((p, k) => {
+      const num = p.turn === "w" ? `<span class="no">${p.label.split(".")[0]}.</span>` : k === 0 ? `<span class="no">${p.label.split(".")[0]}…</span>` : "";
+      return `${num}<a href="#" data-pos="${k + 1}" class="mv${k + 1 === pos ? " cur" : ""}${p.turn === side ? " mine" : ""}${p.note ? " noted" : ""}">${san(p.san)}</a>`;
+    }).join(" ");
+    const cur = pos ? plies[pos - 1] : null;
+    document.getElementById("ls-note").innerHTML = cur
+      ? `<b>${esc(cur.label.replace(/[^.]+$/, ""))}${san(cur.san)}</b> ${cur.note ? esc(cur.note) : `<span class="small">${cur.turn === side ? "Your move in this line." : "Your opponent's move."}</span>`}`
+      : `<span class="small">Step through the line with Next move or the arrow keys. Moves with an explanation are underlined; yours are in bold.</span>`;
+    const st = ch.stats;
+    document.getElementById("ls-stats").innerHTML = st.reached
+      ? `You reached this line in ${st.reached} game${st.reached === 1 ? "" : "s"} (${pct(st.score)})${st.completed ? `, followed it to the end ${times(st.completed)}` : ""}.`
+      : "";
+    document.getElementById("ls-actions").innerHTML = ch.line
+      ? `<a href="#/line/${ch.line.id}"><button class="primary">Practise this chapter</button></a><span class="small">In your repertoire${ch.line.reps ? `, trained ${times(ch.line.reps)}` : ", not trained yet"}.</span>`
+      : `<button class="primary" id="ls-add">Practise this chapter</button><button id="ls-addall" class="ghost">Add all ${L.chapters.length} chapters to my repertoire</button>`;
+    const add = document.getElementById("ls-add");
+    if (add) add.onclick = async () => { const r = await post(`/api/lessons/${id}/add`, { chapter: ci }); location.hash = `#/line/${r.ids[0]}`; };
+    const all = document.getElementById("ls-addall");
+    if (all) all.onclick = async () => { await post(`/api/lessons/${id}/add`, {}); toast("All chapters added: they're now in your daily session."); routes.lesson([id], { ch: ci }); };
+    document.querySelectorAll("#ls-moves [data-pos]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); pos = +a.dataset.pos; show(); }));
+  }
+  const step = (d) => { pos = Math.max(0, Math.min(L.chapters[ci].plies.length, pos + d)); show(); };
+  document.getElementById("ls-next").onclick = () => step(1);
+  document.getElementById("ls-prev").onclick = () => step(-1);
+  document.getElementById("ls-first").onclick = () => { pos = 0; show(); };
+  document.getElementById("ls-last").onclick = () => { pos = L.chapters[ci].plies.length; show(); };
+  document.querySelectorAll("#ls-chs .chap").forEach((b) => (b.onclick = () => { ci = +b.dataset.ch; pos = 0; show(); }));
+  $view.querySelectorAll("[data-dev]").forEach((el) => (el.onclick = () => {
+    const d = y.deviations[+el.dataset.dev];
+    ci = d.chapter;
+    pos = L.chapters[ci].plies.findIndex((p) => p.uci === d.book_uci && p.fen === d.fen) + 1 || 0;
+    show();
+    document.getElementById("lsboard").scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+  const key = (e) => {
+    if (e.target.closest("input, textarea, select")) return;
+    if (e.key === "ArrowRight") step(1);
+    else if (e.key === "ArrowLeft") step(-1);
+  };
+  window.addEventListener("keydown", key);
+  cleanup = () => window.removeEventListener("keydown", key);
+  show();
+};
+
 // ------------------------------------------------------------------ line trainer
 routes.line = async ([id]) => {
   const L = await api(`/api/lines/${id}`);
   const plies = L.plies;
   const startPly = plies.length ? plies[0].ply : 0;
   $view.innerHTML = `<h1>${esc(L.name)}</h1>
-    <p class="sub">Play the line as ${L.side === "w" ? "White" : "Black"}. Your opponent's moves are played for you.</p>
+    <p class="sub">Play the line as ${L.side === "w" ? "White" : "Black"}. Your opponent's moves are played for you.${L.lesson ? ` From the lesson <a href="#/lesson/${L.lesson.split(":")[0]}?ch=${L.lesson.split(":")[1]}">${esc(L.lesson_title)}</a>.` : ""}</p>
     <div class="boardpage"><div id="lboard"></div><div class="card">
       <div id="l-status" style="font-weight:600;min-height:24px"></div>
       <div class="rep-line" id="l-moves" style="margin:10px 0"></div>
+      <div class="lesson-note" id="l-note" hidden></div>
       <div id="l-fb" class="small"></div>
       <div class="row" style="margin-top:12px"><button id="l-hint">Show the move</button><button id="l-restart" class="ghost">Restart</button>
         <a href="#/repertoire"><button class="ghost">Repertoire</button></a>${L.analysis_id ? `<a href="#/analysis/${L.analysis_id}"><button class="ghost">Analysis</button></a>` : ""}</div>
@@ -941,7 +1042,13 @@ routes.line = async ([id]) => {
   let i = 0, mistakes = 0, wrongHere = 0, timer = null;
   const board = new Board(document.getElementById("lboard"), { orientation: L.side, onMove: (uci) => tryMove(uci) });
   const status = (t) => (document.getElementById("l-status").innerHTML = t);
-  const shown = () => (document.getElementById("l-moves").innerHTML = lineText(plies.slice(0, i).map((p) => p.san), startPly));
+  const shown = () => {
+    document.getElementById("l-moves").innerHTML = lineText(plies.slice(0, i).map((p) => p.san), startPly);
+    const last = i ? plies[i - 1] : null;
+    const note = document.getElementById("l-note");
+    note.hidden = !(last && last.note);
+    if (last && last.note) note.innerHTML = `<b>${san(last.san)}</b> ${esc(last.note)}`;
+  };
 
   function step() {
     shown();

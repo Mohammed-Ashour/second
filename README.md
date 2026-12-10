@@ -35,7 +35,7 @@ comfortably on a laptop or a small VPS.
 | **Dashboard** | Opens with the position that costs you most often, then your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games |
 | **Openings** | An explorer built from *your* games: every position you reached, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct. Below it, a report per opening with early errors |
 | **Repeated mistakes** | Positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
-| **Repertoire** | Your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), plus the lines you saved. Each line trains move by move, with the opponent's moves played for you |
+| **Repertoire** | **Opening lessons** for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you |
 | **Drills** | Every mistake becomes a puzzle on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct |
 | **Won positions** | Positions where you were winning and then blundered. Play them out against Pawn at full strength until you convert them |
 | **Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
@@ -74,9 +74,22 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
 4. **Fix the openings you keep getting wrong.** The Repertoire page turns repeated opening mistakes into
    lines from move one to the better move. Lines you build on the analysis board work the same way, and
    their positions join the daily session when due.
-5. **Learn to win won games.** Positions where you had 75% or more and then blundered are listed under Won
+5. **Learn a repertoire.** Six opening lessons, three for White and three for Black, each with chapters of
+   main lines and the idea behind every key move:
+
+   | As White | As Black |
+   |---|---|
+   | Italian Game (and Black's 2...d6 or 2...Nf6) | 1...e5 against the Italian, Ruy Lopez, Scotch, Four Knights and King's Gambit |
+   | 1.e4 against the Scandinavian, French, Caro-Kann, Sicilian (2.c3) and Pirc | 1...Nf6 and ...d5 against the Queen's Gambit, the London and 2.Nf3 |
+   | 1.Nf3 and the London setup | Pirc Defence (1...d6) |
+
+   Each lesson shows where **your** games left the book on your own move (e.g. "After 1.Nf3 d5 you played
+   2.g3 12 times. The lesson plays 2.d4"). **Practise this chapter** adds it to your repertoire, so it
+   trains move by move, explanations included, and joins the daily session. Every line is checked by the
+   tests for legality and was checked with Stockfish at depth 18: no move for your side gives up more than 4%.
+6. **Learn to win won games.** Positions where you had 75% or more and then blundered are listed under Won
    positions. Each attempt against Pawn is recorded.
-6. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
+7. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
    checks, captures and threats before each move.
 
 ## Screenshots
@@ -87,8 +100,10 @@ The screenshots use 120 public Lichess games of a well-known player as demo data
 |---|---|
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Analysis board](docs/screenshots/analysis.png) |
 | **Dashboard.** The position you most often get wrong, your record, trends and the kinds of errors you make. | **Analysis board.** Variations, Stockfish's top lines, Pawn's instinct, and "Train this line". |
-| ![Repertoire](docs/screenshots/repertoire.png) | ![Opening explorer](docs/screenshots/openings.png) |
-| **Repertoire.** Repeated opening mistakes as lines to learn, and your saved lines. | **Opening explorer.** Your moves from each position, results, errors, and the engines' view. |
+| ![Opening lesson](docs/screenshots/lesson.png) | ![Repertoire](docs/screenshots/repertoire.png) |
+| **Opening lesson.** Key ideas, where your games left the book, and each line with explanations. | **Repertoire.** Lessons for White and Black, opening habits to fix, and your saved lines. |
+| ![Opening explorer](docs/screenshots/openings.png) | |
+| **Opening explorer.** Your moves from each position, results, errors, and the engines' view. | |
 | ![Repeated mistakes](docs/screenshots/mistakes.png) | ![Drills](docs/screenshots/drills.png) |
 | **Repeated mistakes.** Positions you keep reaching and keep getting wrong. | **Drills.** Your own mistakes, scheduled for review. |
 | **Opening explorer.** Your moves from each position, results, errors, and the engines' view. | **Repeated mistakes.** Positions you keep reaching and keep getting wrong. |
@@ -245,6 +260,7 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/pgn_import.py` | PGN import (ChessUp exports, over-the-board games) |
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
+| `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
 | `coach/training.py` | Today's session, habits, lines, analysis board, won positions, blunder check API |
 | `coach/queries.py` | Dashboard, explorer, mistakes and games queries |
 | `coach/app.py` | FastAPI routes: drills, play, hints, settings |
