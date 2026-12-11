@@ -631,18 +631,19 @@ routes.play = async (_, params) => {
   let busy = false;
   const board = new Board(document.getElementById("pboard"), { orientation: g.color, onMove: (uci) => userMove(uci) });
   const save = () => localStorage.setItem("play", JSON.stringify(g));
+  let view = null; // { ply, fen } while looking at an earlier move; null = the live game
   setTeacher(() => {
     if (!state) return null;
-    const n = state.san.length;
+    const n = view ? view.ply : state.san.length;
     const startBlack = (g.start_fen || START).split(" ")[1] === "b";
     const startNo = +((g.start_fen || START).split(" ")[5] || 1);
     const ply = n - 1 + (startBlack ? 1 : 0); // index of the last move counted from White's move
     const last = n ? `After ${startNo + Math.floor(ply / 2)}${ply % 2 ? "..." : "."}${san(state.san[n - 1])}` : "Starting position";
     return {
       context: {
-        fen: state.fen,
+        fen: view ? view.fen : state.fen,
         start_fen: g.start_fen || null,
-        moves: state.moves,
+        moves: state.moves.slice(0, n),
         kind: "play",
         title: `A practice game against Pawn (level ${g.level}), playing ${g.color === "w" ? "White" : "Black"}`,
         user_color: g.color,
@@ -654,6 +655,7 @@ routes.play = async (_, params) => {
 
   function render(s) {
     state = s;
+    view = null;
     g.moves = s.moves;
     save();
     board.set({ fen: s.fen, legal: s.over || busy ? [] : s.legal, movable: s.over ? null : g.color, last: s.moves[s.moves.length - 1] || null, arrows: [] });
@@ -664,14 +666,62 @@ routes.play = async (_, params) => {
     const startNo = +((g.start_fen || START).split(" ")[5] || 1);
     let html = "";
     const sans = startBlack ? ["…", ...s.san] : s.san;
-    for (let i = 0; i < sans.length; i += 2) html += `<span class="no">${startNo + i / 2}</span><span class="mv">${sans[i] === "…" ? "…" : san(sans[i])}</span><span class="mv">${san(sans[i + 1] || "")}</span>`;
+    const off = startBlack ? 1 : 0; // sans[i] is the move after ply i - off + 1
+    const cell = (i) => (i >= sans.length ? `<span class="mv"></span>` : sans[i] === "…" ? `<span class="mv">…</span>`
+      : `<span class="mv" data-ply="${i - off + 1}">${san(sans[i])}</span>`);
+    for (let i = 0; i < sans.length; i += 2) html += `<span class="no">${startNo + i / 2}</span>${cell(i)}${cell(i + 1)}`;
     ml.innerHTML = html;
     ml.scrollTop = ml.scrollHeight;
+    markPly(s.moves.length);
     let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : "Pawn is thinking…";
     if (g.over && !s.over) status = `Game over: ${g.overText || "resigned"}`;
     document.getElementById("p-status").textContent = status;
     if (s.over && !g.over) finish(s.result);
   }
+
+  function markPly(ply) {
+    document.querySelectorAll("#p-moves .mv[data-ply]").forEach((el) => el.classList.toggle("cur", +el.dataset.ply === ply));
+  }
+
+  // Look at an earlier position (read-only). The last move returns to the game.
+  let viewSeq = 0;
+  async function goPly(ply) {
+    if (!state || busy) return;
+    ply = Math.max(0, Math.min(ply, state.moves.length));
+    const seq = ++viewSeq;
+    if (ply === state.moves.length) {
+      render(state);
+      return;
+    }
+    let s;
+    try {
+      s = await post("/api/play", { start_fen: g.start_fen, moves: state.moves.slice(0, ply), level: g.level, engine_move: false, evaluate: false });
+    } catch (e) { return toast(e.message); }
+    if (seq !== viewSeq) return;
+    view = { ply, fen: s.fen };
+    board.set({ fen: s.fen, legal: [], movable: null, last: ply ? state.moves[ply - 1] : null, arrows: [] });
+    board.setCheck(s.check);
+    markPly(ply);
+    document.querySelector(`#p-moves .mv[data-ply="${ply}"]`)?.scrollIntoView({ block: "nearest" });
+    document.getElementById("p-status").innerHTML = `Looking at an earlier move. <a href="#" id="p-live">Back to the game</a> <span class="small">(← → to step)</span>`;
+    document.getElementById("p-live").onclick = (e) => { e.preventDefault(); goPly(state.moves.length); };
+  }
+  document.getElementById("p-moves").onclick = (e) => {
+    const m = e.target.closest(".mv[data-ply]");
+    if (m) goPly(+m.dataset.ply);
+  };
+  const key = (e) => {
+    if (!state || e.target.closest("input, textarea, select")) return;
+    const cur = view ? view.ply : state.moves.length;
+    if (e.key === "ArrowLeft") goPly(cur - 1);
+    else if (e.key === "ArrowRight") goPly(cur + 1);
+    else if (e.key === "Home") goPly(0);
+    else if (e.key === "End") goPly(state.moves.length);
+    else return;
+    e.preventDefault();
+  };
+  window.addEventListener("keydown", key);
+  cleanup = () => window.removeEventListener("keydown", key);
 
   async function finish(result, text) {
     g.over = true;
@@ -775,6 +825,7 @@ routes.play = async (_, params) => {
   };
   document.getElementById("p-hint").onclick = async () => {
     if (!state || state.over) return;
+    if (view) render(state);
     const box = document.getElementById("p-hints");
     box.textContent = "Asking Stockfish…";
     try {
