@@ -1469,7 +1469,7 @@ routes.vision = async (_, params) => {
 // ------------------------------------------------------------------ analysis board (coach/static/analysis.js)
 routes.analysis = async (parts, params) => {
   const { analysisView } = await import("./analysis.js");
-  const ctx = { api, post, esc, san, toast, pct, Board, BEST, YOURS, BAD, setTeacher, START, saveDialog };
+  const ctx = { api, post, esc, san, toast, pct, Board, BEST, YOURS, BAD, setTeacher, START, saveDialog, openTeacher };
   const stop = await analysisView($view, parts, params, ctx);
   cleanup = typeof stop === "function" ? stop : null;
 };

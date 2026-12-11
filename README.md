@@ -74,7 +74,7 @@ needed **calculation**. Insights shows how your mistakes split, and drills can b
    The rules are checked in that order, and the first that fits wins. Insights shows how your errors split,
    and the top tactical one becomes *this week's focus*, with the habit that fixes it. In a game review, the
    label is shown under the move, and **Why? Ask the teacher** gets a full explanation of that move,
-   checked with Stockfish.
+   checked with Stockfish. The analysis board has the same button for any move, graded or not.
 2. **Review each game while it's fresh.** New games' key moments go first in the daily session, as "find
    the better move" puzzles. From any game page, **Quiz me on my mistakes** does the same on demand.
 3. **Practise your worst habit.** The rest of the session is drills tagged with your top habits, with

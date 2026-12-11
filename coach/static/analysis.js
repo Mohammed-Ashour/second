@@ -75,6 +75,7 @@ export async function analysisView(root, parts, params, ctx) {
             <input id="an-comment" placeholder="Comment on this move" aria-label="Comment on this move">
             <button id="an-main">Make main line</button>
             <button id="an-del">Delete from here</button>
+            <button id="an-why" title="Ask the teacher about the move just played, checked with Stockfish">Why? Ask the teacher</button>
           </div>
         </section>
         <section class="card">
@@ -120,6 +121,22 @@ export async function analysisView(root, parts, params, ctx) {
     } : null));
   }
   $("an-engine").checked = engineOn;
+
+  // "Why?": the teacher explains the move that led here (the panel follows the board, so it sees this position).
+  function whyQuestion(n) {
+    const label = moveLabel(n);
+    const mover = (n.fen || "").split(" ")[1] === "w" ? "b" : "w";
+    const mine = A.game_id ? mover === A.side : true;
+    const m = /^(inaccuracy|mistake|blunder)\b:?\s*(.*)$/.exec(n.comment || "");
+    if (m) {
+      const art = m[1] === "inaccuracy" ? "an" : "a";
+      return mine
+        ? `Why is my ${label} ${art} ${m[1]}?${m[2] ? ` The app labelled it "${m[2]}".` : ""} Show me concretely what went wrong, what I should have played instead, and what to remember.`
+        : `My opponent's ${label} was ${art} ${m[1]}. Why, and how could I have punished it?`;
+    }
+    return `Explain ${label}: is it a good move, what's the idea behind it, and was there something better?`;
+  }
+  $("an-why").onclick = () => { if (cur !== tree && ctx.openTeacher) ctx.openTeacher({ question: whyQuestion(cur) }); };
 
   // ------------------------------------------------------------------ tree
   function mkNode(parent, d) {
@@ -335,6 +352,7 @@ export async function analysisView(root, parts, params, ctx) {
     if (document.activeElement !== c) c.value = cur.comment || "";
     c.disabled = cur === tree;
     $("an-del").disabled = cur === tree;
+    $("an-why").disabled = cur === tree || !ctx.openTeacher;
     $("an-main").disabled = cur === tree || isMain(cur);
   }
 
