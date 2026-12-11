@@ -9,6 +9,7 @@ import chess
 
 from coach import db
 from coach.analysis import MISTAKE, wp_white_from_row
+from coach.motifs import MOTIFS
 from coach.tags import move_tags, uci_to_san
 
 
@@ -165,6 +166,7 @@ def game_detail(game_id: str) -> dict | None:
         m["wp_white"] = wp_white_from_row(p) if p and p["sf_depth"] else None
         m["sf_cp"] = p["sf_cp"] if p else None
         m["sf_mate"] = p["sf_mate"] if p else None
+        m["motif_label"], m["motif_advice"] = MOTIFS.get(m["motif"], (None, None))
     # Final position eval (white POV) for the graph.
     b = chess.Board(g["start_fen"] or chess.STARTING_FEN)
     for u in g["moves"].split():

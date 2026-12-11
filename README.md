@@ -64,10 +64,17 @@ needed **calculation**. Insights shows how your mistakes split, and drills can b
    | Allowed a tactic | Their best reply is a check, a double attack or a combination that wins material |
    | Allowed a mate | After your move, they have a forced mate |
    | Missed a free piece / a double attack / a forcing move / a mate | You had a tactic and didn't play it |
-   | Slow or aimless move | No tactic either way: a positional error |
+   | Deeper tactic | No short tactic, but material changes hands three to five moves into Stockfish's line |
+   | Let a won game slip | You were more than three pawns up before the move |
+   | Weakened your king | A pawn push from in front of your castled king |
+   | Endgame technique | Four or fewer pieces (not counting pawns and kings) left on the board |
+   | Opening inaccuracy | In the first ten moves |
+   | Strategic error | None of the above: a long-term concession |
 
-   Insights shows how your errors split. The top tactical one becomes *this week's focus*, with
-   the habit that fixes it.
+   The rules are checked in that order, and the first that fits wins. Insights shows how your errors split,
+   and the top tactical one becomes *this week's focus*, with the habit that fixes it. In a game review, the
+   label is shown under the move, and **Why? Ask the teacher** gets a full explanation of that move,
+   checked with Stockfish.
 2. **Review each game while it's fresh.** New games' key moments go first in the daily session, as "find
    the better move" puzzles. From any game page, **Quiz me on my mistakes** does the same on demand.
 3. **Practise your worst habit.** The rest of the session is drills tagged with your top habits, with

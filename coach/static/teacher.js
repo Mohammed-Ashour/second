@@ -4,9 +4,10 @@
 
 let T = null; // the panel, once built
 
-export function openTeacher(ctx) {
+// opts.question: start a new chat and ask it straight away (the "Why?" buttons).
+export function openTeacher(ctx, opts = {}) {
   if (!T) T = build(ctx);
-  T.open();
+  T.open(opts);
   return T;
 }
 
@@ -324,14 +325,21 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   });
 
   let timer = null;
-  function open() {
+  function open({ question } = {}) {
     el.classList.add("open");
     document.body.classList.add("teacher-open");
     refreshAbout();
     clearInterval(timer);
     timer = setInterval(refreshAbout, 1000); // the board can change under the panel
-    if (!status) loadStatus().then(() => (chatId ? loadChat(chatId) : empty())).catch((e) => toast(e.message));
-    else api("/api/teacher/status").then((s) => { status = s; foot(); }).catch(() => {});
+    let ready;
+    if (!status) ready = loadStatus().then(() => (chatId && !question ? loadChat(chatId) : empty()));
+    else ready = api("/api/teacher/status").then((s) => { status = s; foot(); }).catch(() => {});
+    ready.then(() => {
+      if (!question) return;
+      if (busy) { toast("The teacher is still answering. Ask again when it's done."); return; }
+      newChat();
+      send(question);
+    }).catch((e) => toast(e.message));
     setTimeout(() => $("tc-q").focus(), 50);
   }
   function close() {

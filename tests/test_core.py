@@ -127,6 +127,21 @@ def test_motifs():
     before = {"sf_cp": 0, "sf_mate": None, "sf_best": "a1b1", "sf_pv": "a1b1"}
     assert classify_error(b, "h1h2", before, after) in ("allowed_mate", "hung_piece")
 
+    quiet = {"sf_cp": 30, "sf_mate": None, "sf_best": "", "sf_pv": ""}
+    # g4 in front of the castled king, with no tactic in sight.
+    b = chess.Board("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7")
+    assert classify_error(b, "g2g4", quiet, quiet) == "king_safety"
+    # The same quiet error, early on: an opening inaccuracy; with few pieces left: endgame technique.
+    assert classify_error(b, "a2a3", quiet, quiet) == "opening"
+    assert classify_error(chess.Board("8/5pk1/6p1/8/3R4/6P1/5PK1/3r4 w - - 0 40"), "d4d7", quiet, quiet) == "endgame"
+    # Way ahead before the move: letting it slip.
+    ahead = {**quiet, "sf_cp": 600}
+    assert classify_error(chess.Board("8/5pk1/6p1/8/3R4/6P1/5PK1/3r4 w - - 0 40"), "d4d7", ahead, quiet) == "let_slip"
+    # Material lost only on move 4 of the reply line: a deeper tactic (white to move, a pawn falls at the end).
+    b = chess.Board("4k3/8/8/8/8/8/P7/4K2r w - - 0 40")
+    later = {"sf_cp": -200, "sf_mate": None, "sf_best": "e8d7", "sf_pv": "e8d7 e2d3 d7c6 d3c4 h1h2 c4b4 h2a2"}
+    assert classify_error(b, "e1e2", quiet, later) == "deep_tactic"
+
 
 def test_lines_and_streak(tmp_path, monkeypatch):
     from coach import db

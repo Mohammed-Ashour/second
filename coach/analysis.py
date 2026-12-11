@@ -240,11 +240,19 @@ class Analyser:
             )
 
 
+MOTIF_VERSION = "2"  # bump when the rules in motifs.py change: every label is worked out again
+
+
 def backfill_motifs() -> int:
-    """Label mistakes analysed before motifs existed. Cheap: no engine."""
+    """Label mistakes analysed before motifs existed, or under older rules. Cheap: no engine."""
     c = db.connect()
+    if db.setting("motif_version") != MOTIF_VERSION:
+        c.execute("UPDATE moves SET motif = NULL WHERE by_user = 1 AND class IN ('mistake', 'blunder')")
+        c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('motif_version', ?)", (MOTIF_VERSION,))
+        c.commit()
     todo = db.rows(
-        """SELECT m.game_id, m.ply, m.epd, m.uci, m.class, m.wp_before, g.user_color FROM moves m JOIN games g ON g.id = m.game_id
+        """SELECT m.game_id, m.ply, m.epd, m.uci, m.class, m.wp_before, g.user_color, g.start_fen
+           FROM moves m JOIN games g ON g.id = m.game_id
            WHERE m.by_user = 1 AND m.class IN ('mistake', 'blunder') AND m.motif IS NULL"""
     )
     for r in todo:
@@ -253,7 +261,11 @@ def backfill_motifs() -> int:
         after.push(chess.Move.from_uci(r["uci"]))
         before_row = db.one("SELECT * FROM positions WHERE epd = ?", (r["epd"],))
         after_row = db.one("SELECT * FROM positions WHERE epd = ?", (after.epd(),))
-        motif = classify_error(b, r["uci"], before_row, after_row)
+        ply = r["ply"]
+        if r["start_fen"]:  # a game from a set-up position: count from its move number
+            s = chess.Board(r["start_fen"])
+            ply += (s.fullmove_number - 1) * 2 + (s.turn == chess.BLACK)
+        motif = classify_error(b, r["uci"], before_row, after_row, ply=ply)
         c.execute("UPDATE moves SET motif = ? WHERE game_id = ? AND ply = ?", (motif, r["game_id"], r["ply"]))
         c.execute("UPDATE drills SET motif = ? WHERE epd = ? AND source = 'game'", (motif, r["epd"]))
     c.commit()

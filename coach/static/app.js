@@ -96,9 +96,9 @@ function setTeacher(fn, { save = true } = {}) {
   document.getElementById("teacher-btn").hidden = !fn;
   document.getElementById("save-btn").hidden = !fn || !save;
 }
-async function openTeacher() {
+async function openTeacher(opts = {}) {
   const m = await import("./teacher.js");
-  m.openTeacher({ api, esc, san, toast, saveDialog, getProvider: () => teacherProvider });
+  m.openTeacher({ api, esc, san, toast, saveDialog, getProvider: () => teacherProvider }, opts);
 }
 document.getElementById("teacher-btn").onclick = () => openTeacher();
 document.getElementById("save-btn").onclick = () => {
@@ -274,7 +274,7 @@ routes.dashboard = async () => {
     </div>
     <div class="card" style="margin-top:40px"><h2>What kind of errors you make</h2>
       ${hb.motifs.length ? `<div class="grid cols-2 habits-grid"><div>${habitBars(hb.motifs, 8)}</div>
-        <div><p class="explain">Every mistake and blunder is labelled by what went wrong: something you <b>allowed</b> (your opponent had a tactic after your move) or something you <b>missed</b> (you had a tactic). “Slow or aimless” means no tactic was involved.</p>
+        <div><p class="explain">Every mistake and blunder is labelled by what went wrong: something you <b>allowed</b> (your opponent had a tactic after your move) or something you <b>missed</b> (you had a tactic). Without a short tactic, it's a deeper tactic, a won game let slip, a weakened king, endgame technique, an opening inaccuracy or, if none fit, a strategic error. In a game review, <b>Why?</b> asks the teacher about any one move.</p>
         ${hb.timeouts ? `<p class="explain"><b>${hb.timeouts} of your ${hb.losses} losses were on time.</b> That's a habit too: play your known openings quickly and keep time for the critical moments.</p>` : ""}
         <a href="#/today"><button class="primary">Practise today's session</button></a></div></div>` : `<div class="empty small">Waiting for analysis.</div>`}
     </div>
@@ -954,7 +954,17 @@ routes.game = async ([id]) => {
         ${prev.loss > 0.004 ? ` <span class="small">(−${pct(prev.loss, 1)} win chance)</span>` : ""}
         ${prev.best && prev.best !== prev.uci ? `<br>Better was ${san(prev.best_san)}` : ""}
         ${prev.by_user && prev.pawn_best_san ? `<br><span class="small">Pawn's one-glance move was ${san(prev.pawn_best_san)}. ${prev.pawn_found ? "It finds the best move without calculating, so missing it is a pattern miss." : "It misses the best move too, so this one takes calculation."}</span>` : ""}
-        ${nextMv && nextMv.best ? `<br><span class="small">Green arrow: the best move in this position, ${san(nextMv.best_san)}.</span>` : ""}`;
+        ${nextMv && nextMv.best ? `<br><span class="small">Green arrow: the best move in this position, ${san(nextMv.best_san)}.</span>` : ""}
+        ${prev.by_user && prev.motif_label ? `<div class="habit-note"><b>${esc(prev.motif_label)}.</b> ${esc(prev.motif_advice)}</div>` : ""}
+        ${["inaccuracy", "mistake", "blunder"].includes(prev.class) ? `<div style="margin-top:8px"><button id="g-why" title="Ask the teacher to explain this move, checked with Stockfish">Why? Ask the teacher</button></div>` : ""}`;
+      const why = document.getElementById("g-why");
+      if (why) why.onclick = () => {
+        const label = textOf(plyLabel(g.start_fen, cur - 1, prev.san));
+        const q = prev.by_user
+          ? `Why is my ${label} ${prev.class === "inaccuracy" ? "an" : "a"} ${prev.class}?${prev.motif_label ? ` The app labelled it "${prev.motif_label}".` : ""} Show me concretely what went wrong, what I should have played instead, and what to remember.`
+          : `My opponent's ${label} was ${prev.class === "inaccuracy" ? "an" : "a"} ${prev.class}. Why, and how could I have punished it?`;
+        openTeacher({ question: q });
+      };
     } else info.innerHTML = nextMv && nextMv.best_san ? `<span class="small">Best move here: ${san(nextMv.best_san)}</span>` : "";
     const ml = document.getElementById("gmoves");
     let html = "";
@@ -1014,7 +1024,7 @@ const lineText = (sans, startPly = 0) => sans.map((s, i) => {
 }).join(" ");
 
 function habitBars(list, max = 3) {
-  // Tactical habits first: "slow or aimless" has no single fix, so it never leads.
+  // Tactical habits first: "strategic error" has no single fix, so it never leads.
   const top = [...list.filter((h) => h.motif !== "positional"), ...list.filter((h) => h.motif === "positional")].slice(0, max);
   const peak = Math.max(...top.map((h) => h.share), 0.01);
   return top.map((h, i) => `<div class="habit${i === 0 ? " first" : ""}">

@@ -32,11 +32,56 @@ MOTIFS = {
         "Look for moves that attack two things at once, especially knight jumps and queen checks.",
     ),
     "missed_tactic": ("Missed a forcing move", "Check your forcing moves (checks, captures, threats) before quiet ones."),
+    "deep_tactic": (
+        "Deeper tactic",
+        "Material changed hands three to five moves later. In sharp positions, follow the forcing lines a move or two "
+        "further before you commit, for both sides.",
+    ),
+    "let_slip": (
+        "Let a won game slip",
+        "When you're winning, play safe: check your opponent's threats first, trade pieces, and take away their "
+        "counterplay before you go for more.",
+    ),
+    "king_safety": (
+        "Weakened your king",
+        "Pawns in front of your castled king don't come back. Before you push one, ask what squares it gives up and "
+        "which enemy pieces can use them.",
+    ),
+    "endgame": (
+        "Endgame technique",
+        "In the endgame: activate your king, push passed pawns, put rooks behind them, and count before you trade "
+        "into a pawn ending.",
+    ),
+    "opening": (
+        "Opening inaccuracy",
+        "Develop your pieces, castle and fight for the centre; don't move a piece twice or grab pawns without a "
+        "reason. If it repeats, learn the line in Repertoire.",
+    ),
     "positional": (
-        "Slow or aimless move",
-        "No tactic: the move wasted time or weakened you. Ask what your worst piece is and what your opponent wants.",
+        "Strategic error",
+        "No tactic, opening, endgame or king-safety reason found: the move gave up something long-term (a weak "
+        "square, a bad trade, a passive piece). Ask what your worst piece is and what your opponent wants.",
     ),
 }
+
+DEEP_PLIES = 10  # how far "Deeper tactic" looks in Stockfish's line (short tactics look 5 plies)
+WINNING_CP = 300  # "Let a won game slip": you were this far ahead before the move
+ENDGAME_PIECES = 4  # queens, rooks, bishops and knights left on the board, both sides
+
+
+def _shelter_push(board: chess.Board, move: chess.Move) -> bool:
+    """A pawn move from in front of your castled (or wing) king."""
+    piece = board.piece_at(move.from_square)
+    king = board.king(board.turn)
+    if not piece or piece.piece_type != chess.PAWN or king is None:
+        return False
+    kf, kr = chess.square_file(king), chess.square_rank(king)
+    home = 0 if board.turn == chess.WHITE else 7
+    if abs(kr - home) > 1 or kf in (3, 4):  # king still in the middle, or walked up the board
+        return False
+    pf, pr = chess.square_file(move.from_square), chess.square_rank(move.from_square)
+    ahead = (pr - kr) if board.turn == chess.WHITE else (kr - pr)
+    return abs(pf - kf) <= 1 and 1 <= ahead <= 2
 
 
 def _mate_for(score_mate: int | None, white: bool) -> int | None:
@@ -96,9 +141,12 @@ def _double_attack(board: chess.Board, move: chess.Move) -> bool:
     return targets >= 2
 
 
-def classify_error(board: chess.Board, played: str, before: dict | None, after: dict | None) -> str:
-    """`before`/`after`: positions rows (sf_cp/sf_mate white POV, sf_best, sf_pv) before and after the move."""
+def classify_error(board: chess.Board, played: str, before: dict | None, after: dict | None, ply: int | None = None) -> str:
+    """`before`/`after`: positions rows (sf_cp/sf_mate white POV, sf_best, sf_pv) before and after the move.
+    `ply`: the move's half-move index in the game (0-based), when the board came from an EPD without move numbers."""
     me = board.turn
+    if ply is None:
+        ply = (board.fullmove_number - 1) * 2 + (board.turn == chess.BLACK)
     move = chess.Move.from_uci(played)
     after_board = board.copy(stack=False)
     after_board.push(move)
@@ -138,4 +186,24 @@ def classify_error(board: chess.Board, played: str, before: dict | None, after: 
                     if _double_attack(board, best):
                         return "missed_fork"
                     return "missed_tactic"
+
+    # No short tactic. Material that changes hands later in Stockfish's lines.
+    reply_line = (after.get("sf_pv") or "").split() if after else []
+    if reply_line and _swing(board, me, [played, *reply_line], plies=DEEP_PLIES) <= -1:
+        return "deep_tactic"
+    best_line = (before.get("sf_pv") or "").split() if before else []
+    if best_line and _swing(board, me, best_line, plies=DEEP_PLIES) >= 2:
+        return "deep_tactic"
+    # Where it happened, and what kind of move it was.
+    if before and before.get("sf_cp") is not None:
+        cp = before["sf_cp"] if me == chess.WHITE else -before["sf_cp"]
+        if cp >= WINNING_CP:
+            return "let_slip"
+    if _shelter_push(board, move):
+        return "king_safety"
+    pieces = sum(len(board.pieces(t, c)) for t in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN) for c in chess.COLORS)
+    if pieces <= ENDGAME_PIECES:
+        return "endgame"
+    if ply < 20:
+        return "opening"
     return "positional"
