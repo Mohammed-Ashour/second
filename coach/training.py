@@ -156,28 +156,23 @@ def today():
             3,
         )
     # 2. Lines you saved, when due.
+    active = db.active_drills()
     take("SELECT id FROM drills WHERE source = 'line' AND suspended = 0 AND due_at <= ? ORDER BY due_at LIMIT 3", [now], 3)
     # 3. Your worst habits, repeated positions and pattern misses first.
     if top:
         take(
-            f"""SELECT id FROM drills WHERE suspended = 0 AND due_at <= ? AND motif IN ({",".join("?" * len(top))})
+            f"""SELECT id FROM drills WHERE suspended = 0 AND {active} AND due_at <= ? AND motif IN ({",".join("?" * len(top))})
                 ORDER BY times_seen DESC, kind = 'pattern' DESC, box, loss DESC LIMIT 20""",
             [now, *top],
             5,
         )
     # 4. Anything else that's due.
     take(
-        "SELECT id FROM drills WHERE suspended = 0 AND due_at <= ? ORDER BY times_seen DESC, box, kind = 'pattern' DESC, loss DESC LIMIT 30",
+        f"SELECT id FROM drills WHERE suspended = 0 AND {active} AND due_at <= ? ORDER BY times_seen DESC, box, kind = 'pattern' DESC, loss DESC LIMIT 30",
         [now],
         SESSION_SIZE,
     )
 
-    convs = db.rows(
-        """SELECT c.* FROM conversions c LEFT JOIN games g ON g.id = c.game_id WHERE c.wins = 0
-           ORDER BY c.attempts, COALESCE(g.user_score, 0) < 1 DESC, g.played_at DESC LIMIT 3"""
-    )
-    for cv in convs:
-        cv["game"] = _game_brief(cv["game_id"])
     for ng in new_games:
         ng["game"] = _game_brief(ng["game_id"])
         ng["drill_ids"] = [
@@ -186,7 +181,10 @@ def today():
                 "SELECT id FROM drills WHERE game_id = ? AND reps = 0 AND suspended = 0 ORDER BY ply", (ng["game_id"],)
             )
         ]
-    due = db.one("SELECT COUNT(*) AS n, SUM(source = 'line') AS lines FROM drills WHERE suspended = 0 AND due_at <= ?", (now,))
+    due = db.one(
+        f"SELECT COUNT(*) AS n, SUM(source = 'line') AS lines FROM drills WHERE suspended = 0 AND {active} AND due_at <= ?",
+        (now,),
+    )
     h = habits()
     return {
         "session": picked,
@@ -195,8 +193,6 @@ def today():
         "due": due["n"] or 0,
         "lines_due": due["lines"] or 0,
         "new_games": new_games,
-        "conversions": convs,
-        "conversions_total": db.one("SELECT COUNT(*) AS n, SUM(wins > 0) AS won FROM conversions"),
         "habits": h["motifs"][:3],
         "timeouts": h["timeouts"],
         "losses": h["losses"],
@@ -207,20 +203,6 @@ def today():
 def game_drills(game_id: str):
     """Your mistakes in one game, as drill ids in move order (for "quiz me on this game")."""
     return [r["id"] for r in db.rows("SELECT id FROM drills WHERE game_id = ? AND suspended = 0 ORDER BY ply", (game_id,))]
-
-
-# ------------------------------------------------------------------------------ won positions
-
-
-@router.get("/conversions")
-def conversions():
-    rows = db.rows(
-        """SELECT c.* FROM conversions c LEFT JOIN games g ON g.id = c.game_id
-           ORDER BY c.wins > 0, COALESCE(g.user_score, 0) < 1 DESC, g.played_at DESC"""
-    )
-    for r in rows:
-        r["game"] = _game_brief(r["game_id"])
-    return rows
 
 
 # ------------------------------------------------------------------------------ blunder check

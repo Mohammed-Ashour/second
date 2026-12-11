@@ -101,6 +101,22 @@ CREATE INDEX IF NOT EXISTS drills_due ON drills(suspended, due_at);
 
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 
+-- Positions you saved ("I like this, keep it"), from any board or a teacher answer.
+CREATE TABLE IF NOT EXISTS saved (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'position',  -- position | explanation
+    title TEXT NOT NULL,
+    fen TEXT NOT NULL,
+    epd TEXT NOT NULL,
+    start_fen TEXT,
+    moves TEXT NOT NULL DEFAULT '',     -- UCI from start_fen to fen, when known
+    side TEXT NOT NULL DEFAULT 'w',
+    note TEXT NOT NULL DEFAULT '',
+    href TEXT NOT NULL DEFAULT '',      -- where it was saved from
+    drill_id INTEGER,                   -- set once it's been turned into a drill
+    created_at INTEGER NOT NULL
+);
+
 -- Teacher chats: questions about a position, answered by a language model (through pi) that checks lines with Stockfish.
 CREATE TABLE IF NOT EXISTS teacher_chats (
     id TEXT PRIMARY KEY,                -- also the pi session id
@@ -154,18 +170,7 @@ CREATE TABLE IF NOT EXISTS analyses (
     updated_at INTEGER NOT NULL
 );
 
--- Winning positions you later threw away, to convert against Pawn.
-CREATE TABLE IF NOT EXISTS conversions (
-    epd TEXT PRIMARY KEY,
-    fen TEXT NOT NULL,
-    side TEXT NOT NULL,
-    game_id TEXT,
-    ply INTEGER,
-    wp REAL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    wins INTEGER NOT NULL DEFAULT 0,
-    last_at INTEGER
-);
+DROP TABLE IF EXISTS conversions;  -- the old "won positions" page, removed
 
 -- Board vision trainer runs.
 CREATE TABLE IF NOT EXISTS vision (
@@ -205,6 +210,8 @@ DEFAULT_SETTINGS = {
     "lichess_token": "",
     "stockfish_path": "",
     "pgn_names": "",  # comma separated: your name(s) in imported PGN files
+    "drill_backlog": "recent",  # recent: only recent or repeated mistakes are drilled; all: every mistake ever
+    "drill_recent_games": "30",
     "teacher_model": "opencode-go/deepseek-v4.1-flash",  # pi model: provider/id
     "teacher_thinking": "low",  # pi thinking level: off, minimal, low, medium, high
     "teacher_daily_cap": "150",  # questions per day
@@ -253,6 +260,19 @@ def set_settings(values: dict[str, str]):
         if k in DEFAULT_SETTINGS:
             c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)", (k, str(v)))
     c.commit()
+
+
+def active_drills() -> str:
+    """SQL condition for drills in the queue. By default old one-off mistakes are archived: a drill stays active if
+    it's from one of your lines or saved positions, went wrong more than once, is already being learned, or comes
+    from one of your most recent games (counted in games, not days, so it works however often you play)."""
+    if setting("drill_backlog") == "all":
+        return "1 = 1"
+    n = max(1, int(float(setting("drill_recent_games") or 30)))
+    return (
+        "(source != 'game' OR times_seen >= 2 OR reps > 0 OR game_id IN "
+        f"(SELECT id FROM games WHERE platform != 'local' ORDER BY played_at DESC LIMIT {n}))"
+    )
 
 
 def rows(sql: str, args=()) -> list[dict]:

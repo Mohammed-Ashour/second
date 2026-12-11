@@ -3,13 +3,13 @@
 A self-hosted chess coach for your own games. It imports everything you play on **Lichess** and
 **Chess.com** (plus **ChessUp** board games and any PGN), analyses every move with **Stockfish** and the tiny **[Pawn](https://github.com/d3xvn/pawn)**
 transformer, finds the positions you keep getting wrong and *why* (hanging pieces, missed tactics, allowed
-mates), and turns all of it into a ten-minute daily session: your own mistakes as puzzles, opening lines to
-learn, and won positions to convert against Pawn.
+mates), and turns all of it into a ten-minute daily session: your own mistakes as puzzles and opening lines
+to learn. A teacher you can ask about any position explains the ideas, with Stockfish checking every line.
 
 It is one Python process, one SQLite file, a 2 MB model and the Stockfish binary. It runs
 comfortably on a laptop or a small VPS.
 
-![Today: the daily session, this week's focus, games to review and won positions to convert](docs/screenshots/today.png)
+![Today: the daily session, this week's focus, games to review and your habits](docs/screenshots/today.png)
 
 ## Contents
 
@@ -32,17 +32,17 @@ comfortably on a laptop or a small VPS.
 
 | Page | What you get |
 |---|---|
-| **Today** | A ten-minute session picked for you: key moments from games you haven't reviewed, due positions from your saved lines, then drills aimed at your worst habit. A streak, this week's focus, and won positions to convert |
-| **Dashboard** | Opens with the position that costs you most often, then your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games |
-| **Openings** | An explorer built from *your* games: every position you reached, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct. Below it, a report per opening with early errors |
-| **Repeated mistakes** | Positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
-| **Repertoire** | **Opening lessons** for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you |
-| **Drills** | Every mistake becomes a puzzle on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct |
-| **Won positions** | Positions where you were winning and then blundered. Play them out against Pawn at full strength until you convert them |
-| **Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
-| **Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
-| **Play Pawn** | Play Pawn at five levels from any position. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
-| **Games** | Every game, with a review page: evaluation graph, move classifications, best-move arrows and Pawn's one-glance move |
+| **Today** | A ten-minute session picked for you: key moments from games you haven't reviewed, due positions from your saved lines, then drills aimed at your worst habit. A streak and this week's focus |
+| **Study › Repertoire** | **Opening lessons** for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you. Colour-coded tags to filter by |
+| **Study › Opening explorer** | An explorer built from *your* games: every position you reached, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct. Below it, a report per opening with early errors |
+| **Study › Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
+| **Study › Saved** | Positions you kept with **★ Save** (on any board page, or a teacher answer), with your notes, and your saved analyses. Any saved position can become a drill |
+| **Practice › Drills** | Your mistakes as puzzles on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct. Mistakes from your last 30 games, repeated ones and your lines stay in the queue; older one-off mistakes are archived, with a switch to include them |
+| **Practice › Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
+| **Practice › Play Pawn** | Play Pawn at five levels from any position. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
+| **Review › Games** | Every game, with a review page: evaluation graph, move classifications, best-move arrows and Pawn's one-glance move |
+| **Review › Insights** | **Overview:** the position that costs you most often, your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games. **Repeated mistakes:** positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
+| **Ask the teacher** | On any board page: a chat about the position, answered by a language model through [pi](https://github.com/earendil-works/pi), with Stockfish checking every line. See [The teacher](#the-teacher) |
 
 Every board supports **right-click drawing** as on Lichess: drag with the right button for an arrow,
 right-click a square for a circle; hold Shift for red, Alt or Ctrl for blue, both for yellow. A left click clears them.
@@ -51,7 +51,7 @@ right-click a square for a circle; hold Shift for red, Alt or Ctrl for blue, bot
 
 For every mistake, the coach checks whether Pawn finds the right move in a single glance, without
 searching. If it does, the miss is a **pattern** you should learn to see. If Pawn misses it too, it
-needed **calculation**. The dashboard shows how your mistakes split, and drills can be filtered by kind.
+needed **calculation**. Insights shows how your mistakes split, and drills can be filtered by kind.
 
 ## How it trains you
 
@@ -66,7 +66,7 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    | Missed a free piece / a double attack / a forcing move / a mate | You had a tactic and didn't play it |
    | Slow or aimless move | No tactic either way: a positional error |
 
-   The dashboard shows how your errors split. The top tactical one becomes *this week's focus*, with
+   Insights shows how your errors split. The top tactical one becomes *this week's focus*, with
    the habit that fixes it.
 2. **Review each game while it's fresh.** New games' key moments go first in the daily session, as "find
    the better move" puzzles. From any game page, **Quiz me on my mistakes** does the same on demand.
@@ -103,12 +103,12 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    in the Sicilian, doesn't count as leaving the book. **Practise this chapter** adds it to your repertoire, so it
    trains move by move, explanations included, and joins the daily session. Every line is checked by the
    tests for legality and was checked with Stockfish at depth 18: no move for your side gives up more than 4%.
-6. **Learn to win won games.** Positions where you had 75% or more and then blundered are listed under Won
-   positions. Each attempt against Pawn is recorded.
-7. **See the board.** Board vision drills train you to know every square by name and colour from either
+6. **See the board.** Board vision drills train you to know every square by name and colour from either
    side, and to see knight and bishop moves without counting. Each run counts toward your streak.
-8. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
+7. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
    checks, captures and threats before each move.
+8. **Keep what matters.** **★ Save** any position, with a note, from any board page or from a teacher
+   answer. Saved positions are listed under Study › Saved, and any of them can become a drill.
 9. **Ask the teacher.** On a game, a lesson, the analysis board, the opening explorer, or a drill once
    you've answered, **Ask the teacher** opens a chat about the position on the board: why a move is good or
    bad, what the plan is, what to remember. See [The teacher](#the-teacher).
@@ -147,19 +147,20 @@ The screenshots use 120 public Lichess games of a well-known player as demo data
 
 | | |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Analysis board](docs/screenshots/analysis.png) |
-| **Dashboard.** The position you most often get wrong, your record, trends and the kinds of errors you make. | **Analysis board.** Variations, Stockfish's top lines, Pawn's instinct, and "Train this line". |
+| ![Insights](docs/screenshots/dashboard.png) | ![Analysis board](docs/screenshots/analysis.png) |
+| **Insights.** The position you most often get wrong, your record, trends and the kinds of errors you make. | **Analysis board.** Variations, Stockfish's top lines, Pawn's instinct, and "Train this line". |
+| ![The teacher](docs/screenshots/teacher.png) | ![Saved](docs/screenshots/saved.png) |
+| **The teacher.** Ask about any position; every line in the answer is checked with Stockfish. | **Saved.** Positions and teacher answers you kept, with your notes. |
 | ![Opening lesson](docs/screenshots/lesson.png) | ![Repertoire](docs/screenshots/repertoire.png) |
 | **Opening lesson.** Key ideas, where your games left the book, and each line with explanations. | **Repertoire.** Lessons for White and Black, opening habits to fix, and your saved lines. |
-| ![Opening explorer](docs/screenshots/openings.png) | |
-| **Opening explorer.** Your moves from each position, results, errors, and the engines' view. | |
-| ![Repeated mistakes](docs/screenshots/mistakes.png) | ![Drills](docs/screenshots/drills.png) |
-| **Repeated mistakes.** Positions you keep reaching and keep getting wrong. | **Drills.** Your own mistakes, scheduled for review. |
+| ![Opening explorer](docs/screenshots/openings.png) | ![Repeated mistakes](docs/screenshots/mistakes.png) |
 | **Opening explorer.** Your moves from each position, results, errors, and the engines' view. | **Repeated mistakes.** Positions you keep reaching and keep getting wrong. |
-| ![Play Pawn with the blunder check](docs/screenshots/play.png) | ![Won positions](docs/screenshots/convert.png) |
-| **Play Pawn.** The blunder check stops you before a bad move. | **Won positions.** Winning positions you threw away, to convert against Pawn. |
-| ![Game review](docs/screenshots/game.png) | ![Accounts and settings](docs/screenshots/settings.png) |
-| **Game review.** Evaluation graph, annotations and best moves. | **Accounts and settings.** Paste a link or a username. |
+| ![Drills](docs/screenshots/drills.png) | ![Play Pawn with the blunder check](docs/screenshots/play.png) |
+| **Drills.** Your own mistakes, scheduled for review. | **Play Pawn.** The blunder check stops you before a bad move. |
+| ![Game review](docs/screenshots/game.png) | ![Save a position](docs/screenshots/save.png) |
+| **Game review.** Evaluation graph, annotations and best moves. | **★ Save.** Keep a position with a note, and make it a drill. |
+| ![Accounts and settings](docs/screenshots/settings.png) | |
+| **Accounts and settings.** Paste a link or a username. | |
 
 <img src="docs/screenshots/mobile.png" alt="Today on a phone" width="300">
 
@@ -255,6 +256,8 @@ Don't use `tailscale funnel` for this: that makes it public.
 | Analyse only first N plies | 0 (whole game) | 40 analyses just the openings, much faster |
 | Auto-sync every | 6 hours | 0 turns it off |
 | Lichess API token | none | Optional, for faster Lichess downloads. Create one with no scopes |
+| Teacher model, thinking, answers per day | DeepSeek V4.1 Flash, low, 150 | See [The teacher](#the-teacher). The model can also be switched in the panel |
+| Drill queue | your last 30 games | Older one-off mistakes are archived. Switch it on the Drills page ("Include them") |
 
 Resource use: Pawn takes about 9 ms per position on one core. Stockfish evaluations are cached per
 position and shared across games, so openings you repeat are only analysed once. The database grows by
@@ -310,9 +313,10 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
 | `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
-| `coach/training.py` | Today's session, habits, lines, analysis board, won positions, blunder check API |
+| `coach/training.py` | Today's session, habits, lines, lessons, analysis board, blunder check API |
+| `coach/saved.py` | Saved positions and turning them into drills |
 | `coach/teacher.py`, `coach/teacher_ext.ts`, `coach/teacher_check.py` | The teacher: position context, pi runs, the Stockfish tool, checking answers |
-| `coach/queries.py` | Dashboard, explorer, mistakes and games queries |
+| `coach/queries.py` | Insights, explorer, mistakes and games queries |
 | `coach/app.py` | FastAPI routes: drills, play, hints, settings |
 | `coach/static/` | Dependency-free single-page UI (board, charts, app, analysis board, teacher panel) |
 | `weights/` | Pawn weights (MIT, see `weights/LICENSE-pawn`) |

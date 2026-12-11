@@ -228,3 +228,36 @@ def test_teacher_board_facts_and_move_checks():
     assert "Bb5" not in checks
     prompt = correction_prompt(list(lines.values()))
     assert "Qh4 is illegal there" in prompt and "couldn't be placed" in prompt
+
+
+def test_saved_positions_and_drill_backlog(tmp_path, monkeypatch):
+    import chess
+
+    from coach import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "t.db")
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    from coach.saved import SavedIn, save, saved
+
+    b = chess.Board()
+    b.push_san("e4")
+    sid = save(SavedIn(title="", fen=b.fen(), note="Kings pawn", moves=["e2e4"]))["id"]
+    rows = saved()
+    assert rows[0]["id"] == sid and rows[0]["title"] == "Black to move" and rows[0]["moves"] == ["e2e4"]
+    # A drill from a saved position (no game, nothing "played") is always active, even with old mistakes archived.
+    c = db.connect()
+    c.execute(
+        "INSERT INTO drills(epd, fen, played, best, loss, ply, kind, game_id, times_seen, box, due_at, created_at, source)"
+        " VALUES (?, ?, '', 'e7e5', 0, 1, 'calculation', NULL, 1, 0, 0, 0, 'saved')",
+        (b.epd(), b.fen()),
+    )
+    c.execute(
+        "INSERT INTO drills(epd, fen, played, best, loss, ply, kind, game_id, times_seen, box, due_at, created_at, source)"
+        " VALUES ('x', 'x', 'a2a3', 'a2a4', 0.2, 1, 'calculation', 'old-game', 1, 0, 0, 0, 'game')"
+    )
+    c.commit()
+    active = db.active_drills()
+    assert [r["source"] for r in db.rows(f"SELECT source FROM drills WHERE {active}")] == ["saved"]
+    db.set_settings({"drill_backlog": "all"})
+    assert len(db.rows(f"SELECT id FROM drills WHERE {db.active_drills()}")) == 2

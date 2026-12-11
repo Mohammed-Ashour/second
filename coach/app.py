@@ -25,6 +25,7 @@ from coach.analysis import Analyser, Service, cp_to_wp
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
+from coach.saved import router as saved_router
 from coach.teacher import router as teacher_router
 from coach.training import SESSION_SIZE, record_activity, streak
 from coach.training import router as training_router
@@ -50,6 +51,7 @@ async def lifespan(_app):
 app = FastAPI(title="Pawn Coach", lifespan=lifespan)
 app.include_router(training_router)
 app.include_router(teacher_router)
+app.include_router(saved_router)
 
 
 @app.middleware("http")
@@ -290,18 +292,22 @@ def _move_loss(board: chess.Board, move: chess.Move) -> float:
 @app.get("/api/drills/stats")
 def drill_stats():
     now = int(time.time())
+    active = db.active_drills()
     out = db.one(
-        """SELECT COUNT(*) AS total, SUM(due_at <= ?) AS due, SUM(box >= 4) AS learned,
+        f"""SELECT COUNT(*) AS total, SUM(due_at <= ?) AS due, SUM(box >= 4) AS learned,
                SUM(kind = 'pattern') AS pattern, SUM(kind = 'calculation') AS calculation,
                SUM(ply < 24) AS opening, SUM(source = 'line') AS lines, MIN(CASE WHEN due_at > ? THEN due_at END) AS next_due
-           FROM drills WHERE suspended = 0""",
+           FROM drills WHERE suspended = 0 AND {active}""",
         (now, now),
     )
+    out["archived"] = db.one(f"SELECT COUNT(*) AS n FROM drills WHERE suspended = 0 AND NOT {active}")["n"]
+    out["backlog"] = db.setting("drill_backlog")
+    out["recent_games"] = int(float(db.setting("drill_recent_games") or 30))
     out["motifs"] = [
         {"motif": r["motif"], "label": MOTIFS[r["motif"]][0], "n": r["n"], "due": r["due"]}
         for r in db.rows(
-            """SELECT motif, COUNT(*) AS n, SUM(due_at <= ?) AS due FROM drills
-               WHERE suspended = 0 AND motif IS NOT NULL GROUP BY motif ORDER BY n DESC""",
+            f"""SELECT motif, COUNT(*) AS n, SUM(due_at <= ?) AS due FROM drills
+               WHERE suspended = 0 AND {active} AND motif IS NOT NULL GROUP BY motif ORDER BY n DESC""",
             (now,),
         )
         if r["motif"] in MOTIFS
@@ -314,7 +320,7 @@ def drill_stats():
 @app.get("/api/drills/next")
 def drill_next(scope: str = "all", kind: str = "", id: int = 0, motif: str = ""):
     now = int(time.time())
-    cond, args = ["suspended = 0", "due_at <= ?"], [now]
+    cond, args = ["suspended = 0", db.active_drills(), "due_at <= ?"], [now]
     if id:
         cond, args = ["id = ?"], [id]
     if scope == "opening":
@@ -567,7 +573,6 @@ class SaveIn(BaseModel):
     color: str
     level: str
     result: str | None = None
-    conv: str | None = None  # epd of a won position being converted
 
 
 @app.post("/api/play/save")
@@ -604,12 +609,6 @@ def play_save(body: SaveIn):
         ),
     )
     index_moves(gid, start, body.moves, body.color)
-    if body.conv:
-        c.execute(
-            "UPDATE conversions SET attempts = attempts + 1, wins = wins + ?, last_at = ? WHERE epd = ?",
-            (int(score == 1.0), int(time.time()), body.conv),
-        )
-        record_activity(1, int(score == 1.0))
     c.commit()
     service.kick()
     return {"saved": True, "id": gid}

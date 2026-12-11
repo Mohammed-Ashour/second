@@ -215,9 +215,6 @@ class Analyser:
             (acc, counts["inaccuracy"], counts["mistake"], counts["blunder"], game_id),
         )
         self._make_drills(g, before, rows, cache)
-        for (_gid, ply, key, _u, _san, by_user, wpb, _wpa, _loss, cls, _pf, _motif), b in zip(rows, before):
-            if by_user and cls == "blunder" and wpb >= CONVERT_MIN_WP:
-                record_conversion(g, ply, b.fen(), key, wpb)
         c.commit()
 
     def _make_drills(self, g, before, rows, cache):
@@ -243,20 +240,8 @@ class Analyser:
             )
 
 
-def record_conversion(g: dict, ply: int, fen: str, key: str, wpb: float):
-    """A position where you were clearly winning and then blundered: practise converting it."""
-    db.connect().execute(
-        """INSERT INTO conversions(epd, fen, side, game_id, ply, wp) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(epd) DO NOTHING""",
-        (key, fen, g["user_color"], g["id"], ply, wpb),
-    )
-
-
-CONVERT_MIN_WP = 0.75
-
-
 def backfill_motifs() -> int:
-    """Label mistakes analysed before motifs existed, and collect won-then-lost positions. Cheap: no engine."""
+    """Label mistakes analysed before motifs existed. Cheap: no engine."""
     c = db.connect()
     todo = db.rows(
         """SELECT m.game_id, m.ply, m.epd, m.uci, m.class, m.wp_before, g.user_color FROM moves m JOIN games g ON g.id = m.game_id
@@ -271,8 +256,6 @@ def backfill_motifs() -> int:
         motif = classify_error(b, r["uci"], before_row, after_row)
         c.execute("UPDATE moves SET motif = ? WHERE game_id = ? AND ply = ?", (motif, r["game_id"], r["ply"]))
         c.execute("UPDATE drills SET motif = ? WHERE epd = ? AND source = 'game'", (motif, r["epd"]))
-        if r["class"] == "blunder" and r["wp_before"] >= CONVERT_MIN_WP:
-            record_conversion({"user_color": r["user_color"], "id": r["game_id"]}, r["ply"], b.fen(), r["epd"], r["wp_before"])
     c.commit()
     return len(todo)
 

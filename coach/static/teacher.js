@@ -14,7 +14,7 @@ export function refreshTeacher() {
   if (T && T.isOpen()) T.refreshAbout();
 }
 
-function build({ api, esc, san, toast, getProvider }) {
+function build({ api, esc, san, toast, saveDialog, getProvider }) {
   const el = document.createElement("aside");
   el.id = "teacher";
   el.setAttribute("aria-label", "Teacher");
@@ -41,6 +41,8 @@ function build({ api, esc, san, toast, getProvider }) {
   const $ = (id) => el.querySelector(`#${id}`);
 
   let status = null;
+  const answers = new Map(); // answer element id -> { content, fen, q }
+  let answerSeq = 0;
   let chatId = sessionStorage.getItem("teacher-chat") || null;
   let busy = false;
   let abort = null;
@@ -98,12 +100,14 @@ function build({ api, esc, san, toast, getProvider }) {
 
   function msgHtml(m) {
     if (m.role === "user") return `<div class="tc-msg user"><div>${esc(m.content)}</div></div>`;
+    const id = `tca${++answerSeq}`;
+    answers.set(id, { content: m.content, fen: m.fen, q: m.q || "" });
     const checks = m.checks || [];
     const bad = checks.filter((c) => (c.status || (c.ok ? "ok" : "unchecked")) !== "ok").length;
     const note = !checks.length ? "" : bad ? ` · ${bad} move${bad === 1 ? "" : "s"} <span class="tmove warn">couldn't be checked</span>`
       : ` · ✓ every move checked by Stockfish`;
-    return `<div class="tc-msg bot"><div class="tc-body">${md(m.content, m.checks)}</div>
-      <div class="tc-meta small">${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${m.revised ? " · corrected after the Stockfish check" : ""}${note}</div></div>`;
+    return `<div class="tc-msg bot" id="${id}"><div class="tc-body">${md(m.content, m.checks)}</div>
+      <div class="tc-meta small">${m.fen && saveDialog ? `<button type="button" class="ghost tc-save" title="Save this position with this explanation">★ Save</button> ` : ""}${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${m.revised ? " · corrected after the Stockfish check" : ""}${note}</div></div>`;
   }
 
   function scrollDown() { const box = $("tc-msgs"); box.scrollTop = box.scrollHeight; }
@@ -162,7 +166,11 @@ function build({ api, esc, san, toast, getProvider }) {
     sessionStorage.setItem("teacher-chat", id);
     try {
       const c = await api(`/api/teacher/chats/${encodeURIComponent(id)}`);
-      $("tc-msgs").innerHTML = c.messages.length ? c.messages.map(msgHtml).join("") : "";
+      let q = "";
+      $("tc-msgs").innerHTML = c.messages.length ? c.messages.map((m) => {
+        if (m.role === "user") q = m.content;
+        return msgHtml({ ...m, q });
+      }).join("") : "";
       if (!c.messages.length) empty();
       scrollDown();
     } catch {
@@ -261,7 +269,7 @@ function build({ api, esc, san, toast, getProvider }) {
           else if (e.t === "error") live.insertAdjacentHTML("beforeend", `<p class="tc-err small">${esc(e.text)}</p>`);
           else if (e.t === "done") {
             if (e.text) {
-              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost, revised: e.revised });
+              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost, revised: e.revised, fen: p.context.fen, q });
             } else {
               live.classList.remove("live");
               live.querySelector(".tc-status").textContent = "";
@@ -295,6 +303,14 @@ function build({ api, esc, san, toast, getProvider }) {
   $("tc-new").onclick = () => newChat();
   $("tc-hist").onclick = () => showHistory();
   $("tc-msgs").addEventListener("click", (e) => {
+    const sv = e.target.closest(".tc-save");
+    if (sv) {
+      const a = answers.get(sv.closest(".tc-msg").id);
+      const p = provider();
+      const side = p && p.context.fen === a.fen ? p.context.user_color : null;
+      saveDialog({ title: a.q.slice(0, 200), fen: a.fen, note: a.content, kind: "explanation", side, source: "a teacher answer" });
+      return;
+    }
     const m = e.target.closest(".tmove[data-uci]");
     if (!m) return;
     const p = provider();

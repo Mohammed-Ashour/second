@@ -93,14 +93,64 @@ let cleanup = null;
 let teacherProvider = null;
 function setTeacher(fn) {
   teacherProvider = fn;
-  const b = document.getElementById("teacher-btn");
-  if (b) b.hidden = !fn;
+  for (const id of ["teacher-btn", "save-btn"]) {
+    const b = document.getElementById(id);
+    if (b) b.hidden = !fn;
+  }
 }
 async function openTeacher() {
   const m = await import("./teacher.js");
-  m.openTeacher({ api, esc, san, toast, getProvider: () => teacherProvider });
+  m.openTeacher({ api, esc, san, toast, saveDialog, getProvider: () => teacherProvider });
 }
 document.getElementById("teacher-btn").onclick = () => openTeacher();
+document.getElementById("save-btn").onclick = () => {
+  const p = teacherProvider && teacherProvider();
+  if (!p) return;
+  const c = p.context;
+  saveDialog({ title: textOf(p.label), fen: c.fen, start_fen: c.start_fen || null, moves: c.moves || [], side: c.user_color, note: "", kind: "position", source: c.title || "" });
+};
+
+// Plain text from a label that may hold piece figurines (their alt text is the piece letter).
+function textOf(html) {
+  const d = document.createElement("div");
+  d.innerHTML = html || "";
+  d.querySelectorAll("img[alt]").forEach((i) => i.replaceWith(i.alt));
+  return d.textContent.trim();
+}
+
+// ------------------------------------------------------------------ saving positions
+// item: { title, fen, start_fen, moves, side, note, kind: position | explanation, source, href }
+function saveDialog(item) {
+  const d = document.createElement("dialog");
+  d.className = "save-dlg";
+  const side = item.side || item.fen.split(" ")[1];
+  d.innerHTML = `<form method="dialog">
+    <h3>★ Save this ${item.kind === "explanation" ? "explanation" : "position"}</h3>
+    <div class="save-row">${miniBoard(item.fen, side)}<div class="save-fields">
+      <label class="small">Title<input name="t" maxlength="200" value="${esc(item.title || "")}"></label>
+      <label class="small">Note<textarea name="n" rows="6" placeholder="What do you want to remember about it?">${esc(item.note || "")}</textarea></label>
+      ${item.source ? `<span class="small">From: ${esc(item.source)}</span>` : ""}
+      <label class="small check"><input type="checkbox" name="d"> Also add it to my drills (find the best move here)</label>
+    </div></div>
+    <div class="row"><button class="primary" value="save">Save</button><button class="ghost" value="cancel">Cancel</button></div></form>`;
+  document.body.appendChild(d);
+  d.addEventListener("close", async () => {
+    const f = d.querySelector("form").elements;
+    if (d.returnValue === "save") {
+      try {
+        const r = await post("/api/saved", {
+          title: f.namedItem("t").value, fen: item.fen, start_fen: item.start_fen || null, moves: item.moves || [], side,
+          note: f.namedItem("n").value, kind: item.kind || "position", href: item.href ?? location.hash,
+        });
+        if (f.namedItem("d").checked) await post(`/api/saved/${r.id}/drill`);
+        toast(f.namedItem("d").checked ? "Saved, and added to your drills." : "Saved. Find it under Study › Saved.");
+      } catch (e) { toast(e.message); }
+    }
+    d.remove();
+  });
+  d.showModal();
+  d.querySelector("textarea").focus();
+}
 // "Ask the teacher" label for a ply: 1.e4 / 1…e5, counting from the start FEN.
 function plyLabel(startFen, ply, sanText) {
   const f = (startFen || START).split(" ");
@@ -115,10 +165,13 @@ function route() {
   const parts = (path || "/").split("/").filter(Boolean);
   const name = parts[0] || (location.hash ? "dashboard" : "today");
   const params = Object.fromEntries(new URLSearchParams(query || ""));
-  const navName = { game: "games", line: "repertoire", lesson: "repertoire" }[name] || name;
+  const navName = { game: "games", line: "repertoire", lesson: "repertoire", dashboard: "insights", mistakes: "insights", insights: "insights" }[name] || (routes[name] ? name : "insights");
+  const tabs = document.getElementById("tabs");
+  tabs.hidden = navName !== "insights";
+  tabs.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.tab === (name === "mistakes" ? "mistakes" : "dashboard")));
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.route === navName));
   document.getElementById("filters").style.display = ["dashboard", "openings", "mistakes", "games", "repertoire"].includes(name) ? "" : "none";
-  (routes[name] || routes.dashboard)(parts.slice(1), params);
+  (routes[name === "insights" ? "dashboard" : name] || routes.dashboard)(parts.slice(1), params);
 }
 window.addEventListener("hashchange", route);
 
@@ -388,6 +441,9 @@ routes.drills = async (_, params) => {
     <p class="sub">${session ? "Find the best move in each position. Missed ones come back once at the end."
       : "Your own mistakes and the lines you saved, as puzzles with spaced repetition. Find the move you missed."}</p>
     ${session ? `<div class="sessbar"><div class="prog"><i id="s-prog"></i></div><span id="s-count" class="small"></span><a href="#/today" class="small">End session</a></div>` : `
+    <p class="small" id="d-archive">${st.backlog === "all"
+      ? `Every mistake you've ever made is in the queue. <a href="#" data-backlog="recent">Only keep recent and repeated ones</a>`
+      : `Mistakes from your last ${st.recent_games} games, ones you've made more than once, ones you're already learning, and your lines and saved positions.${st.archived ? ` ${st.archived} older one-off mistakes are archived. <a href="#" data-backlog="all">Include them</a>` : ""}`}</p>
     <div class="kpis">
       <div class="kpi"><b>${st.due || 0}</b><span>due now</span></div>
       <div class="kpi"><b>${st.total || 0}</b><span>total positions</span></div>
@@ -407,6 +463,12 @@ routes.drills = async (_, params) => {
     const re = () => { location.hash = `#/drills?scope=${document.getElementById("d-scope").value}&kind=${document.getElementById("d-kind").value}&motif=${document.getElementById("d-motif").value}`; };
     ["d-scope", "d-kind", "d-motif"].forEach((id) => (document.getElementById(id).onchange = re));
   }
+  $view.querySelectorAll("[data-backlog]").forEach((a) => (a.onclick = async (e) => {
+    e.preventDefault();
+    await post("/api/settings", { drill_backlog: a.dataset.backlog });
+    routes.drills(_, params);
+    pollStatus();
+  }));
   const side = document.getElementById("dside");
   let drill = null;
   const board = new Board(document.getElementById("dboard"), { onMove: (uci) => answer(uci, false) });
@@ -427,7 +489,7 @@ routes.drills = async (_, params) => {
     side.innerHTML = `<h3>Session done</h3>
       <p><b>${s.first} of ${s.ids.length}</b> right first time.</p>
       <p>${t.streak.days > 1 ? `That's a <b>${t.streak.days}-day streak</b>. ` : t.streak.days === 1 ? "Day one of a streak. " : ""}${t.streak.today} exercises today.</p>
-      <div class="row"><a href="#/today"><button class="primary">Back to Today</button></a>${t.conversions[0] ? `<a href="${convertHref(t.conversions[0])}"><button>Convert a won position</button></a>` : ""}</div>`;
+      <div class="row"><a href="#/today"><button class="primary">Back to Today</button></a></div>`;
     pollStatus();
   }
 
@@ -459,7 +521,7 @@ routes.drills = async (_, params) => {
     const g = drill.game;
     const isLine = drill.source === "line" && !drill.game;
     side.innerHTML = `<h3>${turn === "w" ? "White" : "Black"} to move: ${isLine ? "play your line's move" : "find the best move"}</h3>
-      <p class="small">${isLine ? `From your saved line${drill.line_name ? ` “${esc(drill.line_name)}”` : ""}.`
+      <p class="small">${drill.source === "saved" ? "From your saved positions." : isLine ? `From your saved line${drill.line_name ? ` “${esc(drill.line_name)}”` : ""}.`
         : `Move ${Math.floor(drill.ply / 2) + 1}${g ? ` of your game ${esc(g.white)} vs ${esc(g.black)}, ${date(g.played_at)}` : ""}${g?.opening ? `, ${esc(g.opening)}` : ""}.`}</p>
       <p>${isLine ? `<span class="tag">saved line</span>` : `<span class="tag ${drill.kind}">${drill.kind}</span>`}
         ${drill.times_seen > 1 ? `<span class="tag">went wrong here ${drill.times_seen}×</span>` : ""}
@@ -536,7 +598,7 @@ routes.drills = async (_, params) => {
 // ------------------------------------------------------------------ play
 routes.play = async (_, params) => {
   const saved = JSON.parse(localStorage.getItem("play") || "null");
-  const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: params.level || saved?.level || "club", over: false, conv: params.conv || null } : null;
+  const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: params.level || saved?.level || "club", over: false } : null;
   let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: "club", over: false };
   $view.innerHTML = `<h1>Play Pawn</h1><p class="sub">Pawn is a 1-million-parameter model that plays by instinct, without searching. At "Max" it also looks two moves ahead.</p>
     <div class="boardpage"><div><div class="evalbar" title="White's winning chances according to Stockfish"><i id="p-eval"></i></div><div id="pboard"></div></div>
@@ -548,7 +610,6 @@ routes.play = async (_, params) => {
         <label class="small" title="Stop and check before your move is played">Blunder check <select id="p-check">
           <option value="off">Off</option><option value="ask">Ask me to check every move</option><option value="warn">Warn me before a blunder</option></select></label>
       </div>
-      <div id="p-goal"></div>
       <div class="row" style="margin-bottom:12px">
         <button id="p-white">New game as White</button><button id="p-black">New game as Black</button>
       </div>
@@ -568,9 +629,6 @@ routes.play = async (_, params) => {
   const checkSel = document.getElementById("p-check");
   checkSel.value = localStorage.getItem("bcheck") || "off";
   checkSel.onchange = () => localStorage.setItem("bcheck", checkSel.value);
-  const goal = () => (document.getElementById("p-goal").innerHTML = g.conv
-    ? `<div class="habit-note"><b>Goal: win this position.</b> You were winning here in one of your games. Pawn is playing at ${esc(levelSel.selectedOptions[0].text)}.</div>` : "");
-  goal();
   let state = null;
   let busy = false;
   const board = new Board(document.getElementById("pboard"), { orientation: g.color, onMove: (uci) => userMove(uci) });
@@ -602,7 +660,7 @@ routes.play = async (_, params) => {
     g.overText = text;
     save();
     try {
-      const r = await post("/api/play/save", { start_fen: g.start_fen, moves: g.moves, color: g.color, level: g.level, result, conv: g.conv || null });
+      const r = await post("/api/play/save", { start_fen: g.start_fen, moves: g.moves, color: g.color, level: g.level, result });
       if (r.saved) {
         g.savedId = r.id;
         save();
@@ -671,8 +729,7 @@ routes.play = async (_, params) => {
 
   async function newGame(color) {
     const fen = document.getElementById("p-fen").value.trim() || null;
-    g = { start_fen: fen, moves: [], color, level: levelSel.value, over: false, conv: fen && fen === fresh?.start_fen ? fresh.conv : null };
-    goal();
+    g = { start_fen: fen, moves: [], color, level: levelSel.value, over: false };
     board.setOrientation(color);
     try {
       await sync(false);
@@ -850,7 +907,6 @@ routes.game = async ([id]) => {
 };
 
 // ------------------------------------------------------------------ today
-const convertHref = (c) => `#/play?fen=${encodeURIComponent(c.fen)}&color=${c.side}&level=max&conv=${encodeURIComponent(c.epd)}`;
 // Chess.com opening names carry moves ("Englund Gambit 2.dxe5 Nc6 3.Nf3"): keep just the name.
 const openingName = (o) => (o || "").replace(/\s+\d+\..*$/, "").trim();
 const opponent = (g) => (g ? (g.user_color === "w" ? g.black : g.white) : "");
@@ -908,10 +964,6 @@ routes.today = async () => {
       <div class="card"><h2>Your habits</h2>${t.habits.length ? habitBars(t.habits) : `<div class="empty small">Waiting for analysis.</div>`}
         ${t.timeouts ? `<p class="small">${t.timeouts} of your ${t.losses} losses were on time. Move faster in positions you know, and keep your time for the critical moments.</p>` : ""}</div>
     </div>
-    <div class="card" style="margin-top:28px"><h2>Win the won game</h2>
-      <p class="small">You were winning in these positions and let it slip. Play them out against Pawn at full strength until you convert them. ${t.conversions_total.n ? `${t.conversions_total.won || 0} of ${t.conversions_total.n} converted so far. <a href="#/convert">See all</a>` : ""}</p>
-      ${t.conversions.length ? `<div class="convs">${t.conversions.map(convCard).join("")}</div>` : `<div class="empty small">None yet.</div>`}
-    </div>
     <div class="card" style="margin-top:28px"><h2>Your lines</h2>
       <p class="small">${t.lines_due ? `${t.lines_due === 1 ? "One position" : `${t.lines_due} positions`} from your saved lines ${t.lines_due === 1 ? "is" : "are"} due, as part of today's session.` : "Save lines from the analysis board or fix your opening habits on the Repertoire page, and they turn into exercises."}</p>
       <div class="row"><a href="#/repertoire"><button>Repertoire</button></a><a href="#/analysis"><button class="ghost">Analysis board</button></a></div>
@@ -923,20 +975,63 @@ routes.today = async () => {
   }));
 };
 
-function convCard(c) {
-  const g = c.game;
-  return `<div class="conv">${miniBoard(c.fen, c.side)}
-    <div class="small">Move ${Math.floor(c.ply / 2) + 1} as ${c.side === "w" ? "White" : "Black"}${g ? ` vs ${esc(opponent(g))}, ${date(g.played_at)} (${g.user_score === 1 ? "you still won" : g.user_score === 0 ? "you lost" : "drawn"})` : ""}.
-    You had ${pct(c.wp)} to win. ${c.attempts ? `Tried ${times(c.attempts)}, converted ${c.wins ? times(c.wins) : "not yet"}.` : ""}</div>
-    <a href="${convertHref(c)}"><button>${c.wins ? "Play again" : "Play it out"}</button></a></div>`;
-}
-
-routes.convert = async () => {
-  const rows = await api("/api/conversions");
-  const won = rows.filter((r) => r.wins).length;
-  $view.innerHTML = `<h1>Won positions</h1>
-    <p class="sub">Positions where you were clearly winning and then blundered. Converting a won position is a skill: play them against Pawn at full strength. ${won} of ${rows.length} converted.</p>
-    ${rows.length ? `<div class="convs">${rows.slice(0, 60).map(convCard).join("")}</div>` : `<div class="empty">None yet.</div>`}`;
+// ------------------------------------------------------------------ saved
+routes.saved = async () => {
+  $view.innerHTML = `<div class="empty">Loading…</div>`;
+  const [rows, ans] = await Promise.all([api("/api/saved"), api("/api/analyses")]);
+  const note = (t) => {
+    const html = esc(t).split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, "<br>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</p>`).join("");
+    return t.length > 420 ? `<details><summary>${esc(t.replace(/\*\*/g, "").slice(0, 200))}…</summary>${html}</details>` : html;
+  };
+  $view.innerHTML = `<h1>Saved</h1>
+    <p class="sub">Positions and explanations you kept, and the analyses you saved. Save any position with <b>★ Save</b> at the bottom right of a board page, or keep a teacher answer with its ★.</p>
+    <div class="card"><h2>Positions</h2>
+      ${rows.length ? `<div class="saved">${rows.map((r) => `<div class="saved-item" data-id="${r.id}">
+        ${miniBoard(r.fen, r.side)}
+        <div class="saved-body">
+          <div class="saved-head"><b>${esc(r.title)}</b>${r.kind === "explanation" ? ` <span class="tag">teacher</span>` : ""}${r.drill_id ? ` <span class="tag win">in drills${r.drill_box != null ? `, step ${r.drill_box} of 6` : ""}</span>` : ""}</div>
+          <div class="small">${date(r.created_at)}${r.href ? ` · <a href="${esc(r.href)}">where it's from</a>` : ""}</div>
+          <div class="saved-note">${r.note ? note(r.note) : `<span class="small">No note.</span>`}</div>
+          <div class="row">
+            <a href="#/analysis?fen=${encodeURIComponent(r.fen)}"><button>Analyse</button></a>
+            ${r.drill_id ? "" : `<button data-drill="${r.id}">Add to drills</button>`}
+            <button class="ghost" data-edit="${r.id}">Edit note</button>
+            <button class="ghost" data-del="${r.id}">Delete</button>
+          </div>
+        </div></div>`).join("")}</div>`
+        : `<div class="empty small">Nothing saved yet. Open a game, a lesson or the analysis board and press ★ Save.</div>`}
+    </div>
+    <div class="card" style="margin-top:28px"><h2>Analyses</h2>
+      ${ans.length ? `<table><tr><th>Name</th><th>Last changed</th><th></th></tr>${ans.map((a) => `<tr>
+        <td><img class="fig" src="/static/pieces/${a.side}K.svg" alt=""> ${esc(a.name)}${a.game_id ? ` <span class="small">from a game</span>` : ""}</td>
+        <td class="small">${ago(a.updated_at)}</td>
+        <td class="r"><a href="#/analysis/${a.id}"><button>Open</button></a> <button class="ghost" data-adel="${a.id}">Delete</button></td></tr>`).join("")}</table>`
+        : `<div class="empty small">No saved analyses. On the analysis board, explore a game or a position and press ★ Save analysis.</div>`}
+    </div>`;
+  $view.querySelectorAll("[data-drill]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    b.textContent = "Asking Stockfish…";
+    try { await post(`/api/saved/${b.dataset.drill}/drill`); toast("Added to your drills."); routes.saved(); pollStatus(); } catch (e) { toast(e.message); b.disabled = false; }
+  }));
+  $view.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => {
+    const item = b.closest(".saved-item");
+    const r = rows.find((x) => x.id === +b.dataset.edit);
+    item.querySelector(".saved-note").innerHTML = `<textarea rows="6" style="width:100%">${esc(r.note)}</textarea><div class="row"><button class="primary">Save note</button></div>`;
+    item.querySelector(".saved-note button").onclick = async () => {
+      await api(`/api/saved/${r.id}`, { method: "PATCH", body: { note: item.querySelector(".saved-note textarea").value } });
+      routes.saved();
+    };
+  }));
+  $view.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Delete this saved position?")) return;
+    await api(`/api/saved/${b.dataset.del}`, { method: "DELETE" });
+    routes.saved();
+  }));
+  $view.querySelectorAll("[data-adel]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Delete this analysis?")) return;
+    await api(`/api/analyses/${b.dataset.adel}`, { method: "DELETE" });
+    routes.saved();
+  }));
 };
 
 // ------------------------------------------------------------------ repertoire
@@ -1255,7 +1350,7 @@ routes.vision = async (_, params) => {
 // ------------------------------------------------------------------ analysis board (coach/static/analysis.js)
 routes.analysis = async (parts, params) => {
   const { analysisView } = await import("./analysis.js");
-  const ctx = { api, post, esc, san, toast, pct, Board, BEST, YOURS, BAD, setTeacher, START };
+  const ctx = { api, post, esc, san, toast, pct, Board, BEST, YOURS, BAD, setTeacher, START, saveDialog };
   const stop = await analysisView($view, parts, params, ctx);
   cleanup = typeof stop === "function" ? stop : null;
 };

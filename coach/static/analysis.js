@@ -84,7 +84,7 @@ export async function analysisView(root, parts, params, ctx) {
         </section>
         <section class="card">
           <h2>Save and train</h2>
-          <div class="row an-gap"><input id="an-name" placeholder="Analysis name" aria-label="Analysis name" class="an-grow"><button class="primary" id="an-save">Save</button></div>
+          <div class="row an-gap"><input id="an-name" placeholder="Analysis name" aria-label="Analysis name" class="an-grow"><button class="primary" id="an-save" title="Save the whole analysis (every line). It's listed under Study › Saved.">★ Save analysis</button></div>
           <div class="small" id="an-savemsg"></div>
           <div class="an-train">
             <h3>Train this line</h3>
