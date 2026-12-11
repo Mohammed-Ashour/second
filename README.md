@@ -127,8 +127,13 @@ The teacher is a language model that explains positions, with Stockfish supplyin
   ask again.
 - **Lines are checked.** A pi extension ([`coach/teacher_ext.ts`](coach/teacher_ext.ts)) gives the model
   a `stockfish` tool, which calls back into the app to check any line before the model talks about it.
-  Moves in an answer that neither Stockfish nor the board vouched for are underlined in orange; checked
-  moves can be clicked to show them on the board.
+  After each answer the app replays every line in it on the board ([`coach/teacher_check.py`](coach/teacher_check.py)):
+  it finds the position each line starts from (the board, earlier in the game, a Stockfish line, or an
+  earlier line of the answer) and evaluates it. Checked moves are dotted and can be clicked to show them on
+  the board; moves that couldn't be checked are underlined in orange, illegal ones in red.
+- **Check every line with Stockfish** (a checkbox in the panel, on by default): when an answer has an
+  illegal line or one that can't be placed, the app sends the check results back to the model and shows
+  the corrected answer instead. That answer is slower and costs about twice as much.
 - **What leaves your machine:** the position, the moves and your question, sent to the model provider
   you chose. No usernames or player names. Settings has a daily answer limit as a spending guard. A
   typical answer costs well under a cent with DeepSeek V4.1 Flash.
@@ -306,7 +311,7 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
 | `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
 | `coach/training.py` | Today's session, habits, lines, analysis board, won positions, blunder check API |
-| `coach/teacher.py`, `coach/teacher_ext.ts` | The teacher: position context, pi runs, the Stockfish tool, move checks |
+| `coach/teacher.py`, `coach/teacher_ext.ts`, `coach/teacher_check.py` | The teacher: position context, pi runs, the Stockfish tool, checking answers |
 | `coach/queries.py` | Dashboard, explorer, mistakes and games queries |
 | `coach/app.py` | FastAPI routes: drills, play, hints, settings |
 | `coach/static/` | Dependency-free single-page UI (board, charts, app, analysis board, teacher panel) |

@@ -30,6 +30,8 @@ function build({ api, esc, san, toast, getProvider }) {
     <div class="tc-hist" id="tc-histlist" hidden></div>
     <div class="tc-msgs" id="tc-msgs"></div>
     <div class="tc-quick" id="tc-quick"></div>
+    <label class="tc-strict small" title="After each answer, the app replays every line in it with Stockfish. With this on, an answer with an illegal or unplaceable line goes back to the model to be fixed before you see it (slower, and that answer costs about twice as much).">
+      <input type="checkbox" id="tc-strict"> Check every line with Stockfish</label>
     <form class="tc-input" id="tc-form">
       <textarea id="tc-q" rows="2" placeholder="Ask about this position… (Enter to send, Shift+Enter for a new line)"></textarea>
       <button class="primary" id="tc-send">Ask</button>
@@ -64,8 +66,10 @@ function build({ api, esc, san, toast, getProvider }) {
         (all, n1, m1, n2, m2) => {
           const num = n1 || n2 || "", mv = m1 || m2, c = map.get(mv.replace(/[+#]$/, ""));
           if (!c) return all;
-          const cls = c.ok ? "ok" : "warn";
-          const title = c.ok ? (c.uci ? "Checked. Click to show it on the board" : "Checked by Stockfish or the game") : "Not checked by Stockfish: treat with care";
+          const st = c.status || (c.ok ? "ok" : "unchecked");
+          const cls = st === "ok" ? "ok" : st === "illegal" ? "bad" : "warn";
+          const title = st === "ok" ? (c.uci ? "Checked by Stockfish. Click to show it on the board" : "Checked by Stockfish")
+            : st === "illegal" ? "Illegal in the line it's part of" : "Couldn't be checked: treat with care";
           return `${num}<span class="tmove ${cls}"${c.uci ? ` data-uci="${c.uci}"` : ""} title="${title}">${san(mv)}</span>`;
         });
       return h;
@@ -94,9 +98,12 @@ function build({ api, esc, san, toast, getProvider }) {
 
   function msgHtml(m) {
     if (m.role === "user") return `<div class="tc-msg user"><div>${esc(m.content)}</div></div>`;
-    const warn = (m.checks || []).some((c) => !c.ok);
+    const checks = m.checks || [];
+    const bad = checks.filter((c) => (c.status || (c.ok ? "ok" : "unchecked")) !== "ok").length;
+    const note = !checks.length ? "" : bad ? ` · ${bad} move${bad === 1 ? "" : "s"} <span class="tmove warn">couldn't be checked</span>`
+      : ` · ✓ every move checked by Stockfish`;
     return `<div class="tc-msg bot"><div class="tc-body">${md(m.content, m.checks)}</div>
-      <div class="tc-meta small">${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${warn ? ` · <span class="tmove warn">underlined</span> moves weren't checked by Stockfish` : ""}</div></div>`;
+      <div class="tc-meta small">${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${m.revised ? " · corrected after the Stockfish check" : ""}${note}</div></div>`;
   }
 
   function scrollDown() { const box = $("tc-msgs"); box.scrollTop = box.scrollHeight; }
@@ -104,7 +111,7 @@ function build({ api, esc, san, toast, getProvider }) {
   function empty() {
     $("tc-msgs").innerHTML = `<div class="tc-empty small">
       <p>Ask anything about the position on the board: why a move is good or bad, what the plan is, what to remember.</p>
-      <p>The board, Stockfish's lines and your move are sent with every question, and the teacher checks new lines with Stockfish before talking about them. Moves it didn't check are underlined in orange.</p>
+      <p>The board, Stockfish's lines and your move are sent with every question. Afterwards the app replays every line in the answer with Stockfish: checked moves are dotted and clickable, moves that couldn't be checked are underlined in orange, illegal ones in red. With “Check every line” on, a failed answer is corrected before you see it.</p>
       <p>It follows the board: move to another position and ask again in the same chat.</p></div>`;
   }
 
@@ -220,7 +227,7 @@ function build({ api, esc, san, toast, getProvider }) {
       const r = await fetch("/api/teacher/ask", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat: chatId, question: q, model, context: p.context }),
+        body: JSON.stringify({ chat: chatId, question: q, model, context: p.context, strict: $("tc-strict").checked }),
         signal: abort.signal,
       });
       if (!r.ok) {
@@ -245,10 +252,16 @@ function build({ api, esc, san, toast, getProvider }) {
           else if (e.t === "status" || e.t === "tool") live.querySelector(".tc-status").textContent = e.text;
           else if (e.t === "delta") { text += e.text; live.querySelector(".tc-body").innerHTML = md(text); live.querySelector(".tc-status").textContent = ""; scrollDown(); }
           else if (e.t === "block_end") text += "\n\n";
+          else if (e.t === "revise") {
+            // The first answer failed the Stockfish check: the corrected one streams in its place.
+            text = "";
+            live.querySelector(".tc-body").innerHTML = "";
+            live.querySelector(".tc-status").textContent = e.text;
+          }
           else if (e.t === "error") live.insertAdjacentHTML("beforeend", `<p class="tc-err small">${esc(e.text)}</p>`);
           else if (e.t === "done") {
             if (e.text) {
-              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost });
+              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost, revised: e.revised });
             } else {
               live.classList.remove("live");
               live.querySelector(".tc-status").textContent = "";
@@ -270,6 +283,8 @@ function build({ api, esc, san, toast, getProvider }) {
   }
 
   // ---------------------------------------------------------------- events
+  $("tc-strict").checked = localStorage.getItem("teacher-strict") !== "off";
+  $("tc-strict").onchange = () => localStorage.setItem("teacher-strict", $("tc-strict").checked ? "on" : "off");
   $("tc-form").onsubmit = (e) => { e.preventDefault(); send(); };
   $("tc-q").addEventListener("keydown", (e) => {
     e.stopPropagation(); // keep the board's arrow-key shortcuts out of the text box

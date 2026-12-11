@@ -199,17 +199,32 @@ def test_tags():
 def test_teacher_board_facts_and_move_checks():
     import chess
 
-    from coach.teacher import _attack_map, _material, check_moves
+    from coach.teacher import _attack_map, _material
+    from coach.teacher_check import correction_prompt, move_checks, verify
 
     b = chess.Board()
+    history = [b.copy()]
     for m in "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5".split():
         b.push_san(m)
+        history.append(b.copy())
+    history.pop()
     assert _material(b) == "Material: equal."
-    amap = _attack_map(b)
-    assert "Black pawn f7: attacked by Bc4, Ng5; defended by Ke8" in amap
-    known = {"d5", "exd5", "Na5"}
-    checks = {c["san"]: c for c in check_moves("Play 4...d5! 5.exd5 Na5, not 4...Nxe4 or 5...Qh4 or 9.Bb3.", b.fen(), known)}
-    assert checks["d5"]["ok"] and checks["d5"]["uci"] == "d7d5"  # legal now
-    assert checks["Na5"]["ok"]  # vouched for by Stockfish
-    assert checks["Nxe4"]["ok"] and checks["Nxe4"]["uci"] == "f6e4"
-    assert not checks["Bb3"]["ok"]  # neither legal now nor checked
+    assert "Black pawn f7: attacked by Bc4, Ng5; defended by Ke8" in _attack_map(b)
+
+    text = (
+        "Play 4...d5! 5.exd5 Na5, and watch White's Bb5 ideas. After 3...Nf6 4.Ng5 the knight eyes f7. "
+        "Not 4...Nxe4 5.Bxf7+ Ke7. 4...Qh4 fails, and 9.Bb3 c6 is from another game."
+    )
+    lines = {ln.text: ln for ln in verify(text, b, history, [])}
+    assert lines["4...d5 5.exd5 Na5"].status == "ok"
+    assert lines["Bb5"].status == "reference"  # a piece, not a move
+    assert lines["3...Nf6 4.Ng5"].status == "ok"  # placed on an earlier position of the game
+    assert lines["4...Nxe4 5.Bxf7+ Ke7"].status == "ok"
+    assert lines["4...Qh4"].status == "illegal" and lines["4...Qh4"].serious  # e7 blocks the queen
+    assert lines["9.Bb3 c6"].status == "unplaced" and lines["9.Bb3 c6"].serious
+    checks = {c["san"]: c for c in move_checks(list(lines.values()), b)}
+    assert checks["d5"]["ok"] and checks["d5"]["uci"] == "d7d5"
+    assert checks["Qh4"]["status"] == "illegal" and checks["Bb3"]["status"] == "unchecked"
+    assert "Bb5" not in checks
+    prompt = correction_prompt(list(lines.values()))
+    assert "Qh4 is illegal there" in prompt and "couldn't be placed" in prompt

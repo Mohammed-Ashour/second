@@ -353,3 +353,5 @@ body.teacher-open .teacher-btn { display: none; }
 /* With the teacher open the page is narrower: let the board shrink instead of overlapping the side column. */
 body.teacher-open .boardpage { grid-template-columns: minmax(260px, 1fr) minmax(240px, 340px); gap: 20px; }
 @media (max-width: 1500px) { body.teacher-open .boardpage { grid-template-columns: minmax(0, 560px); } }
+.tmove.bad { text-decoration: underline wavy var(--blun); text-underline-offset: 3px; cursor: help; }
+.tc-strict { display: flex; align-items: center; gap: 6px; padding: 8px 14px 0; color: var(--muted); cursor: pointer; }

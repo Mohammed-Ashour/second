@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import shutil
 import subprocess
@@ -31,6 +30,7 @@ from coach import db
 from coach.analysis import classify, cp_to_wp
 from coach.lessons import LESSONS, chapter_plies
 from coach.motifs import MOTIFS, classify_error
+from coach.teacher_check import correction_prompt, move_checks, verify
 
 router = APIRouter(prefix="/api/teacher")
 
@@ -149,6 +149,18 @@ def _numbered(b: chess.Board, moves: list[chess.Move]) -> str:
     return " ".join(out)
 
 
+def _learn(known: set[str], b: chess.Board, moves: list[chess.Move]) -> None:
+    """Remember a vouched-for line: its moves (SAN) and every position on it, for checking answers later."""
+    bb = b.copy(stack=False)
+    known.add("fen:" + bb.fen())
+    for m in moves:
+        if m not in bb.legal_moves:
+            break
+        known.add(bb.san(m))
+        bb.push(m)
+        known.add("fen:" + bb.fen())
+
+
 def _sans(b: chess.Board, moves: list[chess.Move]) -> list[str]:
     bb, out = b.copy(stack=False), []
     for m in moves:
@@ -201,11 +213,11 @@ def _loose(b: chess.Board) -> list[str]:
     return out
 
 
-def _analyse(b: chess.Board, multipv: int = 3) -> list[dict]:
+def _analyse(b: chess.Board, multipv: int = 3, depth: int = DEPTH, seconds: float = 2.5) -> list[dict]:
     app = _app()
     with app._interactive_lock:
         eng = app._interactive._engine()
-        res = eng.analyse(b, chess.engine.Limit(depth=DEPTH, time=2.5), multipv=multipv)
+        res = eng.analyse(b, chess.engine.Limit(depth=depth, time=seconds), multipv=multipv)
     return [r for r in res if r.get("pv")]
 
 
@@ -217,7 +229,7 @@ def _engine_section(b: chess.Board, known: set[str]) -> str:
     out = [f"Stockfish (depth {DEPTH}), best moves for {'White' if b.turn == chess.WHITE else 'Black'}:"]
     for i, ln in enumerate(lines, 1):
         pv = ln["pv"][:8]
-        known.update(_sans(b, pv))
+        _learn(known, b, pv)
         out.append(f"{i}. {_numbered(b, pv[:1])}: {_verdict(ln['score'])}. Line: {_numbered(b, pv)}")
     return "\n".join(out)
 
@@ -322,7 +334,7 @@ def describe(ctx: ContextIn, known: set[str]) -> str:
                 replay.push(m)
             if replay.board_fen() == b.board_fen():
                 text = _numbered(start, mv)
-                known.update(_sans(start, mv))
+                _learn(known, start, mv)
                 out.append(f"Moves so far: {text}" if len(mv) <= 80 else f"Moves so far (last 80 plies): {text[-900:]}")
                 prev = replay.copy()
                 last = prev.pop()
@@ -364,7 +376,7 @@ def _played_section(b: chess.Board, uci: str, known: set[str], heading: str) -> 
         return ""
     me = b.turn
     san = _numbered(b, [mv])
-    known.add(b.san(mv))
+    _learn(known, b, [mv])
     before = _analyse(b, multipv=1)
     after_b = b.copy(stack=False)
     after_b.push(mv)
@@ -381,10 +393,10 @@ def _played_section(b: chess.Board, uci: str, known: set[str], heading: str) -> 
     out.append(f"Win chance for the side that moved: {wp_before:.0%} before, {wp_after:.0%} after ({cls}).")
     if best != mv:
         out.append(f"Stockfish preferred {_numbered(b, [best])}, line: {_numbered(b, before[0]['pv'][:8])}.")
-        known.update(_sans(b, before[0]["pv"][:8]))
+        _learn(known, b, before[0]["pv"][:8])
     reply = after[0]["pv"][:8]
     out.append(f"Stockfish's expected reply: {_numbered(after_b, reply)}.")
-    known.update(_sans(after_b, reply))
+    _learn(known, after_b, reply)
     if loss >= 0.05:
 
         def row(res):
@@ -419,6 +431,7 @@ def engine_tool(fen: str, moves: list[str], known: set[str]) -> str:
         played.append(m)
         known.add(b.san(m))
         b.push(m)
+        known.add("fen:" + b.fen())
     out = []
     if played:
         out.append(f"Line: {_numbered(chess.Board(fen), played)}")
@@ -429,30 +442,46 @@ def engine_tool(fen: str, moves: list[str], known: set[str]) -> str:
 
 # ------------------------------------------------------------------------------ checking the answer
 
-# Piece moves, captures, promotions, castling; bare pawn pushes only with a move number ("14...c5").
-SAN_RE = re.compile(
-    r"(?<![\w/-])(?:\d+\.(?:\.\.)?\s?|\d+…\s?)?"
-    r"((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8]=[QRBN]|O-O-O|O-O)[+#]?)"
-    r"|(?<![\w/-])(?:\d+\.(?:\.\.)?\s?|\d+…\s?)([a-h][1-8][+#]?)(?![\w])"
-)
+
+def _history(ctx: ContextIn) -> list[chess.Board]:
+    """Positions of the game before the current one, oldest first (the last 30)."""
+    try:
+        b = chess.Board(ctx.start_fen or chess.STARTING_FEN)
+        out = [b.copy()]
+        for u in ctx.moves:
+            b.push(chess.Move.from_uci(u))
+            out.append(b.copy())
+    except (ValueError, AssertionError):
+        return []
+    if out and out[-1].board_fen() == chess.Board(ctx.fen).board_fen():
+        out.pop()
+    return out[-30:]
 
 
-def check_moves(text: str, fen: str, known: set[str]) -> list[dict]:
-    b = chess.Board(fen)
-    seen: dict[str, dict] = {}
-    for m in SAN_RE.finditer(text):
-        tok = m.group(1) or m.group(2)
-        bare = tok.rstrip("+#")
-        if bare in seen:
-            continue
-        uci = None
-        try:
-            mv = b.parse_san(bare)
-            uci = mv.uci()
-        except ValueError:
-            pass
-        seen[bare] = {"san": bare, "ok": bare in {k.rstrip("+#") for k in known} or uci is not None, "uci": uci}
-    return list(seen.values())
+def _line_report(start: chess.Board, end: chess.Board) -> str:
+    """What Stockfish says about a line from the answer: the evaluation before and after, and its own choice."""
+    try:
+        if end.is_game_over():
+            o = end.outcome()
+            after = f"the game ends: {o.result()}" if o else "the game ends"
+        else:
+            after = _verdict(_analyse(end, multipv=1, depth=12, seconds=0.6)[0]["score"])
+        if start.is_game_over():
+            return f"Stockfish after the line: {after}."
+        b0 = _analyse(start, multipv=1, depth=12, seconds=0.6)[0]
+        return (
+            f"Stockfish: {_verdict(b0['score'])} before the line, {after} after it. "
+            f"Its own choice at the start: {_numbered(start, b0['pv'][:4])}."
+        )
+    except Exception as e:  # noqa: BLE001
+        return f"(no evaluation: {e})"
+
+
+def check_answer(text: str, ctx: ContextIn, known: set[str], evaluate: bool = True):
+    current = chess.Board(ctx.fen)
+    fens = [k[4:] for k in known if k.startswith("fen:")]
+    lines = verify(text, current, _history(ctx), fens, _line_report if evaluate else None)
+    return lines, move_checks(lines, current)
 
 
 # ------------------------------------------------------------------------------ API
@@ -487,6 +516,7 @@ class AskIn(BaseModel):
     question: str
     model: str | None = None
     context: ContextIn
+    strict: bool = True  # the panel's "Check every line with Stockfish": fix failed lines before showing the answer
 
 
 _running: dict[str, subprocess.Popen] = {}
@@ -525,36 +555,15 @@ def ask(body: AskIn):
     with _run_lock:
         if chat["id"] in _running:
             raise HTTPException(409, "Still answering the last question in this chat.")
-    return StreamingResponse(_answer(chat, q, model, body.context, ctx_json, fresh), media_type="text/event-stream")
+    return StreamingResponse(_answer(chat, q, model, body.context, ctx_json, fresh, body.strict), media_type="text/event-stream")
 
 
 def _sse(obj: dict) -> str:
     return f"data: {json.dumps(obj)}\n\n"
 
 
-def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh: bool) -> Iterator[str]:
-    cid = chat["id"]
-    known = set(json.loads(chat["known"] or "[]"))
-    yield _sse({"t": "chat", "chat": cid, "title": chat["title"]})
-    prompt = q
-    if fresh:
-        yield _sse({"t": "status", "text": "Looking at the position with Stockfish…"})
-        try:
-            prompt = describe(ctx, known) + "\n\n## Question\n" + q
-        except Exception as e:  # noqa: BLE001
-            yield _sse({"t": "error", "text": f"Couldn't analyse the position: {e}"})
-            return
-    c = db.connect()
-    c.execute(
-        "UPDATE teacher_chats SET fen = ?, context = ?, known = ?, model = ?, updated_at = ? WHERE id = ?",
-        (ctx.fen, ctx_json, json.dumps(sorted(known)), model, int(time.time()), cid),
-    )
-    c.execute(
-        "INSERT INTO teacher_messages(chat_id, role, content, fen, model, created_at) VALUES (?, 'user', ?, ?, ?, ?)",
-        (cid, q, ctx.fen, model, int(time.time())),
-    )
-    c.commit()
-
+def _pi(cid: str, model: str, prompt: str):
+    """Run one pi turn in the chat's session, streaming SSE events. Returns (texts, cost, error)."""
     SESSIONS.mkdir(parents=True, exist_ok=True)
     thinking = db.setting("teacher_thinking") or "low"
     cmd = [
@@ -572,7 +581,6 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
         "COACH_CHAT": cid,
         "PI_SKIP_VERSION_CHECK": "1",
     }
-    yield _sse({"t": "status", "text": f"Asking {model.split('/', 1)[-1]}…"})
     proc = subprocess.Popen(cmd, cwd=SESSIONS, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     with _run_lock:
         _running[cid] = proc
@@ -622,21 +630,81 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
             proc.kill()
         with _run_lock:
             _running.pop(cid, None)
+    return texts, cost, error
 
+
+def _known(cid: str, extra: set[str]) -> set[str]:
+    row = db.one("SELECT known FROM teacher_chats WHERE id = ?", (cid,)) or {}
+    return set(json.loads(row.get("known") or "[]")) | extra
+
+
+def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh: bool, strict: bool = True) -> Iterator[str]:
+    cid = chat["id"]
+    known = set(json.loads(chat["known"] or "[]"))
+    yield _sse({"t": "chat", "chat": cid, "title": chat["title"]})
+    prompt = q
+    if fresh:
+        yield _sse({"t": "status", "text": "Looking at the position with Stockfish…"})
+        try:
+            prompt = describe(ctx, known) + "\n\n## Question\n" + q
+        except Exception as e:  # noqa: BLE001
+            yield _sse({"t": "error", "text": f"Couldn't analyse the position: {e}"})
+            return
+    c = db.connect()
+    c.execute(
+        "UPDATE teacher_chats SET fen = ?, context = ?, known = ?, model = ?, updated_at = ? WHERE id = ?",
+        (ctx.fen, ctx_json, json.dumps(sorted(known)), model, int(time.time()), cid),
+    )
+    c.execute(
+        "INSERT INTO teacher_messages(chat_id, role, content, fen, model, created_at) VALUES (?, 'user', ?, ?, ?, ?)",
+        (cid, q, ctx.fen, model, int(time.time())),
+    )
+    c.commit()
+
+    yield _sse({"t": "status", "text": f"Asking {model.split('/', 1)[-1]}…"})
+    texts, cost, error = yield from _pi(cid, model, prompt)
     answer = "\n\n".join(texts)
-    known = set(json.loads((db.one("SELECT known FROM teacher_chats WHERE id = ?", (cid,)) or {}).get("known") or "[]")) | known
-    checks = check_moves(answer, ctx.fen, known)
+    revised = False
+    lines, checks = [], []
+    if answer and not error:
+        yield _sse({"t": "status", "text": "Checking every line in the answer with Stockfish…"})
+        lines, checks = check_answer(answer, ctx, _known(cid, known))
+        if strict and any(ln.serious for ln in lines):
+            bad = sum(1 for ln in lines if ln.serious)
+            yield _sse(
+                {"t": "revise", "text": f"{bad} line{'s' if bad != 1 else ''} failed the Stockfish check. Correcting the answer…"}
+            )
+            texts2, cost2, error2 = yield from _pi(cid, model, correction_prompt(lines))
+            cost += cost2
+            if texts2 and not error2:
+                answer = "\n\n".join(texts2)
+                revised = True
+                lines, checks = check_answer(answer, ctx, _known(cid, known), evaluate=False)
+            else:
+                error = error2
+    placed = sum(1 for ln in lines if ln.status == "ok")
     now = int(time.time())
     if answer:
         c.execute(
-            "INSERT INTO teacher_messages(chat_id, role, content, fen, model, checks, cost, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?)",
-            (cid, answer, ctx.fen, model, json.dumps(checks), cost, now),
+            "INSERT INTO teacher_messages(chat_id, role, content, fen, model, checks, cost, revised, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+            (cid, answer, ctx.fen, model, json.dumps(checks), cost, int(revised), now),
         )
     c.execute("UPDATE teacher_chats SET cost = cost + ?, updated_at = ? WHERE id = ?", (cost, now, cid))
     c.commit()
     if error:
         yield _sse({"t": "error", "text": str(error)[:400]})
-    yield _sse({"t": "done", "text": answer, "checks": checks, "cost": cost, "model": model, "today": _today()})
+    yield _sse(
+        {
+            "t": "done",
+            "text": answer,
+            "checks": checks,
+            "cost": cost,
+            "model": model,
+            "revised": revised,
+            "lines": placed,
+            "today": _today(),
+        }
+    )
 
 
 class ToolIn(BaseModel):
@@ -687,7 +755,7 @@ def chat(cid: str):
     if not c:
         raise HTTPException(404)
     msgs = db.rows(
-        "SELECT id, role, content, fen, model, checks, cost, created_at FROM teacher_messages WHERE chat_id = ? ORDER BY id",
+        "SELECT id, role, content, fen, model, checks, cost, revised, created_at FROM teacher_messages WHERE chat_id = ? ORDER BY id",
         (cid,),
     )
     for m in msgs:

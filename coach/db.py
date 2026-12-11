@@ -192,6 +192,7 @@ MIGRATIONS = [
     ("drills", "source", "TEXT NOT NULL DEFAULT 'game'"),  # game | line
     ("drills", "line_move", "TEXT"),  # the move your saved line plays here
     ("lines", "lesson", "TEXT"),  # "<lesson id>:<chapter index>" for lines added from a lesson
+    ("teacher_messages", "revised", "INTEGER NOT NULL DEFAULT 0"),  # 1: rewritten after failing the Stockfish check
 ]
 
 DEFAULT_SETTINGS = {
