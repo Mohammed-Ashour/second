@@ -109,7 +109,7 @@ needed **calculation**. Insights shows how your mistakes split, and drills can b
    checks, captures and threats before each move.
 8. **Keep what matters.** **★ Save** any position, with a note, from any board page or from a teacher
    answer. Saved positions are listed under Study › Saved, and any of them can become a drill.
-9. **Ask the teacher.** On a game, a lesson, the analysis board, the opening explorer, or a drill once
+9. **Ask the teacher.** On a game, a lesson, the analysis board, the opening explorer, a game against Pawn, or a drill once
    you've answered, **Ask the teacher** opens a chat about the position on the board: why a move is good or
    bad, what the plan is, what to remember. See [The teacher](#the-teacher).
 

@@ -631,6 +631,26 @@ routes.play = async (_, params) => {
   let busy = false;
   const board = new Board(document.getElementById("pboard"), { orientation: g.color, onMove: (uci) => userMove(uci) });
   const save = () => localStorage.setItem("play", JSON.stringify(g));
+  setTeacher(() => {
+    if (!state) return null;
+    const n = state.san.length;
+    const startBlack = (g.start_fen || START).split(" ")[1] === "b";
+    const startNo = +((g.start_fen || START).split(" ")[5] || 1);
+    const ply = n - 1 + (startBlack ? 1 : 0); // index of the last move counted from White's move
+    const last = n ? `After ${startNo + Math.floor(ply / 2)}${ply % 2 ? "..." : "."}${san(state.san[n - 1])}` : "Starting position";
+    return {
+      context: {
+        fen: state.fen,
+        start_fen: g.start_fen || null,
+        moves: state.moves,
+        kind: "play",
+        title: `A practice game against Pawn (level ${g.level}), playing ${g.color === "w" ? "White" : "Black"}`,
+        user_color: g.color,
+      },
+      label: last,
+      showMove: (uci) => board.setArrows([{ uci, color: YOURS }]),
+    };
+  });
 
   function render(s) {
     state = s;
