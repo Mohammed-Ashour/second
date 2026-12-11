@@ -199,6 +199,14 @@ def _piece_stands(current: chess.Board, history: list[chess.Board], san: str) ->
     return False
 
 
+def line_view(fens: list[str], sans: list[str]) -> dict:
+    """A line for the panel's small board: positions (start included), moves in SAN and UCI."""
+    ucis = []
+    for f, s in zip(fens, sans):
+        ucis.append(chess.Board(f).parse_san(s).uci())
+    return {"fens": fens, "sans": sans, "ucis": ucis}
+
+
 def move_checks(lines: list[Line], current: chess.Board) -> list[dict]:
     """Per distinct move, for the UI: ok (replayed and evaluated), illegal, or unchecked. `uci` when legal now."""
     rank = {"ok": 0, "unchecked": 1, "illegal": 2}
@@ -217,6 +225,9 @@ def move_checks(lines: list[Line], current: chess.Board) -> list[dict]:
             prev = out.get(t.san)
             if prev is None or rank[st] < rank[prev["status"]]:
                 out[t.san] = {"san": t.san, "status": st, "ok": st == "ok", "uci": uci or (prev or {}).get("uci")}
+                if st == "ok":  # the line it's in, so the panel can replay it on a small board
+                    out[t.san]["line"] = line_view(ln.fens, ln.sans)
+                    out[t.san]["i"] = i + 1
     return list(out.values())
 
 

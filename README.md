@@ -133,11 +133,13 @@ The teacher is a language model that explains positions, with Stockfish supplyin
   the move you played there, and any lesson note. The chat follows the board: step to another move and
   ask again.
 - **Lines are checked.** A pi extension ([`coach/teacher_ext.ts`](coach/teacher_ext.ts)) gives the model
-  a `stockfish` tool, which calls back into the app to check any line before the model talks about it.
+  a `stockfish` tool, which calls back into the app to check any line before the model talks about it,
+  from the current board, an earlier position of the game, or any FEN. A `show_board` tool puts small
+  boards into the answer, with a line you can step through.
   After each answer the app replays every line in it on the board ([`coach/teacher_check.py`](coach/teacher_check.py)):
   it finds the position each line starts from (the board, earlier in the game, a Stockfish line, or an
-  earlier line of the answer) and evaluates it. Checked moves are dotted and can be clicked to show them on
-  the board; moves that couldn't be checked are underlined in orange, illegal ones in red.
+  earlier line of the answer) and evaluates it. Checked moves are dotted: click one to replay its line on a
+  small board; moves that couldn't be checked are underlined in orange, illegal ones in red.
 - **Check every line with Stockfish** (a checkbox in the panel, on by default): when an answer has an
   illegal line or one that can't be placed, the app sends the check results back to the model and shows
   the corrected answer instead. That answer is slower and costs about twice as much.

@@ -276,3 +276,40 @@ def test_saved_positions_and_drill_backlog(tmp_path, monkeypatch):
     assert [r["source"] for r in db.rows(f"SELECT source FROM drills WHERE {active}")] == ["saved"]
     db.set_settings({"drill_backlog": "all"})
     assert len(db.rows(f"SELECT id FROM drills WHERE {db.active_drills()}")) == 2
+
+
+def test_teacher_tool_start_and_diagrams(tmp_path, monkeypatch):
+    import json
+
+    from coach import db, teacher
+    from coach.teacher_check import move_checks, verify
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "t.db")
+    db._local.__dict__.clear()
+    db.init()
+    moves = ["e2e4", "e7e5", "g1f3", "b8c6"]
+    b = chess.Board()
+    for u in moves:
+        b.push_uci(u)
+    ctx = teacher.ContextIn(fen=b.fen(), moves=moves, kind="game", user_color="w")
+    db.connect().execute(
+        "INSERT INTO teacher_chats(id, title, epd, fen, context, known, model, created_at, updated_at) VALUES ('c1', 't', ?, ?, ?, '[]', 'm', 0, 0)",
+        (b.epd(), b.fen(), ctx.model_dump_json()),
+    )
+    db.connect().commit()
+    chat = db.one("SELECT fen, known, context FROM teacher_chats WHERE id = 'c1'")
+    # back=2: the position before 2.Nf3, so 2.Bc4 is legal from there but not from the current board.
+    start = teacher._tool_start(chat, teacher.ToolIn(chat="c1", back=2))
+    assert start.fullmove_number == 2 and start.turn == chess.WHITE and start.piece_at(chess.G1)
+    assert teacher._tool_start(chat, teacher.ToolIn(chat="c1", fen=chess.STARTING_FEN)).fen() == chess.STARTING_FEN
+    known: set[str] = set()
+    text = teacher.show_board("c1", start, ["Bc4", "Nc6", "Qh5"], "Early queen", known)
+    assert "[diagram 1]" in text
+    d = teacher._diagrams.pop("c1")[0]
+    assert d["sans"] == ["Bc4", "Nc6", "Qh5"] and d["ucis"][0] == "f1c4" and len(d["fens"]) == 4 and d["caption"] == "Early queen"
+    assert "Illegal" in teacher.show_board("c1", start, ["Bb7"], "", known)
+    # Checked moves carry their line, so the panel can replay it.
+    lines = verify("After 3.Bb5 a6 4.Ba4 Black keeps the pin.", b, [], [], None)
+    checks = {c["san"]: c for c in move_checks(lines, b)}
+    assert checks["Ba4"]["line"]["sans"] == ["Bb5", "a6", "Ba4"] and checks["Ba4"]["i"] == 3
+    json.dumps(checks)  # stored as JSON

@@ -2,6 +2,8 @@
 // Pages register a provider with setTeacher(() => ({ context, label, showMove })); the panel asks it for the
 // position whenever you send a question, so the chat follows the board. Answers stream from /api/teacher/ask.
 
+import { Board } from "./board.js";
+
 let T = null; // the panel, once built
 
 // opts.question: start a new chat and ask it straight away (the "Why?" buttons).
@@ -71,16 +73,23 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
           if (!c) return all;
           const st = c.status || (c.ok ? "ok" : "unchecked");
           const cls = st === "ok" ? "ok" : st === "illegal" ? "bad" : "warn";
-          const title = st === "ok" ? (c.uci ? "Checked by Stockfish. Click to show it on the board" : "Checked by Stockfish")
+          const title = st === "ok" ? (c.line ? "Checked by Stockfish. Click to replay the line" : "Checked by Stockfish")
             : st === "illegal" ? "Illegal in the line it's part of" : "Couldn't be checked: treat with care";
-          return `${num}<span class="tmove ${cls}"${c.uci ? ` data-uci="${c.uci}"` : ""} title="${title}">${san(mv)}</span>`;
+          return `${num}<span class="tmove ${cls}"${c.uci ? ` data-uci="${c.uci}"` : ""} data-san="${esc(c.san)}" title="${title}">${san(mv)}</span>`;
         });
       return h;
     };
     const out = [];
     let list = null;
-    for (const raw of String(text || "").split("\n")) {
+    const src = String(text || "").replace(/\[diagram (\d+)\]/gi, "\n[[D:$1]]\n");
+    for (const raw of src.split("\n")) {
       const line = raw.trimEnd();
+      const dg = /^\s*\[\[D:(\d+)\]\]\s*$/.exec(line);
+      if (dg) {
+        if (list) { out.push(`<ul>${list.join("")}</ul>`); list = null; }
+        out.push(`<div class="tc-diag" data-d="${dg[1]}"></div>`);
+        continue;
+      }
       const li = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
       if (li && !/^\s*\d+\.\.\./.test(line) && !/^\s*\d+\.[KQRBNa-h]/.test(line.trim())) {
         if (!list) { list = []; }
@@ -102,13 +111,63 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   function msgHtml(m) {
     if (m.role === "user") return `<div class="tc-msg user"><div>${esc(m.content)}</div></div>`;
     const id = `tca${++answerSeq}`;
-    answers.set(id, { content: m.content, fen: m.fen, q: m.q || "" });
+    const diagrams = m.diagrams || [];
+    answers.set(id, { content: m.content, fen: m.fen, q: m.q || "", diagrams, checks: m.checks || [] });
+    const used = new Set([...String(m.content || "").matchAll(/\[diagram (\d+)\]/gi)].map((x) => +x[1]));
+    const extra = diagrams.filter((d) => !used.has(d.n)).map((d) => `<div class="tc-diag" data-d="${d.n}"></div>`).join("");
     const checks = m.checks || [];
     const bad = checks.filter((c) => (c.status || (c.ok ? "ok" : "unchecked")) !== "ok").length;
     const note = !checks.length ? "" : bad ? ` · ${bad} move${bad === 1 ? "" : "s"} <span class="tmove warn">couldn't be checked</span>`
       : ` · ✓ every move checked by Stockfish`;
-    return `<div class="tc-msg bot" id="${id}"><div class="tc-body">${md(m.content, m.checks)}</div>
+    return `<div class="tc-msg bot" id="${id}"><div class="tc-body">${md(m.content, m.checks)}${extra}</div>
       <div class="tc-meta small">${m.fen && saveDialog ? `<button type="button" class="ghost tc-save" title="Save this position with this explanation">★ Save</button> ` : ""}${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${m.revised ? " · corrected after the Stockfish check" : ""}${note}</div></div>`;
+  }
+
+  // ---------------------------------------------------------------- small boards in answers
+  // A line to step through: { fens (start included), sans, ucis, caption }. Starts at `at` (default: the end).
+  function viewer(el, line, at) {
+    const side = (provider()?.context.user_color) || "w";
+    const startNo = (f) => { const p = f.split(" "); return { no: +p[5] || 1, black: p[1] === "b" }; };
+    el.classList.add("ready");
+    el.innerHTML = `${line.caption ? `<div class="tc-dcap">${esc(line.caption)}</div>` : ""}
+      <div class="tc-dboard"></div>
+      <div class="tc-dline small"></div>
+      <div class="row tc-dnav"><button type="button" data-k="first" title="Start">«</button><button type="button" data-k="prev" title="Back">‹</button>
+        <button type="button" data-k="next" title="Forward">›</button><button type="button" data-k="last" title="End">»</button>
+        <a class="small" data-k="an" href="#">Open in analysis board</a></div>`;
+    const b = new Board(el.querySelector(".tc-dboard"), { orientation: side, coords: false });
+    let i = at ?? line.sans.length;
+    const show = () => {
+      b.set({ fen: line.fens[i], legal: [], movable: null, last: i ? line.ucis[i - 1] : null, arrows: [] });
+      const s0 = startNo(line.fens[0]);
+      let ply = s0.black ? 1 : 0;
+      el.querySelector(".tc-dline").innerHTML = line.sans.map((x, k) => {
+        const p = ply + k, no = s0.no + Math.floor(p / 2);
+        const num = p % 2 === 0 ? `${no}.` : k === 0 ? `${no}…` : "";
+        return `${num}<span class="tc-dm${k + 1 === i ? " cur" : ""}" data-i="${k + 1}">${san(x)}</span>`;
+      }).join(" ") || "<i>The position</i>";
+      el.querySelector('[data-k="an"]').href = `#/analysis?fen=${encodeURIComponent(line.fens[i])}`;
+    };
+    el.onclick = (e) => {
+      const m = e.target.closest(".tc-dm");
+      const k = e.target.closest("button[data-k]")?.dataset.k;
+      if (m) i = +m.dataset.i;
+      else if (k === "first") i = 0;
+      else if (k === "prev") i = Math.max(0, i - 1);
+      else if (k === "next") i = Math.min(line.sans.length, i + 1);
+      else if (k === "last") i = line.sans.length;
+      else return;
+      show();
+    };
+    show();
+  }
+  function mountDiagrams(root) {
+    root.querySelectorAll(".tc-diag[data-d]:not(.ready)").forEach((el) => {
+      const a = answers.get(el.closest(".tc-msg")?.id);
+      const d = a && a.diagrams.find((x) => x.n === +el.dataset.d);
+      if (d && d.fens) viewer(el, d);
+      else el.remove();
+    });
   }
 
   function scrollDown() { const box = $("tc-msgs"); box.scrollTop = box.scrollHeight; }
@@ -116,7 +175,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   function empty() {
     $("tc-msgs").innerHTML = `<div class="tc-empty small">
       <p>Ask anything about the position on the board: why a move is good or bad, what the plan is, what to remember.</p>
-      <p>The board, Stockfish's lines and your move are sent with every question. Afterwards the app replays every line in the answer with Stockfish: checked moves are dotted and clickable, moves that couldn't be checked are underlined in orange, illegal ones in red. With “Check every line” on, a failed answer is corrected before you see it.</p>
+      <p>The board, Stockfish's lines and your move are sent with every question. Afterwards the app replays every line in the answer with Stockfish: checked moves are dotted (click one to replay its line on a small board), moves that couldn't be checked are underlined in orange, illegal ones in red. The teacher can also draw boards in its answers, and look at earlier positions of the game. With “Check every line” on, a failed answer is corrected before you see it.</p>
       <p>It follows the board: move to another position and ask again in the same chat.</p></div>`;
   }
 
@@ -178,6 +237,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
         if (m.role === "user") q = m.content;
         return msgHtml({ ...m, q });
       }).join("") : "";
+      mountDiagrams($("tc-msgs"));
       if (!c.messages.length) empty();
       scrollDown();
     } catch {
@@ -276,7 +336,8 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
           else if (e.t === "error") live.insertAdjacentHTML("beforeend", `<p class="tc-err small">${esc(e.text)}</p>`);
           else if (e.t === "done") {
             if (e.text) {
-              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost, revised: e.revised, fen: p.context.fen, q });
+              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost, revised: e.revised, diagrams: e.diagrams, fen: p.context.fen, q });
+              mountDiagrams($("tc-msgs"));
             } else {
               live.classList.remove("live");
               live.querySelector(".tc-status").textContent = "";
@@ -318,10 +379,23 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
       saveDialog({ title: a.q.slice(0, 200), fen: a.fen, note: a.content, kind: "explanation", side, source: "a teacher answer" });
       return;
     }
-    const m = e.target.closest(".tmove[data-uci]");
+    const m = e.target.closest(".tmove.ok");
     if (!m) return;
     const p = provider();
-    if (p && p.showMove) p.showMove(m.dataset.uci);
+    if (m.dataset.uci && p && p.showMove) p.showMove(m.dataset.uci);
+    const a = answers.get(m.closest(".tc-msg")?.id);
+    const c = a && a.checks.find((x) => x.san === m.dataset.san);
+    if (!c || !c.line) return;
+    const block = m.closest("p, li, h4") || m;
+    const open = block.nextElementSibling;
+    if (open && open.classList.contains("tc-diag") && open.dataset.san === c.san) { open.remove(); return; }
+    const host = m.closest(".tc-body");
+    host.querySelectorAll(".tc-diag.tc-pop").forEach((x) => x.remove());
+    const el = document.createElement("div");
+    el.className = "tc-diag tc-pop";
+    el.dataset.san = c.san;
+    (block.closest("ul") || block).after(el);
+    viewer(el, { ...c.line, caption: "" }, c.i);
   });
 
   let timer = null;

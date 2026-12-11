@@ -30,7 +30,7 @@ from coach import db
 from coach.analysis import classify, cp_to_wp
 from coach.lessons import LESSONS, chapter_plies
 from coach.motifs import MOTIFS, classify_error
-from coach.teacher_check import correction_prompt, move_checks, verify
+from coach.teacher_check import correction_prompt, line_view, move_checks, verify
 
 router = APIRouter(prefix="/api/teacher")
 
@@ -61,6 +61,10 @@ Stockfish's analysis and, when relevant, the move the player made there. Trust i
 data, check it with the `stockfish` tool (moves in SAN from the board position). If the player suggests a move, check it.
 - Don't work out from the FEN which piece attacks or defends what: read it from "Who attacks and defends each piece". \
 When you explain a tactic (a capture, fork, pin or recapture), it must appear in a Stockfish line or tool result.
+- The `stockfish` tool starts from the current board by default. To look at an earlier position of the game, pass \
+`back` (how many half-moves before the current position); for any other position, pass its `fen`.
+- To show the player a line or a position, call `show_board` and put the marker it gives you (like [diagram 1]) on \
+its own line in your answer. Use it for the one or two lines that matter most, not for every move.
 - Prefer saying less over saying something you haven't checked.
 - If a line turns out to be illegal or bad, say so plainly.
 - Explain the why in plain language. Use the engine's numbers sparingly: say "White is clearly better" rather than \
@@ -658,8 +662,13 @@ def _pi(cid: str, model: str, prompt: str):
                 elif a.get("type") == "thinking_start":
                     yield _sse({"t": "status", "text": "Thinking…"})
             elif t == "tool_execution_start":
-                mv = (ev.get("args") or {}).get("moves") or []
-                yield _sse({"t": "tool", "moves": mv, "text": f"Checking {' '.join(mv) or 'the position'} with Stockfish…"})
+                args = ev.get("args") or {}
+                mv = args.get("moves") or []
+                if ev.get("toolName") == "show_board":
+                    text = f"Drawing a board: {args.get('caption') or ' '.join(mv) or 'the position'}…"
+                else:
+                    text = f"Checking {' '.join(mv) or 'the position'} with Stockfish…"
+                yield _sse({"t": "tool", "moves": mv, "text": text})
             elif t == "message_end":
                 m = ev.get("message") or {}
                 if m.get("role") != "assistant":
@@ -721,6 +730,8 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
     c.commit()
 
     yield _sse({"t": "status", "text": f"Asking {model.split('/', 1)[-1]}…"})
+    with _run_lock:
+        _diagrams[cid] = []
     texts, cost, error = yield from _pi(cid, model, prompt)
     answer = "\n\n".join(texts)
     revised = False
@@ -742,11 +753,13 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
             else:
                 error = error2
     placed = sum(1 for ln in lines if ln.status == "ok")
+    with _run_lock:
+        diagrams = _diagrams.pop(cid, [])
     now = int(time.time())
     if answer:
         c.execute(
-            "INSERT INTO teacher_messages(chat_id, role, content, fen, model, checks, cost, revised, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
-            (cid, answer, ctx.fen, model, json.dumps(checks), cost, int(revised), now),
+            "INSERT INTO teacher_messages(chat_id, role, content, fen, model, checks, cost, revised, diagrams, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (cid, answer, ctx.fen, model, json.dumps(checks), cost, int(revised), json.dumps(diagrams), now),
         )
     c.execute("UPDATE teacher_chats SET cost = cost + ?, updated_at = ? WHERE id = ?", (cost, now, cid))
     c.commit()
@@ -760,6 +773,7 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
             "cost": cost,
             "model": model,
             "revised": revised,
+            "diagrams": diagrams,
             "lines": placed,
             "today": _today(),
         }
@@ -769,6 +783,69 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
 class ToolIn(BaseModel):
     chat: str
     moves: list[str] = []
+    fen: str | None = None  # start here instead of the current board
+    back: int | None = None  # or this many half-moves before the current position, in the game's history
+    show: bool = False  # show_board: make a diagram for the answer instead of analysing
+    caption: str = ""
+
+
+# Diagrams the model made with show_board while answering, per chat (collected by _answer).
+_diagrams: dict[str, list[dict]] = {}
+
+
+def _tool_start(chat: dict, body: ToolIn) -> chess.Board:
+    if body.fen:
+        try:
+            return chess.Board(body.fen)
+        except ValueError as e:
+            raise ValueError(f"bad FEN: {body.fen}") from e
+    if body.back:
+        ctx = ContextIn.model_validate_json(chat["context"]) if chat["context"] else None
+        hist = _history(ctx) if ctx else []
+        if not hist:
+            raise ValueError("there is no game history before this position")
+        if body.back > len(hist):
+            raise ValueError(f"the history only goes {len(hist)} half-moves back")
+        return hist[-body.back]
+    return chess.Board(chat["fen"])
+
+
+def _play_san(start: chess.Board, moves: list[str]) -> tuple[list[chess.Move], str]:
+    b = start.copy(stack=False)
+    played: list[chess.Move] = []
+    for s in moves:
+        s = s.strip().lstrip("0123456789.").strip()
+        if not s:
+            continue
+        try:
+            m = b.parse_san(s)
+        except ValueError:
+            legal = ", ".join(b.san(x) for x in b.legal_moves)
+            done = f" after {_numbered(start, played)}" if played else ""
+            return played, f"Illegal or ambiguous: {s}{done}. Legal moves there: {legal}."
+        played.append(m)
+        b.push(m)
+    return played, ""
+
+
+def show_board(cid: str, start: chess.Board, moves: list[str], caption: str, known: set[str]) -> str:
+    """The `show_board` tool: a diagram the player can step through, placed in the answer with a marker."""
+    played, err = _play_san(start, moves)
+    if err:
+        return err + " Nothing was shown."
+    _learn(known, start, played)
+    b = start.copy(stack=False)
+    fens, sans = [b.fen()], []
+    for m in played:
+        sans.append(b.san(m))
+        b.push(m)
+        fens.append(b.fen())
+    with _run_lock:
+        box = _diagrams.setdefault(cid, [])
+        n = len(box) + 1
+        box.append({"n": n, "caption": caption.strip()[:200], **line_view(fens, sans)})
+    what = _numbered(start, played) if played else "the position"
+    return f"Diagram {n} is ready ({what}). Write [diagram {n}] on its own line in your answer where the player should see it."
 
 
 @router.post("/tool")
@@ -776,14 +853,20 @@ def tool(body: ToolIn, x_coach_token: str = Header(default="")):
     """Called by the pi extension while it answers."""
     if not secrets.compare_digest(x_coach_token, TOKEN):
         raise HTTPException(403)
-    chat = db.one("SELECT fen, known FROM teacher_chats WHERE id = ?", (body.chat,))
+    chat = db.one("SELECT fen, known, context FROM teacher_chats WHERE id = ?", (body.chat,))
     if not chat:
         raise HTTPException(404)
     known = set(json.loads(chat["known"] or "[]"))
     try:
-        text = engine_tool(chat["fen"], body.moves, known)
+        start = _tool_start(chat, body)
+        if body.show:
+            text = show_board(body.chat, start, body.moves, body.caption, known)
+        else:
+            text = engine_tool(start.fen(), body.moves, known)
+            if body.fen or body.back:
+                known.add("fen:" + start.fen())  # lines the answer gives from there can be placed too
     except Exception as e:  # noqa: BLE001 - the model sees the failure and can carry on
-        text = f"The engine check failed: {e}"
+        text = f"The {'diagram' if body.show else 'engine check'} failed: {e}"
     c = db.connect()
     c.execute("UPDATE teacher_chats SET known = ? WHERE id = ?", (json.dumps(sorted(known)), body.chat))
     c.commit()
@@ -814,11 +897,12 @@ def chat(cid: str):
     if not c:
         raise HTTPException(404)
     msgs = db.rows(
-        "SELECT id, role, content, fen, model, checks, cost, revised, created_at FROM teacher_messages WHERE chat_id = ? ORDER BY id",
+        "SELECT id, role, content, fen, model, checks, cost, revised, diagrams, created_at FROM teacher_messages WHERE chat_id = ? ORDER BY id",
         (cid,),
     )
     for m in msgs:
         m["checks"] = json.loads(m["checks"]) if m["checks"] else []
+        m["diagrams"] = json.loads(m["diagrams"]) if m["diagrams"] else []
     c.pop("known", None)
     c["context"] = json.loads(c["context"]) if c["context"] else None
     return c | {"messages": msgs}
