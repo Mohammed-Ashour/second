@@ -332,7 +332,7 @@ routes.openings = async (_, params) => {
       ${filters.color ? `<span class="small">(set by the color filter above)</span>` : ""}
     </div>
     <div class="boardpage"><div><div id="tboard"></div>
-      <div class="row" style="margin-top:10px"><button id="t-back">Back one move</button><button id="t-reset">Starting position</button><button id="t-play">Play Pawn from here</button></div></div>
+      <div class="row" style="margin-top:10px"><button id="t-back">Back one move</button><button id="t-reset">Starting position</button><button id="t-play">Play from here</button></div></div>
       <div><div class="path" id="tpath"></div><div class="card" id="tpos"></div><div class="card" id="tmoves" style="margin-top:12px"></div></div>
     </div>
     <div class="card" style="margin-top:20px"><h2>Opening report</h2><div id="oreport"><div class="empty">Loading…</div></div></div>`;
@@ -598,13 +598,16 @@ routes.play = async (_, params) => {
   const saved = JSON.parse(localStorage.getItem("play") || "null");
   const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: params.level || saved?.level || "club", over: false } : null;
   let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: "club", over: false };
-  $view.innerHTML = `<h1>Play Pawn</h1><p class="sub">Pawn is a 1-million-parameter model that plays by instinct, without searching. At "Max" it also looks two moves ahead.</p>
+  $view.innerHTML = `<h1>Play</h1><p class="sub">Play Pawn, a 1-million-parameter model that plays by instinct without searching (at "Max" it also looks two moves ahead), or Stockfish at the depth you choose: depth 1–4 sees only short tactics, 8–12 is strong, 16 and up is far beyond any human.</p>
     <div class="boardpage"><div><div class="evalbar" title="White's winning chances according to Stockfish"><i id="p-eval"></i></div><div id="pboard"></div></div>
     <div class="card">
       <div class="row" style="margin-bottom:12px">
-        <label class="small">Level <select id="p-level">
+        <label class="small">Opponent <select id="p-opp"><option value="pawn">Pawn</option><option value="sf">Stockfish</option></select></label>
+        <label class="small" id="p-level-l">Level <select id="p-level">
           <option value="beginner">Beginner</option><option value="casual">Casual</option><option value="club">Club</option>
           <option value="strong">Strong (pure Pawn)</option><option value="max">Max (Pawn + lookahead)</option></select></label>
+        <label class="small" id="p-depth-l" title="How many moves ahead Stockfish searches (half-moves)">Depth <select id="p-depth">
+          ${[1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20].map((d) => `<option value="${d}">${d}</option>`).join("")}</select></label>
         <label class="small" title="Stop and check before your move is played">Blunder check <select id="p-check">
           <option value="off">Off</option><option value="ask">Ask me to check every move</option><option value="warn">Warn me before a blunder</option></select></label>
       </div>
@@ -623,7 +626,21 @@ routes.play = async (_, params) => {
       <div id="p-hints" class="small" style="margin-top:8px"></div>
     </div></div>`;
   const levelSel = document.getElementById("p-level");
-  levelSel.value = g.level;
+  const oppSel = document.getElementById("p-opp");
+  const depthSel = document.getElementById("p-depth");
+  // g.level is a Pawn level ("club") or "sf:<depth>" for Stockfish.
+  const isSf = (lv) => String(lv).startsWith("sf:");
+  const opponentName = (lv) => (isSf(lv) ? `Stockfish at depth ${lv.slice(3)}` : `Pawn (level ${lv})`);
+  function showLevel() {
+    document.getElementById("p-level-l").hidden = oppSel.value !== "pawn";
+    document.getElementById("p-depth-l").hidden = oppSel.value !== "sf";
+  }
+  const chosenLevel = () => (oppSel.value === "sf" ? `sf:${depthSel.value}` : levelSel.value);
+  oppSel.value = isSf(g.level) ? "sf" : "pawn";
+  levelSel.value = isSf(g.level) ? localStorage.getItem("play-pawn-level") || "club" : g.level;
+  depthSel.value = isSf(g.level) ? g.level.slice(3) : localStorage.getItem("play-sf-depth") || "4";
+  if (!depthSel.value) depthSel.value = "4";
+  showLevel();
   const checkSel = document.getElementById("p-check");
   checkSel.value = localStorage.getItem("bcheck") || "off";
   checkSel.onchange = () => localStorage.setItem("bcheck", checkSel.value);
@@ -645,7 +662,7 @@ routes.play = async (_, params) => {
         start_fen: g.start_fen || null,
         moves: state.moves.slice(0, n),
         kind: "play",
-        title: `A practice game against Pawn (level ${g.level}), playing ${g.color === "w" ? "White" : "Black"}`,
+        title: `A practice game against ${opponentName(g.level)}, playing ${g.color === "w" ? "White" : "Black"}`,
         user_color: g.color,
       },
       label: last,
@@ -673,7 +690,7 @@ routes.play = async (_, params) => {
     ml.innerHTML = html;
     ml.scrollTop = ml.scrollHeight;
     markPly(s.moves.length);
-    let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : "Pawn is thinking…";
+    let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : `${isSf(g.level) ? "Stockfish" : "Pawn"} is thinking…`;
     if (g.over && !s.over) status = `Game over: ${g.overText || "resigned"}`;
     document.getElementById("p-status").textContent = status;
     if (s.over && !g.over) finish(s.result);
@@ -798,7 +815,7 @@ routes.play = async (_, params) => {
 
   async function newGame(color) {
     const fen = document.getElementById("p-fen").value.trim() || null;
-    g = { start_fen: fen, moves: [], color, level: levelSel.value, over: false };
+    g = { start_fen: fen, moves: [], color, level: chosenLevel(), over: false };
     board.setOrientation(color);
     try {
       await sync(false);
@@ -806,7 +823,17 @@ routes.play = async (_, params) => {
     } catch (e) { toast(e.message); }
   }
 
-  levelSel.onchange = () => { g.level = levelSel.value; save(); };
+  // Changing the opponent or its strength applies from the next engine move.
+  const changeLevel = () => {
+    showLevel();
+    localStorage.setItem("play-pawn-level", levelSel.value);
+    localStorage.setItem("play-sf-depth", depthSel.value);
+    g.level = chosenLevel();
+    save();
+  };
+  levelSel.onchange = changeLevel;
+  oppSel.onchange = changeLevel;
+  depthSel.onchange = changeLevel;
   document.getElementById("p-white").onclick = () => newGame("w");
   document.getElementById("p-black").onclick = () => newGame("b");
   document.getElementById("p-flip").onclick = () => board.flip();

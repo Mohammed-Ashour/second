@@ -429,7 +429,7 @@ def drill_suspend(drill_id: int):
 class PlayIn(BaseModel):
     start_fen: str | None = None
     moves: list[str] = []
-    level: str = "strong"
+    level: str = "strong"  # a Pawn level, or "sf:<depth>" to play Stockfish at that depth
     engine_move: bool = False
     evaluate: bool = False  # add a quick Stockfish evaluation (for the win bar)
 
@@ -496,11 +496,30 @@ def _state(b: chess.Board, start_fen: str | None, evaluate: bool = False) -> dic
     }
 
 
+def _sf_depth(level: str) -> int | None:
+    """The depth for a Stockfish opponent ("sf:8"), or None for Pawn."""
+    if not level.startswith("sf:"):
+        return None
+    try:
+        return max(1, min(int(level[3:]), 24))
+    except ValueError:
+        return 8
+
+
 @app.post("/api/play")
 def play(body: PlayIn):
     b = _board(body.start_fen, body.moves)
     if body.engine_move and not b.is_game_over(claim_draw=True):
-        b.push(service.pawn.choose(b, body.level))
+        depth = _sf_depth(body.level)
+        if depth:
+            try:
+                with _interactive_lock:
+                    move = _interactive._engine().play(b, chess.engine.Limit(depth=depth, time=10.0)).move
+            except Exception as e:  # noqa: BLE001
+                raise HTTPException(503, str(e)) from e
+            b.push(move)
+        else:
+            b.push(service.pawn.choose(b, body.level))
     return _state(b, body.start_fen, body.evaluate)
 
 
@@ -586,7 +605,8 @@ def play_save(body: SaveIn):
     if score is not None and body.color == "b":
         score = 1 - score
     gid = f"local:{uuid.uuid4().hex[:12]}"
-    me, bot = "You", f"Pawn ({body.level})"
+    depth = _sf_depth(body.level)
+    me, bot = "You", f"Stockfish (depth {depth})" if depth else f"Pawn ({body.level})"
     start = body.start_fen if body.start_fen and body.start_fen != chess.STARTING_FEN else None
     c = db.connect()
     c.execute(
@@ -602,7 +622,7 @@ def play_save(body: SaveIn):
             result,
             score,
             out.termination.name.lower() if out else "unfinished",
-            "vs Pawn",
+            "vs Stockfish" if depth else "vs Pawn",
             start,
             " ".join(body.moves),
             len(body.moves),

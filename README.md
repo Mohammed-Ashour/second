@@ -39,7 +39,7 @@ comfortably on a laptop or a small VPS.
 | **Study › Saved** | Positions you kept with **★ Save** (on any board page, or a teacher answer), with your notes, and your saved analyses. Any saved position can become a drill |
 | **Practice › Drills** | Your mistakes as puzzles on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct. Mistakes from your last 30 games, repeated ones and your lines stay in the queue; older one-off mistakes are archived, with a switch to include them |
 | **Practice › Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
-| **Practice › Play Pawn** | Play Pawn at five levels from any position. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
+| **Practice › Play** | Play Pawn at five levels, or Stockfish at a depth you choose (1 to 20), from any position. Click a move to look back through the game. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
 | **Review › Games** | Every game, with a review page: evaluation graph, move classifications, best-move arrows and Pawn's one-glance move |
 | **Review › Insights** | **Overview:** the position that costs you most often, your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games. **Repeated mistakes:** positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
 | **Ask the teacher** | On any board page: a chat about the position, answered by a language model through [pi](https://github.com/earendil-works/pi), with Stockfish checking every line. On the Repertoire page it gets your lessons, opening results, habits and lines instead, for questions about what to play. See [The teacher](#the-teacher) |
@@ -156,7 +156,7 @@ The screenshots use 120 public Lichess games of a well-known player as demo data
 | ![Opening explorer](docs/screenshots/openings.png) | ![Repeated mistakes](docs/screenshots/mistakes.png) |
 | **Opening explorer.** Your moves from each position, results, errors, and the engines' view. | **Repeated mistakes.** Positions you keep reaching and keep getting wrong. |
 | ![Drills](docs/screenshots/drills.png) | ![Play Pawn with the blunder check](docs/screenshots/play.png) |
-| **Drills.** Your own mistakes, scheduled for review. | **Play Pawn.** The blunder check stops you before a bad move. |
+| **Drills.** Your own mistakes, scheduled for review. | **Play.** Against Pawn or Stockfish; the blunder check stops you before a bad move. |
 | ![Game review](docs/screenshots/game.png) | ![Save a position](docs/screenshots/save.png) |
 | **Game review.** Evaluation graph, annotations and best moves. | **★ Save.** Keep a position with a note, and make it a drill. |
 | ![Accounts and settings](docs/screenshots/settings.png) | |
