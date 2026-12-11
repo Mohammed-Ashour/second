@@ -85,7 +85,7 @@ export async function visionView(root, params, ctx) {
       </ul></div>
     </div>`;
 
-  const board = new Board(root.querySelector("#vboard"), { coords: false, onSquare: (sq) => click(sq) });
+  const board = new Board(root.querySelector("#vboard"), { coords: false, material: false, onSquare: (sq) => click(sq) });
   const $ = (id) => root.querySelector(`#${id}`);
   $("v-side").value = sidePref;
   $("v-pieces").checked = showPieces;

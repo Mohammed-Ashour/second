@@ -53,6 +53,40 @@ function arrowsSvg(arrows, orientation, circles = []) {
   return `<svg class="arrows" viewBox="0 0 8 8">${parts.join("")}</svg>`;
 }
 
+// Material: what each side has captured, and who is ahead (pawn = 1, knight and bishop = 3, rook = 5, queen = 9).
+const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const FULL_SET = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+export function material(map) {
+  const have = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+  for (const ch of Object.values(map)) {
+    const t = ch.toLowerCase();
+    if (t !== "k") have[ch === t ? "b" : "w"][t]++;
+  }
+  const missing = (c) => {
+    const out = {};
+    let promoted = 0;
+    for (const t of ["n", "b", "r", "q"]) {
+      out[t] = Math.max(0, FULL_SET[t] - have[c][t]);
+      promoted += Math.max(0, have[c][t] - FULL_SET[t]);
+    }
+    out.p = Math.max(0, FULL_SET.p - have[c].p - promoted); // a promoted pawn wasn't captured
+    return out;
+  };
+  const points = (c) => Object.entries(have[c]).reduce((s, [t, n]) => s + VALUE[t] * n, 0);
+  // took.w: the black pieces White has captured.
+  return { took: { w: missing("b"), b: missing("w") }, diff: points("w") - points("b") };
+}
+
+function materialStrip(m, color) {
+  const enemy = color === "w" ? "b" : "w";
+  const groups = ["p", "n", "b", "r", "q"].filter((t) => m.took[color][t]).map((t) =>
+    `<span class="mat-group">${`<img src="/static/pieces/${enemy}${t.toUpperCase()}.svg" alt="">`.repeat(m.took[color][t])}</span>`).join("");
+  const lead = color === "w" ? m.diff : -m.diff;
+  const name = color === "w" ? "White" : "Black";
+  const title = `${name} has captured ${["p", "n", "b", "r", "q"].map((t) => m.took[color][t] ? `${m.took[color][t]} ${{ p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen" }[t]}${m.took[color][t] > 1 ? "s" : ""}` : "").filter(Boolean).join(", ") || "nothing"}${lead > 0 ? `, and is ${lead} up` : ""}`;
+  return `<div class="mat-strip" title="${title}">${groups}${lead > 0 ? `<span class="mat-lead">+${lead}</span>` : ""}</div>`;
+}
+
 // Right-click drawing colours, as on Lichess: plain green, shift red, alt/ctrl blue, shift+alt yellow.
 const DRAW = { g: "#15781b", r: "#b02e28", b: "#2c4c85", y: "#c49a06" };
 function drawColor(e) {
@@ -75,8 +109,9 @@ export function miniBoard(fen, orientation = "w", arrows = [], last = null) {
 }
 
 export class Board {
-  constructor(el, { orientation = "w", onMove = null, onSquare = null, coords = true } = {}) {
+  constructor(el, { orientation = "w", onMove = null, onSquare = null, coords = true, material = true } = {}) {
     this.el = el;
+    this.showMaterial = material; // captured pieces and the material lead, above and below the board
     this.orientation = orientation;
     this.onMove = onMove;
     this.onSquare = onSquare; // trainer mode: report clicked squares instead of moving pieces
@@ -155,8 +190,15 @@ export class Board {
       const hidden = this.drag && this.drag.from === sq && this.drag.moved ? " style=\"opacity:.25\"" : "";
       return `<div class="${cls.join(" ")}" data-sq="${sq}">${fileLabel}${rankLabel}${p ? `<img src="${PIECE_IMG(p)}" alt="" draggable="false"${hidden}>` : ""}</div>`;
     });
-    this.el.innerHTML = `<div class="board">${cells.join("")}${this._overlay()}</div>`;
-    this.boardEl = this.el.firstElementChild;
+    let top = "", bottom = "";
+    if (this.showMaterial) {
+      const m = material(map);
+      const away = this.orientation === "w" ? "b" : "w";
+      top = materialStrip(m, away);
+      bottom = materialStrip(m, this.orientation);
+    }
+    this.el.innerHTML = `${top}<div class="board">${cells.join("")}${this._overlay()}</div>${bottom}`;
+    this.boardEl = this.el.querySelector(".board");
   }
 
   _overlay() {

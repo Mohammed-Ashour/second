@@ -135,7 +135,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
       <div class="row tc-dnav"><button type="button" data-k="first" title="Start">«</button><button type="button" data-k="prev" title="Back">‹</button>
         <button type="button" data-k="next" title="Forward">›</button><button type="button" data-k="last" title="End">»</button>
         <a class="small" data-k="an" href="#">Open in analysis board</a></div>`;
-    const b = new Board(el.querySelector(".tc-dboard"), { orientation: side, coords: false });
+    const b = new Board(el.querySelector(".tc-dboard"), { orientation: side, coords: false, material: false });
     let i = at ?? line.sans.length;
     const show = () => {
       b.set({ fen: line.fens[i], legal: [], movable: null, last: i ? line.ucis[i - 1] : null, arrows: [] });
