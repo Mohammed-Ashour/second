@@ -91,12 +91,10 @@ let cleanup = null;
 // ------------------------------------------------------------------ teacher
 // Pages with a board register a provider: () => ({ context, label, showMove }). See teacher.js.
 let teacherProvider = null;
-function setTeacher(fn) {
+function setTeacher(fn, { save = true } = {}) {
   teacherProvider = fn;
-  for (const id of ["teacher-btn", "save-btn"]) {
-    const b = document.getElementById(id);
-    if (b) b.hidden = !fn;
-  }
+  document.getElementById("teacher-btn").hidden = !fn;
+  document.getElementById("save-btn").hidden = !fn || !save;
 }
 async function openTeacher() {
   const m = await import("./teacher.js");
@@ -1067,6 +1065,18 @@ routes.repertoire = async () => {
         : `<div class="empty small">No saved lines yet. Learn one above, or open the <a href="#/analysis">analysis board</a>, explore a line and press “Train this line”.</div>`}
     </div></div>`;
   useTagFilter(document.getElementById("rep-root"), "rep-tags");
+  // No board here: the teacher gets the repertoire itself (lessons, your openings, habits, lines) from the server.
+  setTeacher(() => ({
+    context: { fen: START, kind: "repertoire", title: "lessons, your openings, habits and lines", user_color: null },
+    label: "Your repertoire",
+    quick: [
+      "Which openings should I focus on, based on my games?",
+      "Suggest a low-theory repertoire for me as Black.",
+      "Which of my opening habits costs me most, and how do I fix it?",
+      "Which lesson should I learn next?",
+      "Do my White and Black openings fit together?",
+    ],
+  }), { save: false });
   $view.querySelectorAll("[data-learn]").forEach((b) => (b.onclick = async () => {
     const l = r.leaks.find((x) => x.epd === b.dataset.learn);
     const name = `${openingName(l.opening) || "Opening"}: ${l.line_san[l.line_san.length - 1]} on move ${l.move_no}`;

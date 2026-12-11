@@ -119,8 +119,13 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
       <p>It follows the board: move to another position and ask again in the same chat.</p></div>`;
   }
 
+  let quickKey = null;
   function quick() {
-    $("tc-quick").innerHTML = QUICK.map((q) => `<button type="button" class="ghost">${esc(q)}</button>`).join("");
+    const p = provider();
+    const list = (p && p.quick) || QUICK;
+    if (list.join("|") === quickKey) return;
+    quickKey = list.join("|");
+    $("tc-quick").innerHTML = list.map((q) => `<button type="button" class="ghost">${esc(q)}</button>`).join("");
     $("tc-quick").querySelectorAll("button").forEach((b) => (b.onclick = () => send(b.textContent)));
   }
 
@@ -130,6 +135,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   }
 
   function refreshAbout() {
+    quick();
     const p = provider();
     $("tc-about").innerHTML = p
       ? `<span class="small">About:</span> ${p.label ? `<b>${p.label}</b>` : "the current position"}${p.context.title ? ` <span class="small">· ${esc(p.context.title)}</span>` : ""}`

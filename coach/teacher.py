@@ -67,7 +67,9 @@ When you explain a tactic (a capture, fork, pin or recapture), it must appear in
 quoting centipawns, unless asked.
 - Write moves in standard algebraic notation with move numbers, like 14...Nf6 or 15.Bxe5.
 - Be concise: usually under 200 words, short paragraphs or bullets. Go deeper only when asked.
-- End with one practical takeaway when it helps."""
+- End with one practical takeaway when it helps.
+- From the Repertoire page you get a "Repertoire" section instead of a board: answer about openings and the player's \
+choices, ground advice in their own numbers, and recommend lessons from the list when one fits."""
 
 
 # ------------------------------------------------------------------------------ models (via pi)
@@ -313,8 +315,60 @@ class ContextIn(BaseModel):
     note: str = ""  # anything else the page knows: a lesson note, the drill's theme
 
 
+def _repertoire_section() -> str:
+    """Sent instead of a board from the Repertoire page: the lessons, how the player's openings go, the opening
+    habits to fix and the saved lines. Opening names only, never player names."""
+    from coach import queries, training
+
+    side = lambda c: "White" if c == "w" else "Black"  # noqa: E731
+    out = [
+        "## Repertoire",
+        "The player is asking about their opening repertoire, not one position. The board is the starting position: "
+        "give lines from move 1 (like 1.d4 d5 2.Bf4) and check them with the `stockfish` tool, moves from the start.",
+        "",
+        "### Opening lessons in the app",
+        "(added = chapters the player is training; reached = their games that entered the lesson; left book = times "
+        "a game left the lesson's moves)",
+    ]
+    for ls in training.lessons():
+        full = next(x for x in LESSONS if x["id"] == ls["id"])
+        chapters = "; ".join(c["title"] for c in full["chapters"])
+        stats = f"added {ls['added']}/{ls['chapters']}, trained {ls['trained']}"
+        if ls["reached"]:
+            stats += f", reached in {ls['reached']} games, score {round((ls['score'] or 0) * 100)}%, left book {ls['left_book']}"
+        out.append(f"- As {side(ls['side'])}: {ls['title']} [{', '.join(ls['tags'])}] ({stats}). Chapters: {chapters}")
+    ops = queries.openings()
+    for c in ("w", "b"):
+        mine = [o for o in ops if o["user_color"] == c][:10]
+        if mine:
+            out += ["", f"### Openings the player reaches as {side(c)} (most played first)"]
+            for o in mine:
+                out.append(
+                    f"- {o['opening']}: {o['games']} games, score {round((o['score'] or 0) * 100)}%"
+                    + (f", early errors {o['early_errors']} (around move {o['avg_error_move']})" if o["early_errors"] else "")
+                )
+    r = training.repertoire()
+    if r["leaks"]:
+        out += ["", "### Opening habits to fix (positions they keep getting wrong; the last move is Stockfish's)"]
+        for lk in r["leaks"]:
+            played = ", ".join(f"{p['san']} ({p['count']}x)" for p in lk["played"])
+            b = chess.Board()
+            out.append(
+                f"- As {side(lk['side'])}: {_numbered(b, [chess.Move.from_uci(u) for u in lk['line']])} "
+                f"- wrong {lk['missed']} of {lk['reached']} times, they played {played}"
+            )
+    if r["lines"]:
+        out += ["", "### Lines the player saved to train"]
+        for ln in r["lines"][:25]:
+            moves = " ".join(ln["san"][:12]) + (" …" if len(ln["san"]) > 12 else "")
+            out.append(f"- As {side(ln['side'])}: {ln['name']}: {moves} (runs {ln['reps']})")
+    return "\n".join(out)
+
+
 def describe(ctx: ContextIn, known: set[str]) -> str:
     """The "Position" section sent with a question about a new position."""
+    if ctx.kind == "repertoire":
+        return _repertoire_section()
     try:
         b = chess.Board(ctx.fen)
     except ValueError as e:
@@ -644,7 +698,12 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
     yield _sse({"t": "chat", "chat": cid, "title": chat["title"]})
     prompt = q
     if fresh:
-        yield _sse({"t": "status", "text": "Looking at the position with Stockfish…"})
+        yield _sse(
+            {
+                "t": "status",
+                "text": "Reading your repertoire…" if ctx.kind == "repertoire" else "Looking at the position with Stockfish…",
+            }
+        )
         try:
             prompt = describe(ctx, known) + "\n\n## Question\n" + q
         except Exception as e:  # noqa: BLE001
