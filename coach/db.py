@@ -101,6 +101,32 @@ CREATE INDEX IF NOT EXISTS drills_due ON drills(suspended, due_at);
 
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 
+-- Teacher chats: questions about a position, answered by a language model (through pi) that checks lines with Stockfish.
+CREATE TABLE IF NOT EXISTS teacher_chats (
+    id TEXT PRIMARY KEY,                -- also the pi session id
+    title TEXT NOT NULL,
+    epd TEXT NOT NULL,                  -- the position the chat started from
+    fen TEXT NOT NULL,                  -- the position it's about now (follows the board)
+    context TEXT,                       -- JSON: the page's context for the current position
+    known TEXT NOT NULL DEFAULT '[]',   -- JSON: moves Stockfish or the board vouched for in this chat
+    model TEXT NOT NULL,
+    cost REAL NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS teacher_chats_epd ON teacher_chats(epd);
+CREATE TABLE IF NOT EXISTS teacher_messages (
+    id INTEGER PRIMARY KEY,
+    chat_id TEXT NOT NULL REFERENCES teacher_chats(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,                 -- user | assistant
+    content TEXT NOT NULL,
+    fen TEXT,
+    model TEXT,
+    checks TEXT,                        -- JSON: [{san, ok, uci}] for the moves in an answer
+    cost REAL NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
 -- Lines you saved from the analysis board or the repertoire page, trained move by move.
 CREATE TABLE IF NOT EXISTS lines (
     id INTEGER PRIMARY KEY,
@@ -178,6 +204,9 @@ DEFAULT_SETTINGS = {
     "lichess_token": "",
     "stockfish_path": "",
     "pgn_names": "",  # comma separated: your name(s) in imported PGN files
+    "teacher_model": "opencode-go/deepseek-v4.1-flash",  # pi model: provider/id
+    "teacher_thinking": "low",  # pi thinking level: off, minimal, low, medium, high
+    "teacher_daily_cap": "150",  # questions per day
 }
 
 _local = threading.local()

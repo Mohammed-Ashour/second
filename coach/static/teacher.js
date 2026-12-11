@@ -1,0 +1,308 @@
+// The teacher panel: a chat about the position on the current page.
+// Pages register a provider with setTeacher(() => ({ context, label, showMove })); the panel asks it for the
+// position whenever you send a question, so the chat follows the board. Answers stream from /api/teacher/ask.
+
+let T = null; // the panel, once built
+
+export function openTeacher(ctx) {
+  if (!T) T = build(ctx);
+  T.open();
+  return T;
+}
+
+export function refreshTeacher() {
+  if (T && T.isOpen()) T.refreshAbout();
+}
+
+function build({ api, esc, san, toast, getProvider }) {
+  const el = document.createElement("aside");
+  el.id = "teacher";
+  el.setAttribute("aria-label", "Teacher");
+  el.innerHTML = `
+    <div class="tc-head">
+      <b>Teacher</b>
+      <select id="tc-model" title="Which model answers. You can switch in the middle of a chat."></select>
+      <button class="ghost tc-icon" id="tc-hist" title="Past chats">History</button>
+      <button class="ghost tc-icon" id="tc-new" title="Start a new chat">New</button>
+      <button class="ghost tc-icon" id="tc-close" title="Close (Esc)" aria-label="Close">✕</button>
+    </div>
+    <div class="tc-about" id="tc-about"></div>
+    <div class="tc-hist" id="tc-histlist" hidden></div>
+    <div class="tc-msgs" id="tc-msgs"></div>
+    <div class="tc-quick" id="tc-quick"></div>
+    <form class="tc-input" id="tc-form">
+      <textarea id="tc-q" rows="2" placeholder="Ask about this position… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button class="primary" id="tc-send">Ask</button>
+    </form>
+    <div class="tc-foot small" id="tc-foot"></div>`;
+  document.body.appendChild(el);
+  const $ = (id) => el.querySelector(`#${id}`);
+
+  let status = null;
+  let chatId = sessionStorage.getItem("teacher-chat") || null;
+  let busy = false;
+  let abort = null;
+
+  const QUICK = [
+    "Why was the last move good or bad?",
+    "What's the plan here for both sides?",
+    "What should I play here, and why?",
+    "What are the threats right now?",
+    "What should I remember from this position?",
+  ];
+
+  // ---------------------------------------------------------------- rendering
+  function md(text, checks) {
+    const map = new Map((checks || []).map((c) => [c.san, c]));
+    const inline = (s) => {
+      let h = esc(s)
+        .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+        .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<i>$2</i>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>");
+      // Moves: piece moves, captures, castling; bare pawn moves only after a move number.
+      h = h.replace(/(\d+\.(?:\.\.)?\s?|\d+…\s?)?((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8]=[QRBN]|O-O-O|O-O)[+#]?)|(\d+\.(?:\.\.)?\s?|\d+…\s?)([a-h][1-8][+#]?)(?![\w])/g,
+        (all, n1, m1, n2, m2) => {
+          const num = n1 || n2 || "", mv = m1 || m2, c = map.get(mv.replace(/[+#]$/, ""));
+          if (!c) return all;
+          const cls = c.ok ? "ok" : "warn";
+          const title = c.ok ? (c.uci ? "Checked. Click to show it on the board" : "Checked by Stockfish or the game") : "Not checked by Stockfish: treat with care";
+          return `${num}<span class="tmove ${cls}"${c.uci ? ` data-uci="${c.uci}"` : ""} title="${title}">${san(mv)}</span>`;
+        });
+      return h;
+    };
+    const out = [];
+    let list = null;
+    for (const raw of String(text || "").split("\n")) {
+      const line = raw.trimEnd();
+      const li = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
+      if (li && !/^\s*\d+\.\.\./.test(line) && !/^\s*\d+\.[KQRBNa-h]/.test(line.trim())) {
+        if (!list) { list = []; }
+        list.push(`<li>${inline(li[1])}</li>`);
+        continue;
+      }
+      if (list) { out.push(`<ul>${list.join("")}</ul>`); list = null; }
+      const hd = /^#{1,4}\s+(.*)$/.exec(line);
+      if (hd) out.push(`<h4>${inline(hd[1])}</h4>`);
+      else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+    }
+    if (list) out.push(`<ul>${list.join("")}</ul>`);
+    return out.join("");
+  }
+
+  const cost = (c) => (c ? `$${c < 0.01 ? c.toFixed(4) : c.toFixed(3)}` : "");
+  const short = (m) => String(m || "").split("/").pop();
+
+  function msgHtml(m) {
+    if (m.role === "user") return `<div class="tc-msg user"><div>${esc(m.content)}</div></div>`;
+    const warn = (m.checks || []).some((c) => !c.ok);
+    return `<div class="tc-msg bot"><div class="tc-body">${md(m.content, m.checks)}</div>
+      <div class="tc-meta small">${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${warn ? ` · <span class="tmove warn">underlined</span> moves weren't checked by Stockfish` : ""}</div></div>`;
+  }
+
+  function scrollDown() { const box = $("tc-msgs"); box.scrollTop = box.scrollHeight; }
+
+  function empty() {
+    $("tc-msgs").innerHTML = `<div class="tc-empty small">
+      <p>Ask anything about the position on the board: why a move is good or bad, what the plan is, what to remember.</p>
+      <p>The board, Stockfish's lines and your move are sent with every question, and the teacher checks new lines with Stockfish before talking about them. Moves it didn't check are underlined in orange.</p>
+      <p>It follows the board: move to another position and ask again in the same chat.</p></div>`;
+  }
+
+  function quick() {
+    $("tc-quick").innerHTML = QUICK.map((q) => `<button type="button" class="ghost">${esc(q)}</button>`).join("");
+    $("tc-quick").querySelectorAll("button").forEach((b) => (b.onclick = () => send(b.textContent)));
+  }
+
+  function provider() {
+    const p = getProvider();
+    return p ? p() : null;
+  }
+
+  function refreshAbout() {
+    const p = provider();
+    $("tc-about").innerHTML = p
+      ? `<span class="small">About:</span> ${p.label ? `<b>${p.label}</b>` : "the current position"}${p.context.title ? ` <span class="small">· ${esc(p.context.title)}</span>` : ""}`
+      : `<span class="small">This page has no board. Open a game, a lesson, the analysis board or a drill to ask about a position.</span>`;
+    $("tc-send").disabled = busy || !p;
+    $("tc-q").disabled = !p;
+  }
+
+  function foot() {
+    if (!status) return;
+    const t = status.today || {};
+    $("tc-foot").textContent = `Today: ${t.answers || 0} answer${t.answers === 1 ? "" : "s"}${t.cost ? `, ${cost(t.cost)}` : ""}${status.cap ? ` (limit ${status.cap})` : ""}. Through pi.`;
+  }
+
+  // ---------------------------------------------------------------- data
+  async function loadStatus() {
+    status = await api("/api/teacher/status");
+    const sel = $("tc-model");
+    if (!status.ready) {
+      sel.innerHTML = `<option>unavailable</option>`;
+      $("tc-msgs").innerHTML = `<div class="tc-empty small"><p>${esc(status.reason || "pi has no models available. Log in with `pi auth login opencode-go` on the server.")}</p></div>`;
+      return;
+    }
+    const groups = {};
+    for (const m of status.models) (groups[m.provider] ||= []).push(m);
+    const want = localStorage.getItem("teacher-model") || status.model;
+    sel.innerHTML = Object.entries(groups).map(([p, ms]) => `<optgroup label="${esc(p)}">${ms.map((m) => `<option value="${esc(m.id)}"${m.id === want ? " selected" : ""}>${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
+    if (!status.models.some((m) => m.id === want)) sel.value = status.model;
+    foot();
+  }
+
+  async function loadChat(id) {
+    chatId = id;
+    sessionStorage.setItem("teacher-chat", id);
+    try {
+      const c = await api(`/api/teacher/chats/${encodeURIComponent(id)}`);
+      $("tc-msgs").innerHTML = c.messages.length ? c.messages.map(msgHtml).join("") : "";
+      if (!c.messages.length) empty();
+      scrollDown();
+    } catch {
+      chatId = null;
+      sessionStorage.removeItem("teacher-chat");
+      empty();
+    }
+  }
+
+  async function showHistory() {
+    const box = $("tc-histlist");
+    if (!box.hidden) { box.hidden = true; return; }
+    const p = provider();
+    const rows = await api(`/api/teacher/chats?fen=${encodeURIComponent(p ? p.context.fen : "")}`);
+    box.innerHTML = rows.length
+      ? rows.map((r) => `<div class="tc-hrow${r.id === chatId ? " on" : ""}" data-id="${esc(r.id)}"><div><b>${esc(r.title)}</b>
+          <div class="small">${r.here ? "<span class=\"tag win\">this position</span> " : ""}${new Date(r.updated_at * 1000).toLocaleString()} · ${esc(short(r.model))}${r.cost ? ` · ${cost(r.cost)}` : ""}</div></div>
+          <button class="ghost tc-icon" data-del="${esc(r.id)}" title="Delete">✕</button></div>`).join("")
+      : `<p class="small">No chats yet.</p>`;
+    box.hidden = false;
+    box.querySelectorAll(".tc-hrow").forEach((r) => (r.onclick = (e) => {
+      if (e.target.closest("[data-del]")) return;
+      box.hidden = true;
+      loadChat(r.dataset.id);
+    }));
+    box.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+      await api(`/api/teacher/chats/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
+      if (b.dataset.del === chatId) newChat();
+      box.hidden = true;
+      showHistory();
+    }));
+  }
+
+  function newChat() {
+    if (abort) abort.abort();
+    chatId = null;
+    sessionStorage.removeItem("teacher-chat");
+    empty();
+  }
+
+  // ---------------------------------------------------------------- asking
+  async function send(question) {
+    const q = (question ?? $("tc-q").value).trim();
+    const p = provider();
+    if (!q || busy || !p) return;
+    if (!status || !status.ready) { toast("The teacher isn't available."); return; }
+    busy = true;
+    $("tc-send").disabled = true;
+    $("tc-q").value = "";
+    $("tc-histlist").hidden = true;
+    const box = $("tc-msgs");
+    if (box.querySelector(".tc-empty")) box.innerHTML = "";
+    box.insertAdjacentHTML("beforeend", msgHtml({ role: "user", content: q }));
+    box.insertAdjacentHTML("beforeend", `<div class="tc-msg bot live"><div class="tc-status small">Starting…</div><div class="tc-body"></div></div>`);
+    const live = box.lastElementChild;
+    scrollDown();
+    let text = "";
+    const model = $("tc-model").value;
+    localStorage.setItem("teacher-model", model);
+    abort = new AbortController();
+    try {
+      const r = await fetch("/api/teacher/ask", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chat: chatId, question: q, model, context: p.context }),
+        signal: abort.signal,
+      });
+      if (!r.ok) {
+        let msg = r.statusText;
+        try { msg = (await r.json()).detail || msg; } catch { /* not JSON */ }
+        throw new Error(msg);
+      }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const chunk = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          if (!chunk.startsWith("data: ")) continue;
+          const e = JSON.parse(chunk.slice(6));
+          if (e.t === "chat") { chatId = e.chat; sessionStorage.setItem("teacher-chat", chatId); }
+          else if (e.t === "status" || e.t === "tool") live.querySelector(".tc-status").textContent = e.text;
+          else if (e.t === "delta") { text += e.text; live.querySelector(".tc-body").innerHTML = md(text); live.querySelector(".tc-status").textContent = ""; scrollDown(); }
+          else if (e.t === "block_end") text += "\n\n";
+          else if (e.t === "error") live.insertAdjacentHTML("beforeend", `<p class="tc-err small">${esc(e.text)}</p>`);
+          else if (e.t === "done") {
+            if (e.text) {
+              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost });
+            } else {
+              live.classList.remove("live");
+              live.querySelector(".tc-status").textContent = "";
+            }
+            if (status) { status.today = e.today; foot(); }
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") live.insertAdjacentHTML("beforeend", `<p class="tc-err small">${esc(err.message)}</p>`);
+      const st = live.querySelector(".tc-status");
+      if (st) st.textContent = "";
+    } finally {
+      busy = false;
+      abort = null;
+      refreshAbout();
+      scrollDown();
+    }
+  }
+
+  // ---------------------------------------------------------------- events
+  $("tc-form").onsubmit = (e) => { e.preventDefault(); send(); };
+  $("tc-q").addEventListener("keydown", (e) => {
+    e.stopPropagation(); // keep the board's arrow-key shortcuts out of the text box
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+    if (e.key === "Escape") close();
+  });
+  $("tc-close").onclick = () => close();
+  $("tc-new").onclick = () => newChat();
+  $("tc-hist").onclick = () => showHistory();
+  $("tc-msgs").addEventListener("click", (e) => {
+    const m = e.target.closest(".tmove[data-uci]");
+    if (!m) return;
+    const p = provider();
+    if (p && p.showMove) p.showMove(m.dataset.uci);
+  });
+
+  let timer = null;
+  function open() {
+    el.classList.add("open");
+    document.body.classList.add("teacher-open");
+    refreshAbout();
+    clearInterval(timer);
+    timer = setInterval(refreshAbout, 1000); // the board can change under the panel
+    if (!status) loadStatus().then(() => (chatId ? loadChat(chatId) : empty())).catch((e) => toast(e.message));
+    else api("/api/teacher/status").then((s) => { status = s; foot(); }).catch(() => {});
+    setTimeout(() => $("tc-q").focus(), 50);
+  }
+  function close() {
+    el.classList.remove("open");
+    document.body.classList.remove("teacher-open");
+    clearInterval(timer);
+    document.getElementById("teacher-btn")?.focus();
+  }
+  quick();
+  return { open, close, refreshAbout, isOpen: () => el.classList.contains("open") };
+}

@@ -87,8 +87,30 @@ pollStatus();
 // ------------------------------------------------------------------ router
 const routes = {};
 let cleanup = null;
+
+// ------------------------------------------------------------------ teacher
+// Pages with a board register a provider: () => ({ context, label, showMove }). See teacher.js.
+let teacherProvider = null;
+function setTeacher(fn) {
+  teacherProvider = fn;
+  const b = document.getElementById("teacher-btn");
+  if (b) b.hidden = !fn;
+}
+async function openTeacher() {
+  const m = await import("./teacher.js");
+  m.openTeacher({ api, esc, san, toast, getProvider: () => teacherProvider });
+}
+document.getElementById("teacher-btn").onclick = () => openTeacher();
+// "Ask the teacher" label for a ply: 1.e4 / 1…e5, counting from the start FEN.
+function plyLabel(startFen, ply, sanText) {
+  const f = (startFen || START).split(" ");
+  const abs = (Math.max(1, +f[5] || 1) - 1) * 2 + (f[1] === "b" ? 1 : 0) + ply;
+  return `${Math.floor(abs / 2) + 1}${abs % 2 === 0 ? "." : "…"}${san(sanText)}`;
+}
+
 function route() {
   if (cleanup) { cleanup(); cleanup = null; }
+  setTeacher(null);
   const [path, query] = location.hash.slice(1).split("?");
   const parts = (path || "/").split("/").filter(Boolean);
   const name = parts[0] || (location.hash ? "dashboard" : "today");
@@ -274,6 +296,11 @@ routes.openings = async (_, params) => {
     const st = await post("/api/play", { moves: path.map((p) => p.uci) }).catch(() => null);
     if (!st) { path = []; return load(); }
     path.forEach((p, i) => (p.san = st.san[i]));
+    setTeacher(() => ({
+      context: { fen: st.fen, moves: path.map((p) => p.uci), kind: "explorer", title: "Opening explorer: a position from the player's own games", user_color: color },
+      label: path.length ? `After ${plyLabel(null, path.length - 1, path[path.length - 1].san)}` : "Starting position",
+      showMove: (uci) => board.setArrows([{ uci, color: YOURS }]),
+    }));
     const t = await api(`/api/tree?${qs({ fen: st.fen, color })}`);
     const best = t.position?.sf_best;
     const mine = t.moves.filter((m) => m.by_user)[0];
@@ -425,6 +452,7 @@ routes.drills = async (_, params) => {
       return;
     }
     const turn = drill.fen.split(" ")[1];
+    setTeacher(null); // no hints while you're solving: the teacher appears once you've answered
     board.setOrientation(turn);
     board.set({ fen: drill.fen, legal: drill.legal, movable: turn, last: null, arrows: [] });
     board.setCheck(false);
@@ -479,6 +507,20 @@ routes.drills = async (_, params) => {
         <a href="#/play?fen=${encodeURIComponent(drill.fen)}&color=${drill.fen.split(" ")[1]}"><button>Play it out vs Pawn</button></a>
         <a href="#/analysis?fen=${encodeURIComponent(drill.fen)}"><button class="ghost">Analyse</button></a></div>`;
       document.getElementById("d-actions").style.display = "none";
+      const d = drill;
+      const want = d.source === "line" && r.line_move_san ? r.line_move_san : r.best_san;
+      setTeacher(() => ({
+        context: {
+          fen: d.fen,
+          played: d.played || null,
+          kind: "drill",
+          title: d.source === "line" && !d.game ? "A drill from the player's saved opening line" : "A drill: a position from one of the player's games where they went wrong",
+          user_color: d.fen.split(" ")[1],
+          note: `The drill's answer is ${want}. The player ${giveUp ? "gave up" : r.correct ? "got it right" : "got it wrong"}.${d.played ? " The move under \"played\" is what they played in the actual game." : ""}${d.motif_label ? ` The app's label for the original mistake: ${d.motif_label}.` : ""}`,
+        },
+        label: `Drill: ${d.fen.split(" ")[1] === "w" ? "White" : "Black"} to move`,
+        showMove: (m) => board.setArrows([{ uci: m, color: YOURS }]),
+      }));
       document.getElementById("d-next").onclick = advance;
       document.getElementById("d-next").focus();
       pollStatus();
@@ -722,6 +764,13 @@ routes.game = async ([id]) => {
       ${g.analysed === 1 ? `<p class="small">Your accuracy was ${fx(g.accuracy)}, with <span class="c-inaccuracy">${g.n_inaccuracy} ?! inaccuracies</span>, <span class="c-mistake">${g.n_mistake} ? mistakes</span> and <span class="c-blunder">${g.n_blunder} ?? blunders</span>.</p>`
         : `<p class="small">${g.analysed === -1 ? "Analysis failed." : "Analysis pending: this page will show evaluations once the game is analysed."}</p>`}</div></div>`;
   const board = new Board(document.getElementById("gboard"), { orientation: g.user_color });
+  let curFen = startFen;
+  const gameTitle = `Your ${tcName(g.time_class) || ""} game as ${g.user_color === "w" ? "White" : "Black"}${g.user_score != null ? `, which you ${g.user_score === 1 ? "won" : g.user_score === 0 ? "lost" : "drew"}` : ""}${g.opening ? ` (${g.opening})` : ""}`;
+  setTeacher(() => ({
+    context: { fen: curFen, start_fen: g.start_fen, moves: g.moves.split(" ").slice(0, cur), kind: "game", title: gameTitle, user_color: g.user_color },
+    label: cur ? `After ${plyLabel(g.start_fen, cur - 1, moves[cur - 1].san)}${moves[cur - 1].by_user ? " (your move)" : ""}` : "Starting position",
+    showMove: (uci) => board.setArrows([{ uci, color: YOURS }]),
+  }));
   const wp = [...moves.map((m) => m.wp_white), g.final_wp_white];
   const marks = moves.map((m, i) => (m.by_user && CLASS_SYM[m.class] ? { i: i + 1, color: `var(--${m.class === "inaccuracy" ? "inacc" : m.class === "mistake" ? "mist" : "blun"})` } : null)).filter(Boolean);
   const fenAt = (i) => (i < moves.length ? moves[i].fen : null);
@@ -735,6 +784,7 @@ routes.game = async ([id]) => {
       fen = finalFen;
     }
     if (cur === 0 && !moves.length) fen = startFen;
+    curFen = fen;
     const prev = cur > 0 ? moves[cur - 1] : null;
     const nextMv = cur < moves.length ? moves[cur] : null;
     const arrows = [];
@@ -1041,6 +1091,24 @@ routes.lesson = async ([id], params) => {
       <div class="row" style="margin-top:16px" id="ls-actions"></div>
     </div></div>`;
   const board = new Board(document.getElementById("lsboard"), { orientation: side });
+  setTeacher(() => {
+    const ch = L.chapters[ci];
+    const plies = ch.plies;
+    const cur = pos ? plies[pos - 1] : null;
+    return {
+      context: {
+        fen: pos < plies.length ? plies[pos].fen : ch.final_fen,
+        moves: plies.slice(0, pos).map((p) => p.uci),
+        played: pos < plies.length ? plies[pos].uci : null,
+        kind: "lesson",
+        title: `Opening lesson "${L.title}", chapter "${ch.title}"`,
+        user_color: side,
+        note: cur && cur.note ? `The lesson's note on ${cur.label}: ${cur.note}` : "",
+      },
+      label: cur ? `After ${moveNo(cur.label)}${san(cur.san)}` : "Starting position",
+      showMove: (uci) => board.setArrows([{ uci, color: YOURS }]),
+    };
+  });
   document.getElementById("ls-tags").onclick = (e) => {
     const b = e.target.closest("[data-tag]");
     if (!b) return;
@@ -1157,7 +1225,12 @@ routes.line = async ([id]) => {
     board.set({ fen: L.final_fen, legal: [], movable: null, last: plies.length ? plies[plies.length - 1].uci : null, arrows: [] });
     status(mistakes ? `Line complete, with ${mistakes} slip${mistakes === 1 ? "" : "s"}.` : "Line complete with no mistakes.");
     document.getElementById("l-fb").innerHTML = `<div class="row" style="margin-top:6px"><button class="primary" id="l-again">Again</button></div>`;
-    document.getElementById("l-again").onclick = () => { i = 0; mistakes = 0; step(); };
+    document.getElementById("l-again").onclick = () => { i = 0; mistakes = 0; setTeacher(null); step(); };
+    setTeacher(() => ({
+      context: { fen: L.final_fen, start_fen: L.start_fen, moves: plies.map((p) => p.uci), kind: "line", title: `The player's repertoire line "${L.name}", just trained to the end`, user_color: L.side },
+      label: `End of “${esc(L.name)}”`,
+      showMove: (uci) => board.setArrows([{ uci, color: YOURS }]),
+    }));
     try { await post(`/api/lines/${id}/result`, { mistakes }); pollStatus(); } catch { /* offline */ }
   }
 
@@ -1182,7 +1255,7 @@ routes.vision = async (_, params) => {
 // ------------------------------------------------------------------ analysis board (coach/static/analysis.js)
 routes.analysis = async (parts, params) => {
   const { analysisView } = await import("./analysis.js");
-  const ctx = { api, post, esc, san, toast, pct, Board, BEST, YOURS, BAD };
+  const ctx = { api, post, esc, san, toast, pct, Board, BEST, YOURS, BAD, setTeacher, START };
   const stop = await analysisView($view, parts, params, ctx);
   cleanup = typeof stop === "function" ? stop : null;
 };
@@ -1243,7 +1316,30 @@ routes.settings = async () => {
         <div class="help">Optional. Create one at lichess.org/account/oauth/token with no scopes.</div>
         <span></span><div><button class="primary" id="s-save">Save settings</button></div>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Teacher</h2>
+      <div class="form">
+        <label>Status</label><div class="small" id="t-status">Checking pi…</div>
+        <label>Default model</label><select data-s="teacher_model" id="t-model"><option value="${esc(s.teacher_model)}">${esc(s.teacher_model)}</option></select>
+        <div class="help">The model the teacher uses unless you pick another in the panel. Models come from the <code>pi</code> agent: every provider you're logged in to with <code>pi auth login</code>.</div>
+        <label>Thinking</label><select data-s="teacher_thinking">${["off", "minimal", "low", "medium", "high"].map((t) => `<option ${s.teacher_thinking === t ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <div class="help">More thinking is slower and costs more, and usually explains better. Low is a good default.</div>
+        <label>Answers per day</label><input data-s="teacher_daily_cap" type="number" min="0" value="${esc(s.teacher_daily_cap)}">
+        <div class="help">A spending guard: the teacher stops answering after this many answers a day. 0 = no limit.</div>
+        <span></span><div><button class="primary" id="t-save">Save settings</button></div>
+      </div>
     </div>`;
+  api("/api/teacher/status").then((t) => {
+    document.getElementById("t-status").innerHTML = t.ready
+      ? `Ready through <code>pi</code>: ${t.models.length} models. Today: ${t.today.answers} answer${t.today.answers === 1 ? "" : "s"}${t.today.cost ? `, $${t.today.cost.toFixed(4)}` : ""}.`
+      : `<span class="c-blunder">${esc(t.reason || "pi has no models. Run pi auth login opencode-go on the server.")}</span>`;
+    const sel = document.getElementById("t-model");
+    if (t.models.length) {
+      const groups = {};
+      for (const m of t.models) (groups[m.provider] ||= []).push(m);
+      sel.innerHTML = Object.entries(groups).map(([p, ms]) => `<optgroup label="${esc(p)}">${ms.map((m) => `<option value="${esc(m.id)}"${m.id === t.model ? " selected" : ""}>${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
+    }
+  }).catch(() => { document.getElementById("t-status").textContent = "Couldn't reach the teacher."; });
   const pText = document.getElementById("p-text"), pDrop = document.getElementById("p-drop");
   const readFiles = async (files) => {
     const texts = await Promise.all([...files].map((f) => f.text()));
@@ -1291,6 +1387,7 @@ routes.settings = async () => {
   });
   const sa = document.getElementById("a-syncall");
   if (sa) sa.onclick = async () => { const r = await post("/api/sync", {}); toast(r.started ? "Sync started." : r.message); };
+  document.getElementById("t-save").onclick = () => document.getElementById("s-save").click();
   document.getElementById("s-save").onclick = async () => {
     const body = {};
     $view.querySelectorAll("[data-s]").forEach((i) => (body[i.dataset.s] = i.value));

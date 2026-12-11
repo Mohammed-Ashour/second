@@ -1,0 +1,710 @@
+"""The teacher: ask a language model about the position on the board.
+
+The model runs through the `pi` agent CLI, which handles providers, logins and chat history (one pi session per
+chat), so models can be switched mid-chat. The app supplies the chess: every question about a new position carries
+a description of the board, Stockfish's lines and the move you played, and a pi extension gives the model a
+`stockfish` tool that calls back into the app to check any line it wants to talk about. Moves in an answer that
+neither Stockfish nor the board vouched for are flagged in the UI.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from datetime import date, datetime
+from pathlib import Path
+
+import chess
+import chess.engine
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from coach import db
+from coach.analysis import classify, cp_to_wp
+from coach.lessons import LESSONS, chapter_plies
+from coach.motifs import MOTIFS, classify_error
+
+router = APIRouter(prefix="/api/teacher")
+
+EXTENSION = Path(__file__).parent / "teacher_ext.ts"
+SESSIONS = db.DB_PATH.parent / "teacher"
+TOKEN = secrets.token_hex(16)  # the pi extension proves it was started by this process
+DEPTH = 16
+TIMEOUT = 240  # seconds for one answer, tool calls included
+THINKING = ("off", "minimal", "low", "medium", "high")
+PIECE_NAMES = {
+    chess.PAWN: "pawn",
+    chess.KNIGHT: "knight",
+    chess.BISHOP: "bishop",
+    chess.ROOK: "rook",
+    chess.QUEEN: "queen",
+    chess.KING: "king",
+}
+VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 100}
+
+SYSTEM = """You are a friendly, honest chess coach inside Pawn Coach, a training app. You are talking to a club player \
+about a position on their board. Help them understand the ideas: plans, pawn structure, piece activity, king safety, \
+tactics and what to remember next time.
+
+Rules:
+- The facts come from the app. Each question about a new position starts with a "Position" section: the board, \
+Stockfish's analysis and, when relevant, the move the player made there. Trust it over your own reading of the board.
+- Never invent variations. Before you claim anything concrete about a move or line that isn't already in the Stockfish \
+data, check it with the `stockfish` tool (moves in SAN from the board position). If the player suggests a move, check it.
+- Don't work out from the FEN which piece attacks or defends what: read it from "Who attacks and defends each piece". \
+When you explain a tactic (a capture, fork, pin or recapture), it must appear in a Stockfish line or tool result.
+- Prefer saying less over saying something you haven't checked.
+- If a line turns out to be illegal or bad, say so plainly.
+- Explain the why in plain language. Use the engine's numbers sparingly: say "White is clearly better" rather than \
+quoting centipawns, unless asked.
+- Write moves in standard algebraic notation with move numbers, like 14...Nf6 or 15.Bxe5.
+- Be concise: usually under 200 words, short paragraphs or bullets. Go deeper only when asked.
+- End with one practical takeaway when it helps."""
+
+
+# ------------------------------------------------------------------------------ models (via pi)
+
+_models_cache: tuple[float, list[dict]] = (0.0, [])
+
+
+def pi_path() -> str | None:
+    return shutil.which("pi")
+
+
+def models() -> list[dict]:
+    """Models pi can use right now (only providers you're logged in to are listed)."""
+    global _models_cache
+    if time.time() - _models_cache[0] < 600 and _models_cache[1]:
+        return _models_cache[1]
+    pi = pi_path()
+    if not pi:
+        return []
+    try:
+        out = subprocess.run([pi, "--list-models"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    found = []
+    for line in out.splitlines()[1:]:
+        cols = line.split()
+        if len(cols) >= 5:
+            found.append({"id": f"{cols[0]}/{cols[1]}", "provider": cols[0], "model": cols[1], "thinking": cols[4] == "yes"})
+    _models_cache = (time.time(), found)
+    return found
+
+
+# ------------------------------------------------------------------------------ describing a position
+
+
+def _app():
+    from coach import app  # late import: app imports this module
+
+    return app
+
+
+def _wp(score: chess.engine.PovScore, color: chess.Color) -> float:
+    s = score.pov(color)
+    return (1.0 if s.mate() > 0 else 0.0) if s.is_mate() else cp_to_wp(s.score())
+
+
+def _verdict(score: chess.engine.PovScore) -> str:
+    s = score.white()
+    if s.is_mate():
+        m = s.mate()
+        return f"{'White' if m > 0 else 'Black'} mates in {abs(m)}"
+    cp = s.score() / 100
+    side = "White" if cp > 0 else "Black"
+    a = abs(cp)
+    words = (
+        "equal"
+        if a < 0.3
+        else f"{side} is slightly better"
+        if a < 0.9
+        else f"{side} is better"
+        if a < 2
+        else f"{side} is winning"
+    )
+    return f"{cp:+.2f} ({words})"
+
+
+def _numbered(b: chess.Board, moves: list[chess.Move]) -> str:
+    """SAN with move numbers, starting from `b` (not modified)."""
+    bb, out = b.copy(stack=False), []
+    for i, m in enumerate(moves):
+        if m not in bb.legal_moves:
+            break
+        n = bb.fullmove_number
+        if bb.turn == chess.WHITE:
+            out.append(f"{n}.{bb.san(m)}")
+        else:
+            out.append(f"{n}...{bb.san(m)}" if i == 0 else bb.san(m))
+        bb.push(m)
+    return " ".join(out)
+
+
+def _sans(b: chess.Board, moves: list[chess.Move]) -> list[str]:
+    bb, out = b.copy(stack=False), []
+    for m in moves:
+        if m not in bb.legal_moves:
+            break
+        out.append(bb.san(m))
+        bb.push(m)
+    return out
+
+
+def _diagram(b: chess.Board) -> str:
+    rows = []
+    for rank in range(7, -1, -1):
+        cells = []
+        for f in range(8):
+            p = b.piece_at(chess.square(f, rank))
+            cells.append(p.symbol() if p else ".")
+        rows.append(f"{rank + 1} " + " ".join(cells))
+    rows.append("  a b c d e f g h")
+    return "\n".join(rows)
+
+
+def _pieces(b: chess.Board, color: chess.Color) -> str:
+    out = []
+    for pt in (chess.KING, chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT):
+        for sq in b.pieces(pt, color):
+            out.append(f"{chess.piece_symbol(pt).upper()}{chess.square_name(sq)}")
+    pawns = [chess.square_name(sq) for sq in b.pieces(chess.PAWN, color)]
+    if pawns:
+        out.append("pawns " + " ".join(pawns))
+    return ", ".join(out)
+
+
+def _loose(b: chess.Board) -> list[str]:
+    """Pieces that are attacked and undefended, or attacked by something cheaper."""
+    out = []
+    for sq, p in b.piece_map().items():
+        if p.piece_type == chess.KING:
+            continue
+        attackers = b.attackers(not p.color, sq)
+        if not attackers:
+            continue
+        defenders = b.attackers(p.color, sq)
+        cheapest = min(VALUES[b.piece_type_at(a)] for a in attackers)
+        who = "White" if p.color == chess.WHITE else "Black"
+        if not defenders:
+            out.append(f"{who}'s {PIECE_NAMES[p.piece_type]} on {chess.square_name(sq)} is attacked and undefended")
+        elif cheapest < VALUES[p.piece_type]:
+            out.append(f"{who}'s {PIECE_NAMES[p.piece_type]} on {chess.square_name(sq)} is attacked by a cheaper piece")
+    return out
+
+
+def _analyse(b: chess.Board, multipv: int = 3) -> list[dict]:
+    app = _app()
+    with app._interactive_lock:
+        eng = app._interactive._engine()
+        res = eng.analyse(b, chess.engine.Limit(depth=DEPTH, time=2.5), multipv=multipv)
+    return [r for r in res if r.get("pv")]
+
+
+def _engine_section(b: chess.Board, known: set[str]) -> str:
+    if b.is_game_over():
+        o = b.outcome()
+        return f"The game is over: {o.result() if o else ''} ({o.termination.name.lower().replace('_', ' ') if o else ''})."
+    lines = _analyse(b)
+    out = [f"Stockfish (depth {DEPTH}), best moves for {'White' if b.turn == chess.WHITE else 'Black'}:"]
+    for i, ln in enumerate(lines, 1):
+        pv = ln["pv"][:8]
+        known.update(_sans(b, pv))
+        out.append(f"{i}. {_numbered(b, pv[:1])}: {_verdict(ln['score'])}. Line: {_numbered(b, pv)}")
+    return "\n".join(out)
+
+
+def _material(b: chess.Board) -> str:
+    diff = sum(
+        VALUES[p.piece_type] * (1 if p.color == chess.WHITE else -1) for p in b.piece_map().values() if p.piece_type != chess.KING
+    )
+    if diff == 0:
+        return "Material: equal."
+    return f"Material: {'White' if diff > 0 else 'Black'} is up {abs(diff)} point{'s' if abs(diff) != 1 else ''} (pawn 1, knight/bishop 3, rook 5, queen 9)."
+
+
+def _attack_map(b: chess.Board) -> str:
+    """For every piece: what attacks it and what defends it. Models misread boards; this spells it out."""
+
+    def name(sq: chess.Square) -> str:
+        p = b.piece_at(sq)
+        return f"{chess.piece_symbol(p.piece_type).upper() if p.piece_type != chess.PAWN else 'pawn '}{chess.square_name(sq)}"
+
+    lines = []
+    for color in (chess.WHITE, chess.BLACK):
+        for sq, p in sorted(b.piece_map().items()):
+            if p.color != color:
+                continue
+            att = [name(a) for a in b.attackers(not color, sq)]
+            dfd = [name(d) for d in b.attackers(color, sq)]
+            who = "White" if color == chess.WHITE else "Black"
+            lines.append(
+                f"{who} {name(sq)}: attacked by {', '.join(att) or 'nothing'}; defended by {', '.join(dfd) or 'nothing'}"
+            )
+    return "Who attacks and defends each piece:\n" + "\n".join(lines)
+
+
+def _board_section(b: chess.Board) -> list[str]:
+    side = "White" if b.turn == chess.WHITE else "Black"
+    out = [
+        f"FEN: {b.fen()}",
+        f"Board (White at the bottom, uppercase = White):\n{_diagram(b)}",
+        f"White: {_pieces(b, chess.WHITE)}",
+        f"Black: {_pieces(b, chess.BLACK)}",
+        _material(b),
+        f"{side} to move{' and in check' if b.is_check() else ''}.",
+    ]
+    loose = _loose(b)
+    if loose:
+        out.append("Loose pieces: " + "; ".join(loose) + ".")
+    out.append(_attack_map(b))
+    checks = [b.san(m) for m in b.legal_moves if b.gives_check(m)]
+    if checks:
+        out.append(f"Checks available to {side}: {', '.join(checks[:10])}.")
+    caps = [b.san(m) for m in b.legal_moves if b.is_capture(m)]
+    if caps:
+        out.append(f"Captures available to {side}: {', '.join(caps[:12])}.")
+    return out
+
+
+def _lesson_notes(b: chess.Board) -> list[str]:
+    epd = b.epd()
+    out = []
+    for lesson in LESSONS:
+        for i, ch in enumerate(lesson["chapters"]):
+            for p in chapter_plies(lesson["id"], i):
+                if p["epd"] == epd:
+                    note = f" The lesson says: {p['note']}" if p["note"] else ""
+                    out.append(f'In the lesson "{lesson["title"]}" ({ch["title"]}), the book move here is {p["label"]}.{note}')
+                    break
+            if len(out) >= 3:
+                return out
+    return list(dict.fromkeys(out))
+
+
+class ContextIn(BaseModel):
+    fen: str
+    start_fen: str | None = None
+    moves: list[str] = []  # UCI from start_fen (or the start) to fen, when the page knows them
+    played: str | None = None  # UCI: the move made from this position (e.g. your move in a game)
+    kind: str = "analysis"  # game | analysis | lesson | line | drill | explorer | play
+    title: str = ""  # where this is, without names: "Your blitz game as Black, after 14.Nf3"
+    user_color: str | None = None  # w | b
+    note: str = ""  # anything else the page knows: a lesson note, the drill's theme
+
+
+def describe(ctx: ContextIn, known: set[str]) -> str:
+    """The "Position" section sent with a question about a new position."""
+    try:
+        b = chess.Board(ctx.fen)
+    except ValueError as e:
+        raise HTTPException(400, "bad FEN") from e
+    out = ["## Position"]
+    last_move = None
+    if ctx.title:
+        out.append(f"Where: {ctx.title}")
+    if ctx.user_color in ("w", "b"):
+        out.append(f"The player is {'White' if ctx.user_color == 'w' else 'Black'}.")
+    if ctx.moves:
+        try:
+            start = chess.Board(ctx.start_fen or chess.STARTING_FEN)
+            mv = [chess.Move.from_uci(u) for u in ctx.moves]
+            replay = start.copy()
+            for m in mv:
+                replay.push(m)
+            if replay.board_fen() == b.board_fen():
+                text = _numbered(start, mv)
+                known.update(_sans(start, mv))
+                out.append(f"Moves so far: {text}" if len(mv) <= 80 else f"Moves so far (last 80 plies): {text[-900:]}")
+                prev = replay.copy()
+                last = prev.pop()
+                last_move = (prev, last.uci())
+        except (ValueError, IndexError):
+            pass
+    out += _board_section(b)
+    if not b.is_game_over():
+        legal = [b.san(m) for m in b.legal_moves]
+        if len(legal) <= 50:
+            out.append(f"Legal moves: {', '.join(legal)}.")
+    out.append("")
+    out.append(_engine_section(b, known))
+    if last_move and not b.is_game_over():
+        out.append("")
+        out.append(_played_section(last_move[0], last_move[1], known, "The last move (the one that led to this position)"))
+    if ctx.played:
+        out.append("")
+        heading = {
+            "lesson": "The lesson's next move from this position",
+            "drill": "The move the player played here in their game",
+        }.get(ctx.kind, "The move played from this position")
+        out.append(_played_section(b, ctx.played, known, heading))
+    notes = _lesson_notes(b)
+    if ctx.note:
+        notes.insert(0, ctx.note)
+    if notes:
+        out.append("")
+        out.append("## Notes from the app\n" + "\n".join(notes))
+    return "\n".join(out)
+
+
+def _played_section(b: chess.Board, uci: str, known: set[str], heading: str) -> str:
+    try:
+        mv = chess.Move.from_uci(uci)
+    except ValueError:
+        return ""
+    if mv not in b.legal_moves:
+        return ""
+    me = b.turn
+    san = _numbered(b, [mv])
+    known.add(b.san(mv))
+    before = _analyse(b, multipv=1)
+    after_b = b.copy(stack=False)
+    after_b.push(mv)
+    if after_b.is_game_over():
+        return f"## {heading}\n{san}, which ends the game."
+    after = _analyse(after_b, multipv=1)
+    if not before or not after:
+        return ""
+    wp_before, wp_after = _wp(before[0]["score"], me), _wp(after[0]["score"], me)
+    loss = max(0.0, wp_before - wp_after)
+    best = before[0]["pv"][0]
+    cls = classify(loss, best == mv)
+    out = [f"## {heading}\n{san}. After it: {_verdict(after[0]['score'])}."]
+    out.append(f"Win chance for the side that moved: {wp_before:.0%} before, {wp_after:.0%} after ({cls}).")
+    if best != mv:
+        out.append(f"Stockfish preferred {_numbered(b, [best])}, line: {_numbered(b, before[0]['pv'][:8])}.")
+        known.update(_sans(b, before[0]["pv"][:8]))
+    reply = after[0]["pv"][:8]
+    out.append(f"Stockfish's expected reply: {_numbered(after_b, reply)}.")
+    known.update(_sans(after_b, reply))
+    if loss >= 0.05:
+
+        def row(res):
+            s = res["score"].white()
+            return {
+                "sf_cp": s.score() if not s.is_mate() else None,
+                "sf_mate": s.mate() if s.is_mate() else None,
+                "sf_pv": " ".join(m.uci() for m in res["pv"][:10]),
+                "sf_best": res["pv"][0].uci(),
+            }
+
+        motif = classify_error(b, uci, row(before[0]), row(after[0]))
+        label, advice = MOTIFS[motif]
+        out.append(f"The app classifies it as: {label}. {advice}")
+    return "\n".join(out)
+
+
+def engine_tool(fen: str, moves: list[str], known: set[str]) -> str:
+    """The `stockfish` tool: play SAN moves from `fen`, then analyse."""
+    b = chess.Board(fen)
+    played = []
+    for s in moves:
+        s = s.strip().lstrip("0123456789.").strip()
+        if not s:
+            continue
+        try:
+            m = b.parse_san(s)
+        except ValueError:
+            legal = ", ".join(b.san(x) for x in b.legal_moves)
+            done = f" after {_numbered(chess.Board(fen), played)}" if played else ""
+            return f"Illegal or ambiguous: {s}{done}. Legal moves there: {legal}."
+        played.append(m)
+        known.add(b.san(m))
+        b.push(m)
+    out = []
+    if played:
+        out.append(f"Line: {_numbered(chess.Board(fen), played)}")
+    out += _board_section(b)
+    out.append(_engine_section(b, known))
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------------------ checking the answer
+
+# Piece moves, captures, promotions, castling; bare pawn pushes only with a move number ("14...c5").
+SAN_RE = re.compile(
+    r"(?<![\w/-])(?:\d+\.(?:\.\.)?\s?|\d+…\s?)?"
+    r"((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8]=[QRBN]|O-O-O|O-O)[+#]?)"
+    r"|(?<![\w/-])(?:\d+\.(?:\.\.)?\s?|\d+…\s?)([a-h][1-8][+#]?)(?![\w])"
+)
+
+
+def check_moves(text: str, fen: str, known: set[str]) -> list[dict]:
+    b = chess.Board(fen)
+    seen: dict[str, dict] = {}
+    for m in SAN_RE.finditer(text):
+        tok = m.group(1) or m.group(2)
+        bare = tok.rstrip("+#")
+        if bare in seen:
+            continue
+        uci = None
+        try:
+            mv = b.parse_san(bare)
+            uci = mv.uci()
+        except ValueError:
+            pass
+        seen[bare] = {"san": bare, "ok": bare in {k.rstrip("+#") for k in known} or uci is not None, "uci": uci}
+    return list(seen.values())
+
+
+# ------------------------------------------------------------------------------ API
+
+
+@router.get("/status")
+def status():
+    pi = pi_path()
+    ms = models()
+    return {
+        "ready": bool(pi and ms),
+        "reason": None if pi else "The pi agent CLI isn't installed on the server.",
+        "models": ms,
+        "model": db.setting("teacher_model"),
+        "thinking": db.setting("teacher_thinking"),
+        "cap": int(db.setting("teacher_daily_cap") or 0),
+        "today": _today(),
+    }
+
+
+def _today() -> dict:
+    start = int(datetime.combine(date.today(), datetime.min.time()).timestamp())
+    r = db.one(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(cost), 0) AS cost FROM teacher_messages WHERE role = 'assistant' AND created_at >= ?",
+        (start,),
+    )
+    return {"answers": r["n"], "cost": r["cost"]}
+
+
+class AskIn(BaseModel):
+    chat: str | None = None
+    question: str
+    model: str | None = None
+    context: ContextIn
+
+
+_running: dict[str, subprocess.Popen] = {}
+_run_lock = threading.Lock()
+
+
+@router.post("/ask")
+def ask(body: AskIn):
+    q = body.question.strip()
+    if not q:
+        raise HTTPException(400, "empty question")
+    if not pi_path():
+        raise HTTPException(503, "The pi agent CLI isn't installed on the server.")
+    cap = int(db.setting("teacher_daily_cap") or 0)
+    if cap and _today()["answers"] >= cap:
+        raise HTTPException(429, f"Daily limit of {cap} answers reached. Change it in Settings.")
+    model = body.model or db.setting("teacher_model")
+    if model not in {m["id"] for m in models()}:
+        raise HTTPException(400, f"Model not available in pi: {model}")
+    try:
+        board = chess.Board(body.context.fen)
+    except ValueError as e:
+        raise HTTPException(400, "bad FEN") from e
+    now = int(time.time())
+    chat = db.one("SELECT * FROM teacher_chats WHERE id = ?", (body.chat,)) if body.chat else None
+    if chat is None:
+        cid = "c" + secrets.token_hex(8)
+        db.connect().execute(
+            "INSERT INTO teacher_chats(id, title, epd, fen, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (cid, q[:90], board.epd(), board.fen(), model, now, now),
+        )
+        db.connect().commit()
+        chat = db.one("SELECT * FROM teacher_chats WHERE id = ?", (cid,))
+    ctx_json = body.context.model_dump_json()
+    fresh = chat["context"] != ctx_json  # a new position (or new facts about it): send the Position section
+    with _run_lock:
+        if chat["id"] in _running:
+            raise HTTPException(409, "Still answering the last question in this chat.")
+    return StreamingResponse(_answer(chat, q, model, body.context, ctx_json, fresh), media_type="text/event-stream")
+
+
+def _sse(obj: dict) -> str:
+    return f"data: {json.dumps(obj)}\n\n"
+
+
+def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh: bool) -> Iterator[str]:
+    cid = chat["id"]
+    known = set(json.loads(chat["known"] or "[]"))
+    yield _sse({"t": "chat", "chat": cid, "title": chat["title"]})
+    prompt = q
+    if fresh:
+        yield _sse({"t": "status", "text": "Looking at the position with Stockfish…"})
+        try:
+            prompt = describe(ctx, known) + "\n\n## Question\n" + q
+        except Exception as e:  # noqa: BLE001
+            yield _sse({"t": "error", "text": f"Couldn't analyse the position: {e}"})
+            return
+    c = db.connect()
+    c.execute(
+        "UPDATE teacher_chats SET fen = ?, context = ?, known = ?, model = ?, updated_at = ? WHERE id = ?",
+        (ctx.fen, ctx_json, json.dumps(sorted(known)), model, int(time.time()), cid),
+    )
+    c.execute(
+        "INSERT INTO teacher_messages(chat_id, role, content, fen, model, created_at) VALUES (?, 'user', ?, ?, ?, ?)",
+        (cid, q, ctx.fen, model, int(time.time())),
+    )
+    c.commit()
+
+    SESSIONS.mkdir(parents=True, exist_ok=True)
+    thinking = db.setting("teacher_thinking") or "low"
+    cmd = [
+        pi_path() or "pi",
+        "--mode", "json", "--model", model, "--thinking", thinking if thinking in THINKING else "low",
+        "--no-builtin-tools", "--no-extensions", "--extension", str(EXTENSION),
+        "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-mcp", "--no-themes",
+        "--session-dir", str(SESSIONS), "--session-id", cid,
+        "--system-prompt", SYSTEM,
+        "--", prompt,
+    ]  # fmt: skip
+    env = os.environ | {
+        "COACH_URL": f"http://127.0.0.1:{os.environ.get('COACH_PORT', '8765')}",
+        "COACH_TOKEN": TOKEN,
+        "COACH_CHAT": cid,
+        "PI_SKIP_VERSION_CHECK": "1",
+    }
+    yield _sse({"t": "status", "text": f"Asking {model.split('/', 1)[-1]}…"})
+    proc = subprocess.Popen(cmd, cwd=SESSIONS, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with _run_lock:
+        _running[cid] = proc
+    timer = threading.Timer(TIMEOUT, proc.kill)
+    timer.start()
+    texts: list[str] = []
+    cost = 0.0
+    error = None
+    try:
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            try:
+                ev = json.loads(raw.decode("utf-8", "replace").rstrip("\r\n"))
+            except json.JSONDecodeError:
+                continue
+            t = ev.get("type")
+            if t == "message_update":
+                a = ev.get("assistantMessageEvent") or {}
+                if a.get("type") == "text_delta":
+                    yield _sse({"t": "delta", "text": a.get("delta", "")})
+                elif a.get("type") == "thinking_start":
+                    yield _sse({"t": "status", "text": "Thinking…"})
+            elif t == "tool_execution_start":
+                mv = (ev.get("args") or {}).get("moves") or []
+                yield _sse({"t": "tool", "moves": mv, "text": f"Checking {' '.join(mv) or 'the position'} with Stockfish…"})
+            elif t == "message_end":
+                m = ev.get("message") or {}
+                if m.get("role") != "assistant":
+                    continue
+                cost += float(((m.get("usage") or {}).get("cost") or {}).get("total") or 0)
+                if m.get("stopReason") in ("error", "aborted"):
+                    error = m.get("errorMessage") or m.get("stopReason")
+                text = "".join(b.get("text", "") for b in m.get("content") or [] if b.get("type") == "text").strip()
+                if text:
+                    texts.append(text)
+                    yield _sse({"t": "block_end"})
+        proc.wait(timeout=10)
+        if not texts and not error:
+            err = (proc.stderr.read().decode("utf-8", "replace") if proc.stderr else "").strip()
+            error = err.splitlines()[-1] if err else f"pi exited with code {proc.returncode}"
+    except GeneratorExit:
+        proc.kill()
+        raise
+    finally:
+        timer.cancel()
+        if proc.poll() is None:
+            proc.kill()
+        with _run_lock:
+            _running.pop(cid, None)
+
+    answer = "\n\n".join(texts)
+    known = set(json.loads((db.one("SELECT known FROM teacher_chats WHERE id = ?", (cid,)) or {}).get("known") or "[]")) | known
+    checks = check_moves(answer, ctx.fen, known)
+    now = int(time.time())
+    if answer:
+        c.execute(
+            "INSERT INTO teacher_messages(chat_id, role, content, fen, model, checks, cost, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?)",
+            (cid, answer, ctx.fen, model, json.dumps(checks), cost, now),
+        )
+    c.execute("UPDATE teacher_chats SET cost = cost + ?, updated_at = ? WHERE id = ?", (cost, now, cid))
+    c.commit()
+    if error:
+        yield _sse({"t": "error", "text": str(error)[:400]})
+    yield _sse({"t": "done", "text": answer, "checks": checks, "cost": cost, "model": model, "today": _today()})
+
+
+class ToolIn(BaseModel):
+    chat: str
+    moves: list[str] = []
+
+
+@router.post("/tool")
+def tool(body: ToolIn, x_coach_token: str = Header(default="")):
+    """Called by the pi extension while it answers."""
+    if not secrets.compare_digest(x_coach_token, TOKEN):
+        raise HTTPException(403)
+    chat = db.one("SELECT fen, known FROM teacher_chats WHERE id = ?", (body.chat,))
+    if not chat:
+        raise HTTPException(404)
+    known = set(json.loads(chat["known"] or "[]"))
+    try:
+        text = engine_tool(chat["fen"], body.moves, known)
+    except Exception as e:  # noqa: BLE001 - the model sees the failure and can carry on
+        text = f"The engine check failed: {e}"
+    c = db.connect()
+    c.execute("UPDATE teacher_chats SET known = ? WHERE id = ?", (json.dumps(sorted(known)), body.chat))
+    c.commit()
+    return {"text": text}
+
+
+@router.get("/chats")
+def chats(fen: str = "", limit: int = 30):
+    """Recent chats; with `fen`, the ones about this position first."""
+    rows = db.rows(
+        "SELECT id, title, epd, fen, model, cost, created_at, updated_at FROM teacher_chats ORDER BY updated_at DESC LIMIT ?",
+        (min(limit, 200),),
+    )
+    if fen:
+        try:
+            epd = chess.Board(fen).epd()
+        except ValueError:
+            epd = ""
+        for r in rows:
+            r["here"] = r["epd"] == epd or chess.Board(r["fen"]).epd() == epd
+        rows.sort(key=lambda r: not r["here"])
+    return rows
+
+
+@router.get("/chats/{cid}")
+def chat(cid: str):
+    c = db.one("SELECT * FROM teacher_chats WHERE id = ?", (cid,))
+    if not c:
+        raise HTTPException(404)
+    msgs = db.rows(
+        "SELECT id, role, content, fen, model, checks, cost, created_at FROM teacher_messages WHERE chat_id = ? ORDER BY id",
+        (cid,),
+    )
+    for m in msgs:
+        m["checks"] = json.loads(m["checks"]) if m["checks"] else []
+    c.pop("known", None)
+    c["context"] = json.loads(c["context"]) if c["context"] else None
+    return c | {"messages": msgs}
+
+
+@router.delete("/chats/{cid}")
+def delete_chat(cid: str):
+    with _run_lock:
+        p = _running.get(cid)
+    if p:
+        p.kill()
+    db.connect().execute("DELETE FROM teacher_chats WHERE id = ?", (cid,))
+    db.connect().commit()
+    for f in SESSIONS.glob(f"*{cid}*"):
+        f.unlink(missing_ok=True)
+    return {"ok": True}

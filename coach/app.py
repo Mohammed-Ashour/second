@@ -6,6 +6,7 @@ uv run coach            # http://127.0.0.1:8765
 from __future__ import annotations
 
 import argparse
+import os
 import threading
 import time
 import uuid
@@ -24,6 +25,7 @@ from coach.analysis import Analyser, Service, cp_to_wp
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
+from coach.teacher import router as teacher_router
 from coach.training import SESSION_SIZE, record_activity, streak
 from coach.training import router as training_router
 
@@ -47,6 +49,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="Pawn Coach", lifespan=lifespan)
 app.include_router(training_router)
+app.include_router(teacher_router)
 
 
 @app.middleware("http")
@@ -630,6 +633,7 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     a = ap.parse_args()
+    os.environ["COACH_PORT"] = str(a.port)  # the teacher's pi extension calls back on this port
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
 
 

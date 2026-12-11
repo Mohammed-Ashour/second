@@ -936,7 +936,7 @@ LESSONS: list[dict] = [
                     "7...Be7": "Not ...Bd6 here: c4-c5 would trap the bishop. On e7 it's safe.",
                     "8...dxc4": "Take on c4 now that White has castled: the knight needs two moves to win it back, and you use them to finish developing.",
                     "9...O-O": "King safe.",
-                    "10...Nbd7": "Heading for b6 to hit the c4 knight. Then ...Ne4 on the square your f5 pawn controls, and ...Bd6 at White's king."
+                    "10...Nbd7": "Heading for b6 to hit the c4 knight. Then ...Ne4 on the square your f5 pawn controls, and ...Bd6 at White's king.",
                 },
             },
             {

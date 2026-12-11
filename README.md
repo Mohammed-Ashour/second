@@ -15,6 +15,7 @@ comfortably on a laptop or a small VPS.
 
 - [What it does](#what-it-does)
 - [How it trains you](#how-it-trains-you)
+- [The teacher](#the-teacher)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Adding your accounts](#adding-your-accounts)
@@ -108,6 +109,32 @@ needed **calculation**. The dashboard shows how your mistakes split, and drills 
    side, and to see knight and bishop moves without counting. Each run counts toward your streak.
 8. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
    checks, captures and threats before each move.
+9. **Ask the teacher.** On a game, a lesson, the analysis board, the opening explorer, or a drill once
+   you've answered, **Ask the teacher** opens a chat about the position on the board: why a move is good or
+   bad, what the plan is, what to remember. See [The teacher](#the-teacher).
+
+## The teacher
+
+The teacher is a language model that explains positions, with Stockfish supplying the facts.
+
+- **It runs through [pi](https://github.com/earendil-works/pi).** The server calls the `pi` agent CLI, so
+  any provider you're logged in to with `pi auth login` works (for example OpenCode Go: DeepSeek, GLM,
+  Kimi, Qwen, MiniMax and more). Pick the model in the panel, and switch in the middle of a chat if you
+  like: the conversation carries over. Each chat is a pi session stored in `data/teacher/`.
+- **The app does the chess.** Every question about a new position is sent with the board, a list of what
+  attacks and defends each piece, the material, Stockfish's top lines, the last move and how much it cost,
+  the move you played there, and any lesson note. The chat follows the board: step to another move and
+  ask again.
+- **Lines are checked.** A pi extension ([`coach/teacher_ext.ts`](coach/teacher_ext.ts)) gives the model
+  a `stockfish` tool, which calls back into the app to check any line before the model talks about it.
+  Moves in an answer that neither Stockfish nor the board vouched for are underlined in orange; checked
+  moves can be clicked to show them on the board.
+- **What leaves your machine:** the position, the moves and your question, sent to the model provider
+  you chose. No usernames or player names. Settings has a daily answer limit as a spending guard. A
+  typical answer costs well under a cent with DeepSeek V4.1 Flash.
+
+Language models still make mistakes in their explanations, even with the facts in front of them. Treat
+the engine lines as the truth and the prose as a second opinion.
 
 ## Screenshots
 
@@ -279,9 +306,10 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
 | `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
 | `coach/training.py` | Today's session, habits, lines, analysis board, won positions, blunder check API |
+| `coach/teacher.py`, `coach/teacher_ext.ts` | The teacher: position context, pi runs, the Stockfish tool, move checks |
 | `coach/queries.py` | Dashboard, explorer, mistakes and games queries |
 | `coach/app.py` | FastAPI routes: drills, play, hints, settings |
-| `coach/static/` | Dependency-free single-page UI (board, charts, app, analysis board) |
+| `coach/static/` | Dependency-free single-page UI (board, charts, app, analysis board, teacher panel) |
 | `weights/` | Pawn weights (MIT, see `weights/LICENSE-pawn`) |
 | `deploy/` | systemd user service |
 
@@ -289,6 +317,7 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 
 - [Pawn](https://github.com/d3xvn/pawn) by Deven Joshi, MIT.
 - [Stockfish](https://stockfishchess.org/), GPLv3. It runs as a separate binary, downloaded at setup.
+- [pi](https://github.com/earendil-works/pi), the agent CLI the teacher runs its models through (optional, installed separately).
 - Piece set "cburnett" by Colin M.L. Burnett, CC BY-SA 3.0, via Lichess.
 - [Barlow](https://github.com/jpt/barlow) by Jeremy Tribby, SIL Open Font License.
 - Classification thresholds and the accuracy formula follow Lichess.

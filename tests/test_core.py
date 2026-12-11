@@ -194,3 +194,22 @@ def test_tags():
     by_id = {x["id"]: _tags(x) for x in LESSONS}
     assert by_id["caro-kann"][:2] == ["vs 1.e4", "1...c6"]
     assert "vs 1...c5" in by_id["e4-others"] and "1.e4" in by_id["e4-others"]
+
+
+def test_teacher_board_facts_and_move_checks():
+    import chess
+
+    from coach.teacher import _attack_map, _material, check_moves
+
+    b = chess.Board()
+    for m in "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5".split():
+        b.push_san(m)
+    assert _material(b) == "Material: equal."
+    amap = _attack_map(b)
+    assert "Black pawn f7: attacked by Bc4, Ng5; defended by Ke8" in amap
+    known = {"d5", "exd5", "Na5"}
+    checks = {c["san"]: c for c in check_moves("Play 4...d5! 5.exd5 Na5, not 4...Nxe4 or 5...Qh4 or 9.Bb3.", b.fen(), known)}
+    assert checks["d5"]["ok"] and checks["d5"]["uci"] == "d7d5"  # legal now
+    assert checks["Na5"]["ok"]  # vouched for by Stockfish
+    assert checks["Nxe4"]["ok"] and checks["Nxe4"]["uci"] == "f6e4"
+    assert not checks["Bb3"]["ok"]  # neither legal now nor checked

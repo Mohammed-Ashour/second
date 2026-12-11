@@ -104,6 +104,21 @@ export async function analysisView(root, parts, params, ctx) {
 
   const $ = (id) => root.querySelector(`#${id}`);
   const board = new Board($("an-board"), { orientation: "w", onMove: (uci) => playMove(uci) });
+  if (ctx.setTeacher) {
+    ctx.setTeacher(() => (cur && cur.fen ? {
+      context: {
+        fen: cur.fen,
+        start_fen: A.root_fen === ctx.START ? null : A.root_fen,
+        moves: pathTo(cur).map((n) => n.uci),
+        played: A.game_id && isMain(cur) && cur.children[0] ? cur.children[0].uci : null,
+        kind: "analysis",
+        title: A.game_id ? "Analysis board, on one of the player's games (the main line is the game)" : "Analysis board",
+        user_color: A.side,
+      },
+      label: cur === tree ? "Start position" : `After ${moveLabel(cur)}`,
+      showMove: (uci) => board.setArrows([{ uci, color: YOURS }]),
+    } : null));
+  }
   $("an-engine").checked = engineOn;
 
   // ------------------------------------------------------------------ tree
