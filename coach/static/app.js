@@ -695,12 +695,13 @@ routes.play = async (_, params) => {
     }
     let s;
     try {
-      s = await post("/api/play", { start_fen: g.start_fen, moves: state.moves.slice(0, ply), level: g.level, engine_move: false, evaluate: false });
+      s = await post("/api/play", { start_fen: g.start_fen, moves: state.moves.slice(0, ply), level: g.level, engine_move: false, evaluate: true });
     } catch (e) { return toast(e.message); }
     if (seq !== viewSeq) return;
     view = { ply, fen: s.fen };
     board.set({ fen: s.fen, legal: [], movable: null, last: ply ? state.moves[ply - 1] : null, arrows: [] });
     board.setCheck(s.check);
+    document.getElementById("p-eval").style.width = `${(s.sf_wp_white ?? s.pawn_wp_white) * 100}%`;
     markPly(ply);
     document.querySelector(`#p-moves .mv[data-ply="${ply}"]`)?.scrollIntoView({ block: "nearest" });
     document.getElementById("p-status").innerHTML = `Looking at an earlier move. <a href="#" id="p-live">Back to the game</a> <span class="small">(← → to step)</span>`;
