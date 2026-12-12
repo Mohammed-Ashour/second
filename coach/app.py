@@ -88,8 +88,12 @@ def get_settings():
 def post_settings(body: dict):
     if body.get("lichess_token") == "set":
         body.pop("lichess_token")
+    before = db.get_settings()
     db.set_settings({k: str(v) for k, v in body.items()})
-    return {"ok": True, "note": "Worker count and engine threads apply after a restart."}
+    # Only the analysis workers are fixed at startup; everything else (the teacher's model and thinking level,
+    # depth, sync) is read when it's next used.
+    changed = [k for k in ("workers", "sf_threads") if k in body and str(body[k]) != before.get(k)]
+    return {"ok": True, "note": "Worker count and engine threads apply after a restart." if changed else ""}
 
 
 # ------------------------------------------------------------------------------ accounts

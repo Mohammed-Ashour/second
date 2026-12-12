@@ -1787,7 +1787,7 @@ routes.settings = async () => {
     const body = {};
     $view.querySelectorAll("[data-s]").forEach((i) => (body[i.dataset.s] = i.value));
     const r = await post("/api/settings", body);
-    toast(`Saved. ${r.note}`);
+    toast(r.note ? `Saved. ${r.note}` : "Saved.");
   };
 };
 
