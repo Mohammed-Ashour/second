@@ -40,7 +40,7 @@
 .an-elines { border-top: 1px solid var(--rule); }
 .an-eline { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 .an-score { flex: none; min-width: 62px; padding: 1px 6px; font: 600 14px/1.4 var(--cond); font-variant-numeric: tabular-nums; text-align: center; }
-.an-eline:first-child .an-score { background: var(--green); border-color: var(--accent); color: var(--on-accent); border-radius: 4px; }
+.an-eline:first-child .an-score { background: var(--green); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent-hi); background: var(--accent-soft-hi); border-radius: 4px; }
 .an-pv { min-width: 0; font-size: 14px; line-height: 1.7; }
 .an-pvm { cursor: pointer; padding: 1px 2px; border-radius: 2px; white-space: nowrap; }
 .an-pvm:hover { background: var(--hover); }
