@@ -25,9 +25,10 @@ from coach.analysis import Analyser, Service, cp_to_wp
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
+from coach.activity import router as activity_router
 from coach.saved import router as saved_router
 from coach.teacher import router as teacher_router
-from coach.training import SESSION_SIZE, record_activity, streak
+from coach.training import SESSION_SIZE, log_event, record_activity, streak
 from coach.training import router as training_router
 
 STATIC = Path(__file__).parent / "static"
@@ -52,6 +53,7 @@ app = FastAPI(title="Pawn Coach", lifespan=lifespan)
 app.include_router(training_router)
 app.include_router(teacher_router)
 app.include_router(saved_router)
+app.include_router(activity_router)
 
 
 @app.middleware("http")
@@ -391,6 +393,7 @@ def drill_answer(drill_id: int, body: AnswerIn):
     c = db.connect()
     c.execute("UPDATE drills SET box = ?, due_at = ?, reps = reps + 1, lapses = ? WHERE id = ?", (box, due, lapses, drill_id))
     record_activity(1, int(correct))
+    log_event("puzzle", drill_id, correct, {"motif": d["motif"], "source": d["source"], "give_up": body.give_up})
     c.commit()
     pv = db.one("SELECT sf_pv FROM positions WHERE epd = ?", (d["epd"],))
     line = []

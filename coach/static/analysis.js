@@ -628,6 +628,7 @@ export async function analysisView(root, parts, params, ctx) {
       await load(d, { startAt: "mistake" });
     } else if (params && params.fen) {
       await load(await post("/api/pgn/parse", { text: params.fen }));
+      if (params.chat && alive && ctx.openTeacher) ctx.openTeacher({ chat: params.chat });
     } else {
       $("an-load").open = true;
       await load({ root_fen: START, tree: [], name: "Analysis", side: "w" });

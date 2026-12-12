@@ -7,6 +7,7 @@ import { Board } from "./board.js";
 let T = null; // the panel, once built
 
 // opts.question: start a new chat and ask it straight away (the "Why?" buttons).
+// opts.chat: open that past chat (the Teacher chats page).
 export function openTeacher(ctx, opts = {}) {
   if (!T) T = build(ctx);
   T.open(opts);
@@ -199,7 +200,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
     const p = provider();
     $("tc-about").innerHTML = p
       ? `<span class="small">About:</span> ${p.label ? `<b>${p.label}</b>` : "the current position"}${p.context.title ? ` <span class="small">· ${esc(p.context.title)}</span>` : ""}`
-      : `<span class="small">This page has no board. Open a game, a lesson, the analysis board or a drill to ask about a position.</span>`;
+      : `<span class="small">This page has no board. Open a game, a lesson, the analysis board or a puzzle to ask about a position.</span>`;
     $("tc-send").disabled = busy || !p;
     $("tc-q").disabled = !p;
   }
@@ -399,7 +400,8 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   });
 
   let timer = null;
-  function open({ question } = {}) {
+  function open({ question, chat } = {}) {
+    if (chat) { chatId = chat; sessionStorage.setItem("teacher-chat", chat); }
     el.classList.add("open");
     document.body.classList.add("teacher-open");
     refreshAbout();
@@ -407,7 +409,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
     timer = setInterval(refreshAbout, 1000); // the board can change under the panel
     let ready;
     if (!status) ready = loadStatus().then(() => (chatId && !question ? loadChat(chatId) : empty()));
-    else ready = api("/api/teacher/status").then((s) => { status = s; foot(); }).catch(() => {});
+    else ready = api("/api/teacher/status").then((s) => { status = s; foot(); }).catch(() => {}).then(() => (chat ? loadChat(chat) : null));
     ready.then(() => {
       if (!question) return;
       if (busy) { toast("The teacher is still answering. Ask again when it's done."); return; }

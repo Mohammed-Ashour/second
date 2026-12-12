@@ -38,7 +38,7 @@ function arrowsSvg(arrows, orientation, circles = []) {
     const [x2, y2] = sqXY(a.uci.slice(2, 4), orientation);
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
     const ex = x2 - (dx / len) * 0.32, ey = y2 - (dy / len) * 0.32;
-    const color = a.color || "#2a7a4b";
+    const color = a.color || "#40a02b";
     // Marker ids are per colour, so boards sharing a page can't pick up each other's colours.
     const id = `ah-${color.replace(/[^a-z0-9]/gi, "")}`;
     return `<marker id="${id}" markerWidth="3" markerHeight="3" refX="1.4" refY="1.5" orient="auto" markerUnits="strokeWidth">
@@ -88,7 +88,7 @@ function materialStrip(m, color) {
 }
 
 // Right-click drawing colours, as on Lichess: plain green, shift red, alt/ctrl blue, shift+alt yellow.
-const DRAW = { g: "#15781b", r: "#b02e28", b: "#2c4c85", y: "#c49a06" };
+const DRAW = { g: "#40a02b", r: "#d20f39", b: "#1e66f5", y: "#df8e1d" };
 function drawColor(e) {
   if (e.shiftKey && (e.altKey || e.ctrlKey || e.metaKey)) return DRAW.y;
   if (e.shiftKey) return DRAW.r;

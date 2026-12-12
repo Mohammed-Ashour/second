@@ -9,7 +9,7 @@ to learn. A teacher you can ask about any position explains the ideas, with Stoc
 It is one Python process, one SQLite file, a 2 MB model and the Stockfish binary. It runs
 comfortably on a laptop or a small VPS.
 
-![Today: the daily session, this week's focus, games to review and your habits](docs/screenshots/today.png)
+![Home: today's session, your year at the board, this week and what you've been doing](docs/screenshots/home.png)
 
 ## Contents
 
@@ -32,17 +32,17 @@ comfortably on a laptop or a small VPS.
 
 | Page | What you get |
 |---|---|
-| **Today** | A ten-minute session picked for you: key moments from games you haven't reviewed, due positions from your saved lines, then drills aimed at your worst habit. A streak and this week's focus |
-| **Study › Repertoire** | **Opening lessons** for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you. Colour-coded tags to filter by |
-| **Study › Opening explorer** | An explorer built from *your* games: every position you reached, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct. Below it, a report per opening with early errors |
+| **Home** | Today's ten-minute session (key moments from games you haven't reviewed, due positions from your opening lines, then puzzles aimed at your worst habit) and this week's focus. Below it: your year at the board (one square per day you trained or played), this week against last week, a feed of what you've been doing (puzzles, line runs, board vision, games, lessons, saved positions, teacher questions), games to review, your habits, and six months of rating, accuracy and exercises |
+| **Train › Puzzles** | Your mistakes as puzzles on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct. Mistakes from your last 30 games, repeated ones and your lines stay in the queue; older one-off mistakes are archived, with a switch to include them |
+| **Train › Openings** | **My repertoire:** opening lessons for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you. Colour-coded tags to filter by. **Explorer:** every position you reached in *your* games, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct, and a report per opening |
+| **Train › Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
+| **Play** | Play Pawn at five levels, or Stockfish at a depth you choose (1 to 20), from any position. Click a move to look back through the game. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
 | **Study › Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
-| **Study › Saved** | Positions you kept with **★ Save** (on any board page, or a teacher answer), with your notes, and your saved analyses. Any saved position can become a drill |
-| **Practice › Drills** | Your mistakes as puzzles on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct. Mistakes from your last 30 games, repeated ones and your lines stay in the queue; older one-off mistakes are archived, with a switch to include them |
-| **Practice › Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
-| **Practice › Play** | Play Pawn at five levels, or Stockfish at a depth you choose (1 to 20), from any position. Click a move to look back through the game. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
+| **Study › Saved** | Positions you kept with **★ Save** (on any board page, or a teacher answer), with your notes, and your saved analyses. Any saved position can become a puzzle |
+| **Study › Teacher chats** | Every conversation with the teacher. Opening one puts its position on the analysis board with the chat beside it, so you can carry on |
 | **Review › Games** | Every game, with a review page: evaluation graph, move classifications, best-move arrows and Pawn's one-glance move |
-| **Review › Insights** | **Overview:** the position that costs you most often, your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games. **Repeated mistakes:** positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
-| **Ask the teacher** | On any board page: a chat about the position, answered by a language model through [pi](https://github.com/earendil-works/pi), with Stockfish checking every line. On the Repertoire page it gets your lessons, opening results, habits and lines instead, for questions about what to play. See [The teacher](#the-teacher) |
+| **Review › Patterns** | **Overview:** the position that costs you most often, your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games. **Repeated mistakes:** positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
+| **Ask the teacher** | On any board page: a chat about the position, answered by a language model through [pi](https://github.com/earendil-works/pi), with Stockfish checking every line. On the Openings page it gets your lessons, opening results, habits and lines instead, for questions about what to play. See [The teacher](#the-teacher) |
 
 Every board supports **right-click drawing** as on Lichess: drag with the right button for an arrow,
 right-click a square for a circle; hold Shift for red, Alt or Ctrl for blue, both for yellow. A left click clears them.
@@ -51,7 +51,7 @@ right-click a square for a circle; hold Shift for red, Alt or Ctrl for blue, bot
 
 For every mistake, the coach checks whether Pawn finds the right move in a single glance, without
 searching. If it does, the miss is a **pattern** you should learn to see. If Pawn misses it too, it
-needed **calculation**. Insights shows how your mistakes split, and drills can be filtered by kind.
+needed **calculation**. Patterns shows how your mistakes split, and drills can be filtered by kind.
 
 ## How it trains you
 
@@ -71,7 +71,7 @@ needed **calculation**. Insights shows how your mistakes split, and drills can b
    | Opening inaccuracy | In the first ten moves |
    | Strategic error | None of the above: a long-term concession |
 
-   The rules are checked in that order, and the first that fits wins. Insights shows how your errors split,
+   The rules are checked in that order, and the first that fits wins. Patterns shows how your errors split,
    and the top tactical one becomes *this week's focus*, with the habit that fixes it. In a game review, the
    label is shown under the move, and **Why? Ask the teacher** gets a full explanation of that move,
    checked with Stockfish. The analysis board has the same button for any move, graded or not.
@@ -80,7 +80,7 @@ needed **calculation**. Insights shows how your mistakes split, and drills can b
 3. **Practise your worst habit.** The rest of the session is drills tagged with your top habits, with
    repeated positions and pattern misses first. A missed position comes back once at the end of the session,
    then on the spaced-repetition schedule.
-4. **Fix the openings you keep getting wrong.** The Repertoire page turns repeated opening mistakes into
+4. **Fix the openings you keep getting wrong.** The Openings page turns repeated opening mistakes into
    lines from move one to the better move. Lines you build on the analysis board work the same way, and
    their positions join the daily session when due.
 5. **Learn a repertoire.** Fifteen opening lessons, four for White and eleven for Black, each with chapters of
@@ -156,22 +156,22 @@ The screenshots use 120 public Lichess games of a well-known player as demo data
 
 | | |
 |---|---|
-| ![Insights](docs/screenshots/dashboard.png) | ![Analysis board](docs/screenshots/analysis.png) |
-| **Insights.** The position you most often get wrong, your record, trends and the kinds of errors you make. | **Analysis board.** Variations, Stockfish's top lines, Pawn's instinct, and "Train this line". |
+| ![Patterns](docs/screenshots/dashboard.png) | ![Analysis board](docs/screenshots/analysis.png) |
+| **Patterns.** The position you most often get wrong, your record, trends and the kinds of errors you make. | **Analysis board.** Variations, Stockfish's top lines, Pawn's instinct, and "Train this line". |
 | ![The teacher](docs/screenshots/teacher.png) | ![Saved](docs/screenshots/saved.png) |
 | **The teacher.** Ask about any position; every line in the answer is checked with Stockfish. | **Saved.** Positions and teacher answers you kept, with your notes. |
 | ![Opening lesson](docs/screenshots/lesson.png) | ![Repertoire](docs/screenshots/repertoire.png) |
-| **Opening lesson.** Key ideas, where your games left the book, and each line with explanations. | **Repertoire.** Lessons for White and Black, opening habits to fix, and your saved lines. |
+| **Opening lesson.** Key ideas, where your games left the book, and each line with explanations. | **Openings.** Lessons for White and Black, opening habits to fix, and your saved lines. |
 | ![Opening explorer](docs/screenshots/openings.png) | ![Repeated mistakes](docs/screenshots/mistakes.png) |
 | **Opening explorer.** Your moves from each position, results, errors, and the engines' view. | **Repeated mistakes.** Positions you keep reaching and keep getting wrong. |
-| ![Drills](docs/screenshots/drills.png) | ![Play Pawn with the blunder check](docs/screenshots/play.png) |
-| **Drills.** Your own mistakes, scheduled for review. | **Play.** Against Pawn or Stockfish; the blunder check stops you before a bad move. |
+| ![Puzzles](docs/screenshots/drills.png) | ![Play Pawn with the blunder check](docs/screenshots/play.png) |
+| **Puzzles.** Your own mistakes, scheduled for review. | **Play.** Against Pawn or Stockfish; the blunder check stops you before a bad move. |
 | ![Game review](docs/screenshots/game.png) | ![Save a position](docs/screenshots/save.png) |
 | **Game review.** Evaluation graph, annotations and best moves. | **★ Save.** Keep a position with a note, and make it a drill. |
 | ![Accounts and settings](docs/screenshots/settings.png) | |
 | **Accounts and settings.** Paste a link or a username. | |
 
-<img src="docs/screenshots/mobile.png" alt="Today on a phone" width="300">
+<img src="docs/screenshots/mobile.png" alt="Home on a phone" width="300">
 
 ## Installation
 
@@ -200,7 +200,7 @@ docker compose up -d --build   # http://127.0.0.1:8765, data kept in ./data
 
 ## Adding your accounts
 
-Open **Accounts & settings** and paste any of:
+Open **Settings** and paste any of:
 
 - `https://lichess.org/@/yourname`
 - `https://www.chess.com/member/yourname`
@@ -219,7 +219,7 @@ two-player games stay in the ChessUp app:
 
 1. In the ChessUp app, open **Your Games → View All** (on ChessUp 2, import new games from the board
    first under **Activity**), open a game and choose **Export PGN** or **Copy to clipboard**.
-2. In Pawn Coach, open **Accounts & settings → ChessUp and other PGN files** and paste the PGN or
+2. In Pawn Coach, open **Settings → ChessUp and other PGN files** and paste the PGN or
    drop the `.pgn` files. One file can hold many games.
 
 Your side is found from the names you enter there and your account usernames. If those don't settle it,
@@ -266,7 +266,7 @@ Don't use `tailscale funnel` for this: that makes it public.
 | Auto-sync every | 6 hours | 0 turns it off |
 | Lichess API token | none | Optional, for faster Lichess downloads. Create one with no scopes |
 | Teacher model, thinking, answers per day | DeepSeek V4.1 Flash, low, 150 | See [The teacher](#the-teacher). The model can also be switched in the panel |
-| Drill queue | your last 30 games | Older one-off mistakes are archived. Switch it on the Drills page ("Include them") |
+| Drill queue | your last 30 games | Older one-off mistakes are archived. Switch it on the Puzzles page ("Include them") |
 
 Resource use: Pawn takes about 9 ms per position on one core. Stockfish evaluations are cached per
 position and shared across games, so openings you repeat are only analysed once. The database grows by
@@ -322,10 +322,11 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
 | `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
+| `coach/activity.py` | The Home dashboard: year board, weekly totals, activity feed and trends (`/api/home`) |
 | `coach/training.py` | Today's session, habits, lines, lessons, analysis board, blunder check API |
 | `coach/saved.py` | Saved positions and turning them into drills |
 | `coach/teacher.py`, `coach/teacher_ext.ts`, `coach/teacher_check.py` | The teacher: position context, pi runs, the Stockfish tool, checking answers |
-| `coach/queries.py` | Insights, explorer, mistakes and games queries |
+| `coach/queries.py` | Patterns, explorer, mistakes and games queries |
 | `coach/app.py` | FastAPI routes: drills, play, hints, settings |
 | `coach/static/` | Dependency-free single-page UI (board, charts, app, analysis board, teacher panel) |
 | `weights/` | Pawn weights (MIT, see `weights/LICENSE-pawn`) |

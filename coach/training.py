@@ -54,6 +54,14 @@ def record_activity(exercises: int, correct: int):
     )
 
 
+def log_event(kind: str, ref: int | None, ok: bool | None, detail: dict | None = None):
+    """One row in the activity feed (see coach/activity.py). The caller commits."""
+    db.connect().execute(
+        "INSERT INTO events(at, kind, ref, ok, detail) VALUES (?, ?, ?, ?, ?)",
+        (int(time.time()), kind, ref, None if ok is None else int(ok), json.dumps(detail) if detail else None),
+    )
+
+
 def streak() -> dict:
     days = {r["day"]: r for r in db.rows("SELECT * FROM activity WHERE exercises > 0")}
     today = date.today()
@@ -559,6 +567,7 @@ def line_result(lid: int, body: LineResult):
         (int(body.mistakes == 0), int(time.time()), lid),
     )
     record_activity(1, int(body.mistakes == 0))
+    log_event("line", lid, body.mistakes == 0, {"mistakes": body.mistakes})
     c.commit()
     return {"ok": True}
 

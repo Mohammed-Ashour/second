@@ -188,6 +188,18 @@ CREATE TABLE IF NOT EXISTS activity (
     exercises INTEGER NOT NULL DEFAULT 0,
     correct INTEGER NOT NULL DEFAULT 0
 );
+
+-- What you practised, one row per puzzle answer or line run, for the Home activity feed.
+-- Vision rounds, games, saved items and teacher questions have their own tables and are read from there.
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,                 -- puzzle | line
+    ref INTEGER,                        -- drills.id | lines.id
+    ok INTEGER,                         -- 1 solved / perfect run, 0 not, NULL unknown (backfilled)
+    detail TEXT                         -- JSON
+);
+CREATE INDEX IF NOT EXISTS events_at ON events(at DESC);
 """
 
 # Columns added after the first release: (table, column, definition).
@@ -243,6 +255,13 @@ def init():
             c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
+    if not c.execute("SELECT 1 FROM settings WHERE key = 'events_backfilled'").fetchone():
+        # Before the events log, only the last run of each line was kept: start the feed from those.
+        c.execute(
+            """INSERT INTO events(at, kind, ref, ok, detail)
+               SELECT last_trained_at, 'line', id, NULL, NULL FROM lines WHERE last_trained_at IS NOT NULL"""
+        )
+        c.execute("INSERT INTO settings(key, value) VALUES ('events_backfilled', '1')")
     c.commit()
 
 

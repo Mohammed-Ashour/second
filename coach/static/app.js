@@ -20,7 +20,7 @@ const figImg = (p) => `<img class="fig" src="/static/pieces/${FIG[p]}.svg" alt="
 // Figurine algebraic notation, as in chess books: Nf3 -> [knight]f3.
 const san = (s) => (s == null || s === "" ? "" : `<span class="san">${esc(s).replace(/^([KQRBN])/, (_, p) => figImg(p)).replace(/=([QRBN])/, (_, p) => `=${figImg(p)}`)}</span>`);
 const times = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
-const BEST = "#2a7a4b", YOURS = "#2c4c85", BAD = "#b02e28";
+const BEST = "#40a02b", YOURS = "#1e66f5", BAD = "#d20f39"; // Catppuccin Latte: strong enough on the light board
 const SITE = { lichess: "Lichess", chesscom: "Chess.com", chessup: "ChessUp", pgn: "PGN", local: "vs Pawn" };
 const TC = { otb: "over the board", local: "vs Pawn" };
 const tcName = (t) => TC[t] || t || "";
@@ -128,7 +128,7 @@ function saveDialog(item) {
       <label class="small">Title<input name="t" maxlength="200" value="${esc(item.title || "")}"></label>
       <label class="small">Note<textarea name="n" rows="6" placeholder="What do you want to remember about it?">${esc(item.note || "")}</textarea></label>
       ${item.source ? `<span class="small">From: ${esc(item.source)}</span>` : ""}
-      <label class="small check"><input type="checkbox" name="d"> Also add it to my drills (find the best move here)</label>
+      <label class="small check"><input type="checkbox" name="d"> Also add it to my puzzles (find the best move here)</label>
     </div></div>
     <div class="row"><button class="primary" value="save">Save</button><button class="ghost" value="cancel">Cancel</button></div></form>`;
   document.body.appendChild(d);
@@ -141,7 +141,7 @@ function saveDialog(item) {
           note: f.namedItem("n").value, kind: item.kind || "position", href: item.href ?? location.hash,
         });
         if (f.namedItem("d").checked) await post(`/api/saved/${r.id}/drill`);
-        toast(f.namedItem("d").checked ? "Saved, and added to your drills." : "Saved. Find it under Study › Saved.");
+        toast(f.namedItem("d").checked ? "Saved, and added to your puzzles." : "Saved. Find it under Study, Saved.");
       } catch (e) { toast(e.message); }
     }
     d.remove();
@@ -156,20 +156,35 @@ function plyLabel(startFen, ply, sanText) {
   return `${Math.floor(abs / 2) + 1}${abs % 2 === 0 ? "." : "…"}${san(sanText)}`;
 }
 
+// Pages that share a nav item, and the tabs between them.
+const TABSETS = {
+  insights: [["dashboard", "#/insights", "Overview"], ["mistakes", "#/mistakes", "Repeated mistakes"]],
+  repertoire: [["repertoire", "#/repertoire", "My repertoire"], ["openings", "#/openings", "Explorer"]],
+};
+const NAV_OF = { game: "games", line: "repertoire", lesson: "repertoire", openings: "repertoire", dashboard: "insights", mistakes: "insights", insights: "insights" };
+const REDIRECT = { today: "#/home" };
+
 function route() {
   if (cleanup) { cleanup(); cleanup = null; }
   setTeacher(null);
   const [path, query] = location.hash.slice(1).split("?");
   const parts = (path || "/").split("/").filter(Boolean);
-  const name = parts[0] || (location.hash ? "dashboard" : "today");
+  const name = parts[0] || "home";
+  if (REDIRECT[name]) { location.replace(REDIRECT[name]); return; }
   const params = Object.fromEntries(new URLSearchParams(query || ""));
-  const navName = { game: "games", line: "repertoire", lesson: "repertoire", dashboard: "insights", mistakes: "insights", insights: "insights" }[name] || (routes[name] ? name : "insights");
+  const page = name === "insights" ? "dashboard" : routes[name] ? name : "home";
+  const navName = NAV_OF[name] || page;
   const tabs = document.getElementById("tabs");
-  tabs.hidden = navName !== "insights";
-  tabs.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.tab === (name === "mistakes" ? "mistakes" : "dashboard")));
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.route === navName));
-  document.getElementById("filters").style.display = ["dashboard", "openings", "mistakes", "games", "repertoire"].includes(name) ? "" : "none";
-  (routes[name === "insights" ? "dashboard" : name] || routes.dashboard)(parts.slice(1), params);
+  const set = TABSETS[navName];
+  tabs.hidden = !set || ["line", "lesson"].includes(name);
+  if (set) tabs.innerHTML = set.map(([k, href, label]) => `<a href="${href}" class="${k === page ? "on" : ""}">${label}</a>`).join("");
+  document.querySelectorAll("nav a").forEach((a) => {
+    a.classList.toggle("on", a.dataset.route === navName);
+    if (a.dataset.route === navName) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  document.getElementById("filters").style.display = ["dashboard", "openings", "mistakes", "games", "repertoire"].includes(page) ? "" : "none";
+  document.body.dataset.page = page;
+  routes[page](parts.slice(1), params);
 }
 window.addEventListener("hashchange", route);
 
@@ -199,7 +214,7 @@ function leakCards(leaks) {
         You played ${playedList(l)}. Better was ${san(l.best_san || "?")}.<br>
         <span class="small">${l.reached > 1 ? `Reached ${times(l.reached)}, wrong ${times(l.missed)}.` : "Reached once."} Cost ${pct(l.avg_loss)} win chance${l.missed > 1 ? " on average" : ""}.</span></div>
       <div class="row">
-        ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button>Drill</button></a>` : ""}
+        ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button>Practise</button></a>` : ""}
         <a href="#/play?fen=${encodeURIComponent(l.fen)}&color=${l.side}"><button>Play from here</button></a>
         <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button>Open game</button></a>
       </div></div>`;
@@ -220,7 +235,7 @@ function hero(l) {
       <p>Move ${l.move_no} as ${l.side === "w" ? "White" : "Black"}. ${l.reached > 1 ? `You reached this position ${times(l.reached)} and went wrong ${l.missed === l.reached ? "every time" : times(l.missed)}, giving up ${pct(l.avg_loss)} win chance on average.` : `It cost you ${pct(l.avg_loss)} win chance.`} The better move is ${san(l.best_san || "?")}.</p>
       <p>${why}</p>
       <div class="row">
-        ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button class="primary">Drill this position</button></a>` : ""}
+        ${l.drill ? `<a href="#/drills?id=${l.drill.id}"><button class="primary">Practise this position</button></a>` : ""}
         <a href="#/play?fen=${encodeURIComponent(l.fen)}&color=${l.side}"><button>Play it out against Pawn</button></a>
         <a href="#/game/${encodeURIComponent(l.game_ids[0])}"><button class="ghost">Open the game</button></a>
       </div>
@@ -238,7 +253,7 @@ routes.dashboard = async () => {
   const kinds = d.kinds || {};
   const kt = (kinds.pattern || 0) + (kinds.calculation || 0);
   $view.innerHTML = `
-    ${hero(d.leaks[0]) || `<h1>Your games</h1><p class="sub">No repeated mistakes yet. They appear here as analysis finishes.</p>`}
+    ${hero(d.leaks[0]) || `<h1>Patterns in your games</h1><p class="sub">No repeated mistakes yet. They appear here as analysis finishes.</p>`}
     <div class="record" role="table" aria-label="Your record">
       <div><span>Games</span><b>${k.games}</b></div>
       <div><span>Won</span><b>${k.wins}</b></div>
@@ -251,11 +266,11 @@ routes.dashboard = async () => {
     </div>
     <div class="grid cols-2">
       <div class="card"><h2>Accuracy &amp; score by month</h2>${lineChart([
-        { label: "Accuracy", color: "#2f5640", points: months.map((m) => ({ x: m.month, y: m.accuracy, n: m.games })) },
-        { label: "Score %", color: YOURS, points: months.map((m) => ({ x: m.month, y: m.score * 100, n: m.games })) },
+        { label: "Accuracy", color: "var(--best)", points: months.map((m) => ({ x: m.month, y: m.accuracy, n: m.games })) },
+        { label: "Score %", color: "var(--accent)", points: months.map((m) => ({ x: m.month, y: m.score * 100, n: m.games })) },
       ], { yMin: 0, yMax: 100 })}</div>
       <div class="card"><h2>Rating by month</h2>${lineChart([
-        { label: "Rating", color: "#1c2620", points: months.map((m) => ({ x: m.month, y: m.rating, n: m.games })) },
+        { label: "Rating", color: "var(--ink)", points: months.map((m) => ({ x: m.month, y: m.rating, n: m.games })) },
       ])}</div>
       <div class="card"><h2>Where your errors happen, per 100 moves</h2>${d.phases.length ? stackedBars(d.phases.map((p) => ({
         label: p.phase,
@@ -268,7 +283,7 @@ routes.dashboard = async () => {
         <div class="legend"><span><i style="background:var(--inacc)"></i>inaccuracy</span><span><i style="background:var(--mist)"></i>mistake</span><span><i style="background:var(--blun)"></i>blunder</span></div></div>
       <div class="card"><h2>Missed patterns or missed calculation?</h2>
         ${kt ? `<div class="split"><i style="width:${(kinds.pattern / kt) * 100}%;background:var(--best)">${pct(kinds.pattern / kt)}</i><i style="width:${(kinds.calculation / kt) * 100}%;background:var(--blue)">${pct(kinds.calculation / kt)}</i></div>
-        <p class="explain"><b>${kinds.pattern} pattern misses.</b> Pawn finds the right move in one glance, without calculating. Drill these until you see them on sight.<br>
+        <p class="explain"><b>${kinds.pattern} pattern misses.</b> Pawn finds the right move in one glance, without calculating. Practise these as puzzles until you see them on sight.<br>
         <b>${kinds.calculation} calculation misses.</b> Pawn misses them too. These need concrete calculation, so slow down and check the forcing moves.</p>`
         : `<div class="empty small">Waiting for analysis.</div>`}</div>
     </div>
@@ -276,7 +291,7 @@ routes.dashboard = async () => {
       ${hb.motifs.length ? `<div class="grid cols-2 habits-grid"><div>${habitBars(hb.motifs, 8)}</div>
         <div><p class="explain">Every mistake and blunder is labelled by what went wrong: something you <b>allowed</b> (your opponent had a tactic after your move) or something you <b>missed</b> (you had a tactic). Without a short tactic, it's a deeper tactic, a won game let slip, a weakened king, endgame technique, an opening inaccuracy or, if none fit, a strategic error. In a game review, <b>Why?</b> asks the teacher about any one move.</p>
         ${hb.timeouts ? `<p class="explain"><b>${hb.timeouts} of your ${hb.losses} losses were on time.</b> That's a habit too: play your known openings quickly and keep time for the critical moments.</p>` : ""}
-        <a href="#/today"><button class="primary">Practise today's session</button></a></div></div>` : `<div class="empty small">Waiting for analysis.</div>`}
+        <a href="#/home"><button class="primary">Practise today's session</button></a></div></div>` : `<div class="empty small">Waiting for analysis.</div>`}
     </div>
     <div class="card" style="margin-top:40px"><h2>Other positions that keep costing you</h2>${leakCards(d.leaks.slice(1))}
       <p><a href="#/mistakes">See all repeated mistakes</a></p></div>
@@ -435,10 +450,10 @@ routes.drills = async (_, params) => {
   const motif = params.motif || "";
   let session = params.session ? getSession() : null;
   const st = await api("/api/drills/stats");
-  $view.innerHTML = `<h1>${session ? esc(session.title) : "Drills"}</h1>
+  $view.innerHTML = `<h1>${session ? esc(session.title) : "Puzzles"}</h1>
     <p class="sub">${session ? "Find the best move in each position. Missed ones come back once at the end."
       : "Your own mistakes and the lines you saved, as puzzles with spaced repetition. Find the move you missed."}</p>
-    ${session ? `<div class="sessbar"><div class="prog"><i id="s-prog"></i></div><span id="s-count" class="small"></span><a href="#/today" class="small">End session</a></div>` : `
+    ${session ? `<div class="sessbar"><div class="prog"><i id="s-prog"></i></div><span id="s-count" class="small"></span><a href="#/home" class="small">End session</a></div>` : `
     <p class="small" id="d-archive">${st.backlog === "all"
       ? `Every mistake you've ever made is in the queue. <a href="#" data-backlog="recent">Only keep recent and repeated ones</a>`
       : `Mistakes from your last ${st.recent_games} games, ones you've made more than once, ones you're already learning, and your lines and saved positions.${st.archived ? ` ${st.archived} older one-off mistakes are archived. <a href="#" data-backlog="all">Include them</a>` : ""}`}</p>
@@ -487,7 +502,7 @@ routes.drills = async (_, params) => {
     side.innerHTML = `<h3>Session done</h3>
       <p><b>${s.first} of ${s.ids.length}</b> right first time.</p>
       <p>${t.streak.days > 1 ? `That's a <b>${t.streak.days}-day streak</b>. ` : t.streak.days === 1 ? "Day one of a streak. " : ""}${t.streak.today} exercises today.</p>
-      <div class="row"><a href="#/today"><button class="primary">Back to Today</button></a></div>`;
+      <div class="row"><a href="#/home"><button class="primary">Back to Home</button></a></div>`;
     pollStatus();
   }
 
@@ -508,7 +523,7 @@ routes.drills = async (_, params) => {
       board.set({ fen: START, legal: [], movable: null, arrows: [] });
       side.innerHTML = `<h3>Nothing due</h3><p class="small">${st.total
         ? (st.next_due ? `Next review: ${new Date(st.next_due * 1000).toLocaleString()}.` : "All caught up.")
-        : "Drills are created from your mistakes once your games are analysed."}</p>`;
+        : "Puzzles are made from your mistakes once your games are analysed."}</p>`;
       return;
     }
     const turn = drill.fen.split(" ")[1];
@@ -578,7 +593,7 @@ routes.drills = async (_, params) => {
           user_color: d.fen.split(" ")[1],
           note: `The drill's answer is ${want}. The player ${giveUp ? "gave up" : r.correct ? "got it right" : "got it wrong"}.${d.played ? " The move under \"played\" is what they played in the actual game." : ""}${d.motif_label ? ` The app's label for the original mistake: ${d.motif_label}.` : ""}`,
         },
-        label: `Drill: ${d.fen.split(" ")[1] === "w" ? "White" : "Black"} to move`,
+        label: `Puzzle: ${d.fen.split(" ")[1] === "w" ? "White" : "Black"} to move`,
         showMove: (m) => board.setArrows([{ uci: m, color: YOURS }]),
       }));
       document.getElementById("d-next").onclick = advance;
@@ -1031,55 +1046,221 @@ function habitBars(list, max = 3) {
     <div class="habit-row"><span>${esc(h.label)}</span><span class="small">${h.count} errors, ${pct(h.share)}</span></div>
     <div class="habit-bar"><i style="width:${(h.share / peak) * 100}%"></i></div>
     ${i === 0 ? `<p class="habit-advice">${esc(h.advice)}</p>` : ""}
-    <a class="small" href="#/drills?motif=${h.motif}">Drill these</a></div>`).join("");
+    <a class="small" href="#/drills?motif=${h.motif}">Practise these</a></div>`).join("");
 }
 
-routes.today = async () => {
+// ------------------------------------------------------------------ home
+const dayKey = (t) => { const d = new Date(t * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const dayDate = (k) => new Date(`${k}T12:00:00`);
+const longDay = (k) => dayDate(k).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+const clock = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const VISION_UNIT = { find: "squares found", name: "squares named", colour: "colours named", knight: "knight routes", bishop: "diagonals" };
+
+// The year as a long board: one square per day, weeks as columns, Monday on top.
+function yearBoard(days) {
+  const score = (d) => d.ex + 2 * d.games + d.asks;
+  const vals = days.map(score).filter((v) => v > 0).sort((x, y) => x - y);
+  const q = (f) => vals[Math.min(vals.length - 1, Math.floor(f * vals.length))] || 1;
+  const cuts = [q(0.25), q(0.5), q(0.8)];
+  const level = (v) => (v <= 0 ? 0 : v <= cuts[0] ? 1 : v <= cuts[1] ? 2 : v <= cuts[2] ? 3 : 4);
+  const weeks = Math.ceil(days.length / 7);
+  let months = "", lastM = -1;
+  for (let w = 0; w < weeks; w++) {
+    const m = dayDate(days[w * 7].day).getMonth();
+    if (m !== lastM) {
+      if (lastM !== -1 || dayDate(days[w * 7].day).getDate() <= 7) months += `<span style="grid-column:${w + 1}">${dayDate(days[w * 7].day).toLocaleDateString(undefined, { month: "short" })}</span>`;
+      lastM = m;
+    }
+  }
+  const tip = (d) => {
+    const bits = [];
+    if (d.ex) bits.push(`${plural(d.ex, "exercise")}${d.ex ? `, ${d.ok} right` : ""}`);
+    if (d.games) bits.push(plural(d.games, "game"));
+    if (d.asks) bits.push(plural(d.asks, "question") + " to the teacher");
+    return `${longDay(d.day)}: ${bits.length ? bits.join(", ") : "nothing"}`;
+  };
+  const cells = days.map((d, i) => {
+    const w = Math.floor(i / 7), r = i % 7;
+    return `<i class="yb-sq ${(w + r) % 2 ? "dk" : "lt"} l${level(score(d))}" style="grid-column:${w + 1};grid-row:${r + 1};--d:${w}" title="${esc(tip(d))}"></i>`;
+  }).join("");
+  return `<div class="yb" style="--weeks:${weeks}">
+    <div class="yb-months">${months}</div>
+    <div class="yb-days"><span style="grid-row:1">Mon</span><span style="grid-row:3">Wed</span><span style="grid-row:5">Fri</span><span style="grid-row:7">Sun</span></div>
+    <div class="yb-grid" role="img" aria-label="Days you trained over the last year">${cells}</div>
+  </div>`;
+}
+
+function weekLedger(w, l) {
+  const sign = (a, b, better = 1, d = 0) => {
+    if (a == null || b == null || (!a && !b)) return "";
+    const diff = a - b;
+    if (Math.abs(diff) < (d ? 0.05 : 1)) return `<span class="dl">same</span>`;
+    const good = diff * better > 0;
+    return `<span class="dl ${good ? "up" : "down"}">${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(d)}</span>`;
+  };
+  const rate = (ok, n) => (n ? ` <span class="small">${Math.round((ok / n) * 100)}% right</span>` : "");
+  const row = (label, a, b, delta) => `<tr><th scope="row">${label}</th><td class="r now">${a}</td><td class="r">${b}</td><td class="r">${delta}</td></tr>`;
+  return `<table class="ledger"><thead><tr><th></th><th class="r">This week</th><th class="r">Last week</th><th class="r"></th></tr></thead><tbody>
+    ${row("Days you trained", `${w.days} <span class="small">of 7</span>`, l.days, sign(w.days, l.days))}
+    ${row("Exercises", `${w.exercises}${rate(w.correct, w.exercises)}`, l.exercises, sign(w.exercises, l.exercises))}
+    ${row("Puzzles solved", `${w.puzzles_ok} <span class="small">of ${w.puzzles}</span>`, `${l.puzzles_ok} <span class="small">of ${l.puzzles}</span>`, sign(w.puzzles_ok, l.puzzles_ok))}
+    ${row("Opening line runs", `${w.lines}${w.lines_perfect ? ` <span class="small">${w.lines_perfect} perfect</span>` : ""}`, l.lines, sign(w.lines, l.lines))}
+    ${row("Board vision rounds", w.vision, l.vision, sign(w.vision, l.vision))}
+    ${row("Games", `${w.games}${w.games ? ` <span class="small">${w.won}–${w.drawn}–${w.lost}</span>` : ""}`, l.games, sign(w.games, l.games))}
+    ${row("Accuracy", fx(w.accuracy), fx(l.accuracy), sign(w.accuracy, l.accuracy, 1, 1))}
+    ${row("Blunders a game", fx(w.blunders, 2), fx(l.blunders, 2), sign(w.blunders, l.blunders, -1, 1))}
+    ${row("Questions to the teacher", w.questions, l.questions, "")}
+  </tbody></table>`;
+}
+
+function feedItem(f) {
+  const piece = (p) => `<img src="/static/pieces/${p}.svg" alt="">`;
+  let icon = "", body = "", meta = "";
+  if (f.kind === "puzzles") {
+    icon = piece("wN");
+    body = `Solved <b>${f.ok} of ${plural(f.n, "puzzle")}</b>`;
+    meta = f.motif ? `Mostly ${esc(f.motif.toLowerCase())}` : "";
+  } else if (f.kind === "line") {
+    icon = piece("wR");
+    body = `Trained ${f.id ? `<a href="#/line/${f.id}">${esc(f.name)}</a>` : esc(f.name)}`;
+    meta = f.ok == null ? "" : f.ok ? "A perfect run" : plural(f.mistakes || 1, "mistake");
+  } else if (f.kind === "vision") {
+    icon = piece("wB");
+    body = `<a href="#/vision">Board vision</a>: ${esc(f.name.toLowerCase())}`;
+    meta = `${f.score} ${VISION_UNIT[f.mode] || "points"}${f.errors ? `, ${plural(f.errors, "slip")}` : ""}`;
+  } else if (f.kind === "game") {
+    icon = piece(f.color === "w" ? "wK" : "bK");
+    const verb = f.score === 1 ? "Won" : f.score === 0 ? "Lost" : f.score === 0.5 ? "Drew" : "Played";
+    body = `<a href="#/game/${encodeURIComponent(f.id)}">${verb} against ${esc(f.opponent)}</a>`;
+    const where = f.platform === "local" ? "" : `${SITE[f.platform] || f.platform}, ${tcName(f.time_class)}`;
+    const acc = f.analysed === 1 ? `Accuracy ${fx(f.accuracy)}${f.blunders ? `, ${plural(f.blunders, "blunder")}` : ""}` : f.analysed === 0 ? "Being analysed" : "";
+    meta = [where, f.opening && f.platform !== "local" ? openingName(f.opening) : "", acc].filter(Boolean).join(". ");
+  } else if (f.kind === "teacher") {
+    icon = piece("wQ");
+    body = `Asked the teacher <a href="#/analysis?fen=${encodeURIComponent(f.fen)}&chat=${encodeURIComponent(f.id)}">“${esc(f.title)}”</a>`;
+    meta = f.n > 1 ? `${f.n} questions in this chat` : "";
+  } else if (f.kind === "saved") {
+    icon = `<span class="fi-star">★</span>`;
+    body = `Saved <a href="#/saved">“${esc(f.title)}”</a>`;
+    meta = f.what === "explanation" ? "A teacher answer" : "A position";
+  } else if (f.kind === "lesson") {
+    icon = piece("wP");
+    body = `Added the lesson <a href="#/lesson/${encodeURIComponent(f.lesson)}">${esc(f.name)}</a> to your repertoire`;
+    meta = f.n > 1 ? `${f.n} chapters` : "";
+  }
+  return `<li class="fi"><span class="fi-icon">${icon}</span><div><div>${body}</div><div class="small">${clock(f.at)}${meta ? `. ${meta}` : ""}</div></div></li>`;
+}
+
+function feedList(items, today) {
+  if (!items.length) return `<div class="empty small">Nothing yet. Puzzles, line runs, games and questions show up here as you go.</div>`;
+  const yest = (() => { const d = dayDate(today); d.setDate(d.getDate() - 1); return dayKey(d / 1000); })();
+  let out = "", last = null;
+  for (const f of items) {
+    const k = dayKey(f.at);
+    if (k !== last) {
+      if (last) out += "</ul>";
+      out += `<h3 class="fday">${k === today ? "Today" : k === yest ? "Yesterday" : longDay(k)}</h3><ul class="feed">`;
+      last = k;
+    }
+    out += feedItem(f);
+  }
+  return out + "</ul>";
+}
+
+function trendCharts(t) {
+  const weeks = [];
+  const d = dayDate(t.since);
+  const now = new Date();
+  while (d <= now) { weeks.push(dayKey(d / 1000)); d.setDate(d.getDate() + 7); }
+  const by = (rows) => Object.fromEntries(rows.map((r) => [r.w, r]));
+  const g = by(t.games), r = by(t.rating), ex = by(t.exercises);
+  const lab = (k) => dayDate(k).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const pts = (m, f) => weeks.map((k) => ({ x: lab(k), y: m[k] ? f(m[k]) : null, n: m[k]?.games }));
+  const ratingName = t.rating_of ? `${SITE[t.rating_of.platform]} ${tcName(t.rating_of.time_class)}` : "";
+  return `<div class="grid cols-3 trends">
+    <div class="card"><h3>Rating${ratingName ? `, ${esc(ratingName)}` : ""}</h3>${t.rating.length > 1 ? lineChart([{ label: "Rating", color: "var(--accent)", points: pts(r, (x) => x.rating) }], { height: 220, width: 380, connect: true, xLabelEvery: 6 }) : `<div class="empty small">Not enough rated games yet.</div>`}</div>
+    <div class="card"><h3>Accuracy, by week</h3>${lineChart([{ label: "Accuracy", color: "var(--best)", points: pts(g, (x) => x.accuracy) }], { height: 220, width: 380, connect: true, xLabelEvery: 6 })}</div>
+    <div class="card"><h3>Exercises, by week</h3>${lineChart([
+      { label: "Done", color: "var(--ink)", points: weeks.map((k) => ({ x: lab(k), y: ex[k]?.ex ?? 0 })) },
+      { label: "Right", color: "var(--best)", points: weeks.map((k) => ({ x: lab(k), y: ex[k]?.ok ?? 0 })) },
+    ], { height: 220, width: 380, yMin: 0, xLabelEvery: 6 })}</div>
+  </div>`;
+}
+
+routes.home = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
-  const t = await api("/api/today");
+  const [t, h] = await Promise.all([api("/api/today"), api("/api/home")]);
+  if (!h.totals.games && !h.totals.exercises) { $view.innerHTML = needAccounts(); return; }
   const s = t.streak;
   const left = Math.max(0, t.goal - s.today);
   const ids = t.session;
   const parts = [];
   const nNew = t.new_games.slice(0, 2).reduce((a, g) => a + Math.min(3, g.drill_ids.length), 0);
   if (nNew) parts.push(`${nNew} from your latest games`);
-  if (t.lines_due) parts.push(`${Math.min(3, t.lines_due)} from lines you saved`);
-  if (t.habits[0]) parts.push(`the rest aimed at “${esc(t.habits.find((h) => h.motif !== "positional")?.label || t.habits[0].label)}”`);
-  const dots = s.week.map((d) => `<i class="${d.n ? "on" : ""}" title="${d.day}: ${d.n} exercises"></i>`).join("");
-  const focus = t.habits.find((h) => h.motif !== "positional") || t.habits[0];
-  $view.innerHTML = `<h1>Today</h1>
-    <p class="sub streak"><span class="dots">${dots}</span> ${s.days ? `<b>${s.days}-day streak.</b>` : "No streak yet."} ${s.today ? `${s.today} exercises done today.` : "Ten minutes a day is enough."}</p>
-    <section class="hero today-hero">
-      <div>
-        <h1>${left ? `Today's session: ${ids.length} positions` : "Done for today"}</h1>
-        <p>${left ? `About ten minutes. ${parts.length ? parts.join(", ") + "." : ""}` : `You've done ${s.today} exercises today. More practice never hurts, but rest is fine too.`}</p>
+  if (t.lines_due) parts.push(`${Math.min(3, t.lines_due)} from your opening lines`);
+  if (t.habits[0]) parts.push(`the rest aimed at “${esc(t.habits.find((x) => x.motif !== "positional")?.label || t.habits[0].label)}”`);
+  const focus = t.habits.find((x) => x.motif !== "positional") || t.habits[0];
+  const active = h.year.filter((d) => d.ex || d.games || d.asks).length;
+  const streakText = s.days > 1 ? `${s.days} days in a row` : s.days === 1 ? (s.today ? "You trained today" : "You trained yesterday") : "No streak yet";
+  $view.innerHTML = `
+    <section class="home-top">
+      <div class="home-lead">
+        <p class="dateline">${esc(longDay(h.today))}. ${streakText}${s.today ? `, ${plural(s.today, "exercise")} so far today` : ""}.</p>
+        <h1>${left ? (ids.length ? `Today's session is ready: ${plural(ids.length, "position")}.` : "Nothing to practise yet.") : "You're done for today."}</h1>
+        <p class="lede">${left ? (ids.length ? `About ten minutes. ${parts.length ? parts.join(", ") + "." : ""}` : "Puzzles come from your own games once they're analysed.") : `${plural(s.today, "exercise")} today. More never hurts, but rest is fine too.`}</p>
         <div class="row">
-          <button class="primary" id="t-start" ${ids.length ? "" : "disabled"}>${left ? "Start session" : "Another session"}</button>
-          ${t.due ? `<a href="#/drills"><button class="ghost">All ${t.due} due drills</button></a>` : ""}
+          <button class="primary big" id="t-start" ${ids.length ? "" : "disabled"}>${left ? "Start the session" : "Another session"}</button>
+          ${t.due ? `<a href="#/drills"><button class="ghost">All ${t.due} due puzzles</button></a>` : ""}
         </div>
       </div>
-      ${focus ? `<div class="focus"><span class="small">This week's focus</span><b>${esc(focus.label)}</b><p>${esc(focus.advice)}</p></div>` : ""}
+      ${focus ? `<aside class="focus"><span class="small">This week's focus</span><b>${esc(focus.label)}</b><p>${esc(focus.advice)}</p><a class="small" href="#/drills?motif=${focus.motif}">Practise it now</a></aside>` : ""}
     </section>
-    <div class="grid cols-2" style="margin-top:28px">
-      <div class="card"><h2>Review your latest games</h2>
+
+    <section class="home-year">
+      <div class="sec-head"><h2>Your year at the board</h2>
+        <span class="small">${plural(active, "day")} with training or games in the last year${h.totals.questions ? `, ${plural(h.totals.questions, "question")} to the teacher` : ""}.</span>
+        <span class="yb-key small" aria-hidden="true">Less <i class="yb-sq lt l0"></i><i class="yb-sq dk l1"></i><i class="yb-sq lt l2"></i><i class="yb-sq dk l3"></i><i class="yb-sq lt l4"></i> More</span></div>
+      ${yearBoard(h.year)}
+    </section>
+
+    <div class="home-cols">
+      <section><h2>This week</h2>${weekLedger(h.week, h.last_week)}</section>
+      <section class="home-feed"><h2>What you've been doing</h2>${feedList(h.feed, h.today)}</section>
+    </div>
+
+    <div class="grid cols-2 home-more">
+      <section class="card"><h2>Review your latest games</h2>
         ${t.new_games.length ? t.new_games.map((g) => `<div class="newgame">
           <div><b>${g.game.user_score === 1 ? "Won" : g.game.user_score === 0 ? "Lost" : "Drew"}</b> against ${esc(opponent(g.game))}, ${ago(g.game.played_at)}<br>
-          <span class="small">${g.drill_ids.length} key moment${g.drill_ids.length === 1 ? "" : "s"} to find again${g.game.opening ? `, ${esc(openingName(g.game.opening))}` : ""}</span></div>
+          <span class="small">${plural(g.drill_ids.length, "key moment")} to find again${g.game.opening ? `, ${esc(openingName(g.game.opening))}` : ""}</span></div>
           <div class="row"><button data-review="${esc(g.game_id)}">Review</button><a href="#/analysis?game=${encodeURIComponent(g.game_id)}"><button class="ghost">Analyse</button></a></div></div>`).join("")
-          : `<div class="empty small">Nothing new. Games you play are synced every few hours, and their key moments show up here.</div>`}
-      </div>
-      <div class="card"><h2>Your habits</h2>${t.habits.length ? habitBars(t.habits) : `<div class="empty small">Waiting for analysis.</div>`}
-        ${t.timeouts ? `<p class="small">${t.timeouts} of your ${t.losses} losses were on time. Move faster in positions you know, and keep your time for the critical moments.</p>` : ""}</div>
+          : `<div class="empty small">Nothing new. Your games sync every few hours, and their key moments show up here.</div>`}
+      </section>
+      <section class="card"><h2>Your habits</h2>${t.habits.length ? habitBars(t.habits) : `<div class="empty small">Waiting for analysis.</div>`}
+        ${t.timeouts ? `<p class="small">${t.timeouts} of your ${t.losses} losses were on time. Move faster in positions you know, and keep your time for the critical moments.</p>` : ""}</section>
     </div>
-    <div class="card" style="margin-top:28px"><h2>Your lines</h2>
-      <p class="small">${t.lines_due ? `${t.lines_due === 1 ? "One position" : `${t.lines_due} positions`} from your saved lines ${t.lines_due === 1 ? "is" : "are"} due, as part of today's session.` : "Save lines from the analysis board or fix your opening habits on the Repertoire page, and they turn into exercises."}</p>
-      <div class="row"><a href="#/repertoire"><button>Repertoire</button></a><a href="#/analysis"><button class="ghost">Analysis board</button></a></div>
-    </div>`;
+
+    <section class="home-trends"><h2>Over the last six months</h2>${trendCharts(h.trends)}</section>`;
   document.getElementById("t-start").onclick = () => startSession("Today's session", ids);
   $view.querySelectorAll("[data-review]").forEach((b) => (b.onclick = () => {
     const g = t.new_games.find((x) => x.game_id === b.dataset.review);
     startSession(`Review: your game against ${opponent(g.game)}`, g.drill_ids);
   }));
+};
+
+// ------------------------------------------------------------------ teacher chats
+routes.chats = async () => {
+  $view.innerHTML = `<div class="empty">Loading…</div>`;
+  const rows = await api("/api/teacher/chats?limit=200");
+  const cost = rows.reduce((a, r) => a + (r.cost || 0), 0);
+  $view.innerHTML = `<h1>Teacher chats</h1>
+    <p class="sub">Every conversation with the teacher, newest first. Opening one puts its position on the analysis board with the chat beside it, so you can carry on.</p>
+    ${rows.length ? `<p class="small">${plural(rows.length, "chat")}${cost ? `, $${cost.toFixed(3)} in total` : ""}.</p>
+      <div class="chats">${rows.map((r) => `<a class="chat-row" href="#/analysis?fen=${encodeURIComponent(r.fen)}&chat=${encodeURIComponent(r.id)}">
+        ${miniBoard(r.fen, r.fen.split(" ")[1])}
+        <div><b>${esc(r.title)}</b><span class="small">${date(r.updated_at)}, ${clock(r.updated_at)}. ${esc((r.model || "").split("/").pop())}${r.cost ? `, $${r.cost.toFixed(4)}` : ""}</span></div></a>`).join("")}</div>`
+      : `<div class="empty">No chats yet. Open a game or the analysis board and press “Ask the teacher”.</div>`}`;
 };
 
 // ------------------------------------------------------------------ saved
@@ -1096,12 +1277,12 @@ routes.saved = async () => {
       ${rows.length ? `<div class="saved">${rows.map((r) => `<div class="saved-item" data-id="${r.id}">
         ${miniBoard(r.fen, r.side)}
         <div class="saved-body">
-          <div class="saved-head"><b>${esc(r.title)}</b>${r.kind === "explanation" ? ` <span class="tag">teacher</span>` : ""}${r.drill_id ? ` <span class="tag win">in drills${r.drill_box != null ? `, step ${r.drill_box} of 6` : ""}</span>` : ""}</div>
+          <div class="saved-head"><b>${esc(r.title)}</b>${r.kind === "explanation" ? ` <span class="tag">teacher</span>` : ""}${r.drill_id ? ` <span class="tag win">in puzzles${r.drill_box != null ? `, step ${r.drill_box} of 6` : ""}</span>` : ""}</div>
           <div class="small">${date(r.created_at)}${r.href ? ` · <a href="${esc(r.href)}">where it's from</a>` : ""}</div>
           <div class="saved-note">${r.note ? note(r.note) : `<span class="small">No note.</span>`}</div>
           <div class="row">
             <a href="#/analysis?fen=${encodeURIComponent(r.fen)}"><button>Analyse</button></a>
-            ${r.drill_id ? "" : `<button data-drill="${r.id}">Add to drills</button>`}
+            ${r.drill_id ? "" : `<button data-drill="${r.id}">Add to puzzles</button>`}
             <button class="ghost" data-edit="${r.id}">Edit note</button>
             <button class="ghost" data-del="${r.id}">Delete</button>
           </div>
@@ -1118,7 +1299,7 @@ routes.saved = async () => {
   $view.querySelectorAll("[data-drill]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
     b.textContent = "Asking Stockfish…";
-    try { await post(`/api/saved/${b.dataset.drill}/drill`); toast("Added to your drills."); routes.saved(); pollStatus(); } catch (e) { toast(e.message); b.disabled = false; }
+    try { await post(`/api/saved/${b.dataset.drill}/drill`); toast("Added to your puzzles."); routes.saved(); pollStatus(); } catch (e) { toast(e.message); b.disabled = false; }
   }));
   $view.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => {
     const item = b.closest(".saved-item");
@@ -1147,7 +1328,7 @@ routes.repertoire = async () => {
   const [r, lessons] = await Promise.all([api(`/api/repertoire?${qs()}`), api("/api/lessons")]);
   const allTags = sortTags([...lessons, ...r.leaks, ...r.lines].flatMap((x) => x.tags || []));
   const none = `<p class="small tag-none" hidden>Nothing here has all the selected tags.</p>`;
-  $view.innerHTML = `<div id="rep-root"><h1>Repertoire</h1>
+  $view.innerHTML = `<div id="rep-root"><h1>Your repertoire</h1>
     <p class="sub">Opening lessons to build a repertoire, the opening positions you keep getting wrong, and the lines you saved from the analysis board. Each line trains move by move.</p>
     ${tagBar(allTags)}
     <div class="card"><h2>Opening lessons</h2>
@@ -1284,7 +1465,7 @@ routes.lesson = async ([id], params) => {
   const y = L.yours;
   let ci = Math.min(+(params.ch || 0), L.chapters.length - 1);
   let pos = 0; // number of moves shown
-  $view.innerHTML = `<p class="small"><a href="#/repertoire">Repertoire</a> › Opening lessons</p>
+  $view.innerHTML = `<p class="small"><a href="#/repertoire">Openings</a> › Lessons</p>
     <h1>${esc(L.title)}</h1><div id="ls-tags">${tagChips(L.tags)}</div><p class="sub">${esc(L.summary)}</p>
     <div class="grid cols-2" style="margin-bottom:30px">
       <div class="card"><h2>Key ideas</h2><ul class="ideas">${L.ideas.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>
@@ -1477,7 +1658,7 @@ routes.analysis = async (parts, params) => {
 // ------------------------------------------------------------------ settings
 routes.settings = async () => {
   const [accs, s, status, pgnSum] = await Promise.all([api("/api/accounts"), api("/api/settings"), api("/api/status"), api("/api/import/pgn/summary")]);
-  $view.innerHTML = `<h1>Accounts and settings</h1><p class="sub">Add the accounts you play on. Paste a profile link or just a username.</p>
+  $view.innerHTML = `<h1>Settings</h1><p class="sub">Add the accounts you play on. Paste a profile link or just a username.</p>
     <div class="card"><h2>Add account</h2>
       <div class="row">
         <input id="a-in" placeholder="lichess.org/@/you, chess.com/member/you, or just you" style="flex:1;min-width:320px">

@@ -3,29 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#181825">
 <title>Pawn Coach</title>
 <link rel="icon" href="/static/pieces/wN.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <aside class="side">
-  <div class="brand"><img src="/static/pieces/wN.svg" alt=""><b>Pawn Coach</b></div>
+  <a class="brand" href="#/home"><img src="/static/pieces/wN.svg" alt=""><b>Pawn Coach</b></a>
   <nav>
-    <a href="#/today" data-route="today">Today <span id="due-badge" class="badge" hidden></span></a>
-    <span class="nav-group">Study</span>
-    <a href="#/repertoire" data-route="repertoire">Repertoire</a>
-    <a href="#/openings" data-route="openings">Opening explorer</a>
-    <a href="#/analysis" data-route="analysis">Analysis board</a>
-    <a href="#/saved" data-route="saved">Saved</a>
-    <span class="nav-group">Practice</span>
-    <a href="#/drills" data-route="drills">Drills</a>
+    <a href="#/home" data-route="home">Home</a>
+    <span class="nav-group">Train</span>
+    <a href="#/drills" data-route="drills">Puzzles <span id="due-badge" class="badge" hidden></span></a>
+    <a href="#/repertoire" data-route="repertoire">Openings</a>
     <a href="#/vision" data-route="vision">Board vision</a>
     <a href="#/play" data-route="play">Play</a>
+    <span class="nav-group">Study</span>
+    <a href="#/analysis" data-route="analysis">Analysis board</a>
+    <a href="#/saved" data-route="saved">Saved</a>
+    <a href="#/chats" data-route="chats">Teacher chats</a>
     <span class="nav-group">Review</span>
     <a href="#/games" data-route="games">Games</a>
-    <a href="#/insights" data-route="insights">Insights</a>
+    <a href="#/insights" data-route="insights">Patterns</a>
     <span class="nav-group"></span>
-    <a href="#/settings" data-route="settings">Accounts &amp; settings</a>
+    <a href="#/settings" data-route="settings">Settings</a>
   </nav>
   <div class="status" id="status"></div>
 </aside>
@@ -37,7 +39,7 @@
     <select data-f="days" aria-label="Period"><option value="">from all time</option><option value="30">from the last 30 days</option><option value="90">from the last 90 days</option><option value="365">from the last year</option></select>
     <select data-f="platform" aria-label="Site"><option value="">on every site</option><option value="lichess">on Lichess</option><option value="chesscom">on Chess.com</option><option value="chessup">on ChessUp</option><option value="local">played here</option></select>
   </div>
-  <div class="tabs" id="tabs" hidden><a href="#/insights" data-tab="dashboard">Overview</a><a href="#/mistakes" data-tab="mistakes">Repeated mistakes</a></div>
+  <div class="tabs" id="tabs" hidden></div>
   <div id="view"></div>
 </main>
 <div class="float-btns"><button id="save-btn" class="save-btn" hidden title="Save this position, with a note">★ Save</button>
