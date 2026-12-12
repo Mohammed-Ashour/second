@@ -44,6 +44,24 @@ function toast(msg, ms = 3500) {
   toast.h = setTimeout(() => (t.hidden = true), ms);
 }
 
+// ------------------------------------------------------------------ themes
+// Colours live in style.css (:root[data-theme=...]); index.html applies the saved one before the first paint.
+const THEMES = [
+  { id: "mocha", name: "Mocha", note: "Cool and dark. The default.", sw: ["#1e1e2e", "#cdd6f4", "#b4befe", "#adb4d0", "#6d7499"] },
+  { id: "frappe", name: "Frappé", note: "A softer dark: less contrast between page and text.", sw: ["#303446", "#c6d0f5", "#babbf1", "#a9b0cd", "#707798"] },
+  { id: "everforest", name: "Everforest", note: "Warm greens and sand, with less blue light. Good late at night.", sw: ["#2d353b", "#d3c6aa", "#a7c080", "#c4b998", "#7d8f6d"] },
+  { id: "latte", name: "Latte", note: "Light, for daytime and bright rooms.", sw: ["#eff1f5", "#4c4f69", "#5a6fe0", "#dde1ee", "#9aa2c4"] },
+  { id: "auto", name: "Auto", note: "Latte when your system is light, Mocha when it's dark.", sw: ["#eff1f5", "#4c4f69", "#1e1e2e", "#cdd6f4", "#b4befe"] },
+];
+const lightQuery = matchMedia("(prefers-color-scheme: light)");
+function applyTheme(pref = localStorage.getItem("theme") || "mocha") {
+  const t = pref === "auto" ? (lightQuery.matches ? "latte" : "mocha") : pref;
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--rail").trim());
+}
+lightQuery.addEventListener("change", () => { if ((localStorage.getItem("theme") || "mocha") === "auto") applyTheme(); });
+applyTheme();
+
 // ------------------------------------------------------------------ filters
 const filters = JSON.parse(localStorage.getItem("filters") || "{}");
 const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...filters, ...extra }).filter(([, v]) => v !== "" && v != null)).toString();
@@ -1658,8 +1676,16 @@ routes.analysis = async (parts, params) => {
 // ------------------------------------------------------------------ settings
 routes.settings = async () => {
   const [accs, s, status, pgnSum] = await Promise.all([api("/api/accounts"), api("/api/settings"), api("/api/status"), api("/api/import/pgn/summary")]);
-  $view.innerHTML = `<h1>Settings</h1><p class="sub">Add the accounts you play on. Paste a profile link or just a username.</p>
-    <div class="card"><h2>Add account</h2>
+  const themePref = localStorage.getItem("theme") || "mocha";
+  $view.innerHTML = `<h1>Settings</h1><p class="sub">Add the accounts you play on, pick a theme, and tune the engine and the teacher.</p>
+    <div class="card"><h2>Theme</h2>
+      <div class="themes" role="radiogroup" aria-label="Theme">${THEMES.map((t) => `<label class="theme-pick${t.id === themePref ? " on" : ""}">
+        <input type="radio" name="theme" value="${t.id}"${t.id === themePref ? " checked" : ""}>
+        <span class="theme-sw">${t.sw.map((c) => `<i style="background:${c}"></i>`).join("")}</span>
+        <b>${t.name}</b><span class="small">${t.note}</span></label>`).join("")}</div>
+      <p class="small">Saved in this browser. Match the theme to the room: a light theme in daylight, a dark one at night.</p>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Add account</h2>
       <div class="row">
         <input id="a-in" placeholder="lichess.org/@/you, chess.com/member/you, or just you" style="flex:1;min-width:320px">
         <select id="a-plat"><option value="auto">Auto-detect</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select>
@@ -1725,6 +1751,7 @@ routes.settings = async () => {
       </div>
     </div>`;
   api("/api/teacher/status").then((t) => {
+    if (!document.getElementById("t-status")) return; // left Settings before the answer came back
     document.getElementById("t-status").innerHTML = t.ready
       ? `Ready through <code>pi</code>: ${t.models.length} models. Today: ${t.today.answers} answer${t.today.answers === 1 ? "" : "s"}${t.today.cost ? `, $${t.today.cost.toFixed(4)}` : ""}.`
       : `<span class="c-blunder">${esc(t.reason || "pi has no models. Run pi auth login opencode-go on the server.")}</span>`;
@@ -1734,7 +1761,7 @@ routes.settings = async () => {
       for (const m of t.models) (groups[m.provider] ||= []).push(m);
       sel.innerHTML = Object.entries(groups).map(([p, ms]) => `<optgroup label="${esc(p)}">${ms.map((m) => `<option value="${esc(m.id)}"${m.id === t.model ? " selected" : ""}>${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
     }
-  }).catch(() => { document.getElementById("t-status").textContent = "Couldn't reach the teacher."; });
+  }).catch(() => { const el = document.getElementById("t-status"); if (el) el.textContent = "Couldn't reach the teacher."; });
   const pText = document.getElementById("p-text"), pDrop = document.getElementById("p-drop");
   const readFiles = async (files) => {
     const texts = await Promise.all([...files].map((f) => f.text()));
@@ -1759,6 +1786,11 @@ routes.settings = async () => {
     btn.disabled = false;
     btn.textContent = "Import games";
   };
+  $view.querySelectorAll('input[name="theme"]').forEach((r) => (r.onchange = () => {
+    localStorage.setItem("theme", r.value);
+    applyTheme(r.value);
+    $view.querySelectorAll(".theme-pick").forEach((l) => l.classList.toggle("on", l.contains(r)));
+  }));
   const add = async () => {
     const btn = document.getElementById("a-add");
     btn.disabled = true;

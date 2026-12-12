@@ -259,6 +259,7 @@ Don't use `tailscale funnel` for this: that makes it public.
 
 | Setting | Default | Notes |
 |---|---|---|
+| Theme | Mocha | **Mocha** (cool dark), **Frappé** (softer dark), **Everforest** (warm greens, less blue light, for late nights), **Latte** (light, for daytime) or **Auto** (Latte or Mocha, following your system). Each has its own board colours. Saved per browser |
 | Depth | 14 | Stockfish depth per position. 12 is quick, 18+ is slow but sharper |
 | Parallel workers | half your cores, max 4 | Stockfish processes analysing games at once (restart to apply) |
 | Threads / hash per worker | 1 / 32 MB | |

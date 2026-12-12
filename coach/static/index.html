@@ -8,6 +8,13 @@
 <title>Pawn Coach</title>
 <link rel="icon" href="/static/pieces/wN.svg">
 <link rel="stylesheet" href="/static/style.css">
+<script>
+  // Apply the saved theme before the first paint, so the page never flashes the wrong colours. See THEMES in app.js.
+  (function () {
+    var p = localStorage.getItem("theme") || "mocha";
+    document.documentElement.dataset.theme = p === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "latte" : "mocha") : p;
+  })();
+</script>
 </head>
 <body>
 <aside class="side">
