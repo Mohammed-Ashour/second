@@ -603,6 +603,11 @@ export async function analysisView(root, parts, params, ctx) {
     if (e.ctrlKey || e.metaKey || e.altKey || !cur) return;
     if (e.key === "ArrowLeft") back();
     else if (e.key === "ArrowRight") fwd();
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const siblings = cur.parent?.children || [];
+      const next = siblings.indexOf(cur) + (e.key === "ArrowDown" ? 1 : -1);
+      if (siblings[next]) goto(siblings[next]);
+    }
     else if (e.key === "Home") goto(tree);
     else if (e.key === "End") goto(lineEnd(cur));
     else if (e.key === "f" || e.key === "F") board.flip();
