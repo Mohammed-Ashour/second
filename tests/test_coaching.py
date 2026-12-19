@@ -74,6 +74,28 @@ def test_lesson_score_retries_shallow_search_then_reuses_persisted_analysis(monk
     assert db.required("SELECT sf_best FROM positions")["sf_best"] == "e2e4"
 
 
+def test_repeated_shallow_search_backs_off_until_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from coach import analysis, app
+
+    analyser = analysis.Analyser(app.service.pawn)
+    engine = Mock()
+    engine.analyse.return_value = {"score": chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE), "depth": 9}
+    monkeypatch.setattr(analyser, "_engine", lambda: engine)
+    clock = Mock()
+    clock.monotonic.return_value = 100
+    monkeypatch.setattr(analysis, "time", clock)
+    board = chess.Board()
+
+    for _ in range(4):
+        analyser.eval_positions([board], 12, seconds=0.6)
+
+    assert engine.analyse.call_count == 2
+    assert db.required("SELECT sf_depth FROM positions")["sf_depth"] == 9
+    clock.monotonic.return_value = 161
+    analyser.eval_positions([board], 12, seconds=0.6)
+    assert engine.analyse.call_count == 3
+
+
 def test_shallow_search_cannot_overwrite_deeper_concurrent_result(monkeypatch: pytest.MonkeyPatch) -> None:
     from coach import app
 
@@ -152,6 +174,19 @@ def test_invalid_or_unanswered_branch_is_not_saved(moves: list[str]) -> None:
     with pytest.raises(HTTPException):
         training.save_opening("italian", training.OpeningPath(moves=moves))
     assert not db.rows("SELECT * FROM opening_paths")
+
+
+def test_black_lesson_rejects_unrelated_start_even_with_legacy_branch() -> None:
+    lesson = "e5-vs-e4"
+    db.connect().execute("INSERT INTO opening_paths VALUES (?, ?)", (lesson, "g1f3 a7a6"))
+
+    with pytest.raises(HTTPException) as error:
+        training.save_opening(lesson, training.OpeningPath(moves=["g1f3", "b7b6"], prefer=True))
+
+    assert error.value.status_code == 400
+    assert not db.rows("SELECT * FROM opening_reviews")
+    training.save_opening(lesson, training.OpeningPath(moves=["e2e4", "a7a6"]))
+    assert db.one("SELECT 1 FROM opening_paths WHERE moves = 'e2e4 a7a6'")
 
 
 def test_sound_alternative_does_not_replace_book(monkeypatch: pytest.MonkeyPatch) -> None:

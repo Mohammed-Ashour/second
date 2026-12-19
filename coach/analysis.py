@@ -16,6 +16,7 @@ import shutil
 import threading
 import time
 import traceback
+from collections import OrderedDict
 from pathlib import Path
 
 import chess
@@ -95,6 +96,7 @@ class Analyser:
     def __init__(self, pawn: PawnEngine) -> None:
         self.pawn = pawn
         self.engine: chess.engine.SimpleEngine | None = None
+        self._retry_after: OrderedDict[tuple[str, int, float], float] = OrderedDict()
 
     def _engine(self) -> chess.engine.SimpleEngine:
         if self.engine is None:
@@ -114,12 +116,16 @@ class Analyser:
             self.engine = None
 
     def eval_positions(self, boards: list[chess.Board], depth: int, *, seconds: float = 5.0) -> None:
-        """Stockfish-evaluate positions missing from the cache (at >= depth)."""
+        """Retry shallow results once immediately, then at most once per minute."""
         c = db.connect()
         for b in boards:
             key = epd(b)
             row = c.execute("SELECT sf_depth FROM positions WHERE epd = ?", (key,)).fetchone()
+            request = (key, depth, seconds)
             if row and row["sf_depth"] and row["sf_depth"] >= depth:
+                self._retry_after.pop(request, None)
+                continue
+            if row and row["sf_depth"] is not None and time.monotonic() < self._retry_after.get(request, 0):
                 continue
             info = self._engine().analyse(b, chess.engine.Limit(depth=depth, time=seconds))
             score = info["score"].white()
@@ -139,6 +145,11 @@ class Analyser:
                 ),
             )
             c.commit()  # never hold the write lock while Stockfish thinks
+            previous = self._retry_after.pop(request, None)
+            if info.get("depth", 0) < depth:
+                self._retry_after[request] = 0 if previous is None else time.monotonic() + 60
+                if len(self._retry_after) > 256:
+                    self._retry_after.popitem(last=False)
 
     def pawn_positions(self, boards: list[chess.Board]) -> None:
         c = db.connect()

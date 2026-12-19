@@ -1078,8 +1078,8 @@ def opening_nodes(lesson_id: str) -> dict:
 @router.post("/lessons/{lesson_id}/branches")
 def save_opening(lesson_id: str, body: OpeningPath) -> dict:
     paths = list(_opening_paths(lesson_id))
-    if not 1 <= len(body.moves) <= 100 or (LESSON_BY_ID[lesson_id]["side"] == "w" and
-                                          not any(body.moves[0] == moves[0] for moves, _ in paths)):
+    starts = {moves[0] for moves, personal in paths if not personal and moves}
+    if not 1 <= len(body.moves) <= 100 or body.moves[0] not in starts:
         raise HTTPException(400, "Start from this opening and use at most 100 plies.")
     board = chess.Board()
     for uci in body.moves:
