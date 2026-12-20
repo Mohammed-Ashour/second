@@ -42,7 +42,7 @@ BOX_DAYS = [0, 1, 3, 7, 16, 35, 90]
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     service.start()
     yield
     service.shutdown()

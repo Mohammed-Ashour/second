@@ -38,16 +38,8 @@ build with `WITH_TEACHER: "1"` (adds Node and pi) and mount your pi login. Both 
 
 ## Sharing it on your tailnet
 
-The app has **no login**, so don't expose it to the internet. [Tailscale Serve](https://tailscale.com/kb/1312/serve)
-makes it available to your own devices only, over HTTPS:
-
-```bash
-tailscale serve --bg --https=8443 http://127.0.0.1:8765
-# -> https://<machine>.<tailnet>.ts.net:8443
-tailscale serve --https=8443 off   # to stop
-```
-
-Don't use `tailscale funnel` for this: that makes it public.
+The app has **no login**, so don't expose it to the internet. See
+[Use Second from your phone and other devices](remote-access.md) for Tailscale Serve.
 
 ## Settings
 

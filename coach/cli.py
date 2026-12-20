@@ -168,7 +168,7 @@ def cmd_setup_teacher(_args: argparse.Namespace) -> int:
 def doctor_checks() -> tuple[list[tuple[bool, str, str]], bool]:
     """(checks, essentials_ok). Essentials are the weights and Stockfish; the teacher is optional."""
     checks: list[tuple[bool, str, str]] = []
-    py_ok = sys.version_info >= (3, 11)
+    py_ok = sys.version_info >= (3, 13)
     checks.append((py_ok, "Python", f"{platform.python_version()} ({sys.executable})"))
 
     data = paths.data_dir()
