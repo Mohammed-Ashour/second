@@ -191,3 +191,20 @@ def test_setup_stockfish_skips_when_present(tmp_path: Path, monkeypatch: pytest.
     monkeypatch.setattr(cli, "install_stockfish", lambda *a, **k: pytest.fail("should not download"))
     assert cli.main(["setup", "stockfish"]) == 0
     assert "already available" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("tty", [False, True])
+def test_doctor_plain_output(tty: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: tty)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    if tty:
+        monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setattr(cli, "doctor_checks", lambda: ([(True, "Python", "3.13")], True))
+
+    result = cli.main(["doctor"])
+    output = capsys.readouterr().out
+
+    assert result == 0
+    assert output.startswith(f"Second {cli.version()}\n")
+    assert "Python" in output and "Ready." in output
+    assert "\x1b" not in output
