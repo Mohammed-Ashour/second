@@ -149,7 +149,25 @@ your own games, and share a repertoire as PGN with friends. See [Your own repert
   <img src="docs/screenshots/home-light.webp" alt="Study Light theme" width="66%">
   <img src="docs/screenshots/mobile-game.webp" alt="Game review on a phone" width="22%">
 </p>
-<p align="center"><sub>Study Light, and game review on a phone. Six themes in total, including Catppuccin Mocha, Frappé, Latte and Everforest.</sub></p>
+<p align="center"><sub>Study Light, and game review on a phone.</sub></p>
+
+## Themes
+
+Six themes, each with its own board colours. Pick one in **Settings**, or choose **Auto** to follow your
+system's light or dark mode.
+
+<p align="center">
+  <img src="docs/screenshots/themes.webp" alt="The same game in Study, Study Light, Everforest, Mocha, Frappé and Latte" width="100%">
+</p>
+
+| Theme | Feel |
+|---|---|
+| **Study** (default) | Warm ink on dark paper, a walnut board |
+| **Study Light** | The same study by daylight: cream paper, dark ink |
+| **Everforest** | Warm greens and sand, less blue light, good late at night |
+| **Mocha** | Cool and dark, a lavender-grey board ([Catppuccin](https://catppuccin.com)) |
+| **Frappé** | A softer dark, with less contrast between page and text (Catppuccin) |
+| **Latte** | Light, for daytime and bright rooms (Catppuccin) |
 
 ## How it works
 
