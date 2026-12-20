@@ -76,7 +76,8 @@ if ! command -v uv >/dev/null 2>&1; then
     else
         die "need curl or wget to download uv"
     fi
-    run sh "$tmp" || die "the uv installer failed"
+    # Let uv see the real PATH when deciding whether to update the shell profile.
+    PATH="$ORIG_PATH" run sh "$tmp" || die "the uv installer failed"
     installed_uv=1
     rm -f "$tmp"
     command -v uv >/dev/null 2>&1 || die "uv was installed but isn't on PATH; open a new terminal and re-run this script"
