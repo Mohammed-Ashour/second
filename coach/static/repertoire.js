@@ -119,7 +119,7 @@ export function mountRepertoire(ctx) {
         ${s === "search" ? `
           <label class="rep-label" for="rep-q">Search openings and Lichess studies</label>
           <input id="rep-q" type="search" autocomplete="off" placeholder="Caro-Kann, London System, Najdorf…" value="${esc(state.q)}" aria-describedby="rep-q-help">
-          <p class="small" id="rep-q-help">Openings appear as you type. Press Enter to search Lichess studies too, or paste a study, game or opening link.</p>
+          <p class="small" id="rep-q-help">Type a name, ECO code or moves to find openings. Press Enter to search public Lichess studies, or paste a Lichess study, game or opening link.</p>
           <div id="rep-opening-pick"></div>
           <section class="rep-res" aria-labelledby="rep-res-op"><h3 id="rep-res-op">Openings <span class="small">Built from master games on Lichess</span></h3><div id="rep-openings" aria-live="polite"></div></section>
           <section class="rep-res" aria-labelledby="rep-res-st"><h3 id="rep-res-st">Lichess studies <label class="small rep-order">Sort by<select id="rep-order" aria-label="Sort studies">${[
@@ -288,7 +288,7 @@ export function mountRepertoire(ctx) {
     if (!box) return;
     const { esc } = X;
     const list = state.openingsAll ? state.openings : state.openings.slice(0, OPENINGS_SHOWN);
-    box.innerHTML = !state.q.trim() ? `<p class="small">Type an opening's name, an ECO code like B12, or its moves.</p>`
+    box.innerHTML = !state.q.trim() ? ""
       : state.openingsErr ? `<p class="small c-blunder">${esc(state.openingsErr)}</p>`
       : !state.openings.length ? `<p class="small">No opening by that name.</p>`
       : `<ul class="rep-openings">${list.map((o, i) => `<li><button type="button" class="rep-op${state.opening && state.opening.pgn === o.pgn ? " on" : ""}${state.openingHighlightIndex === i ? " hl" : ""}" data-op="${i}"
@@ -351,7 +351,7 @@ export function mountRepertoire(ctx) {
     if (!state.studies.length) {
       box.innerHTML = state.studyBusy ? `<p class="small"><span class="spin" aria-hidden="true"></span>Searching Lichess…</p>`
         : state.studyQ ? `<p class="small">No public studies match “${esc(state.studyQ)}”.</p>`
-        : `<p class="small">Press Enter to search public studies on Lichess.</p>`;
+        : "";
       return;
     }
     box.innerHTML = `<ul class="rep-studies">${state.studies.map((st, i) => `<li class="rep-study">

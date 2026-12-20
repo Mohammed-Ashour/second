@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -59,9 +60,13 @@ def fresh_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     db.init()
     teacher.refresh_models()
     teacher._versions.clear()
+    teacher._last_test = 0.0
+    teacher._last_refresh = 0.0
     yield
     teacher.refresh_models()
     teacher._versions.clear()
+    teacher._last_test = 0.0
+    teacher._last_refresh = 0.0
 
 
 def no_pi(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -120,7 +125,7 @@ def test_status_no_providers(fake_pi: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert s["ready_providers"] == []
 
 
-def test_status_auto_picks_and_saves_a_small_model(fake_pi: Path) -> None:
+def test_status_auto_picks_without_saving(fake_pi: Path) -> None:
     db.set_settings({"teacher_model": "opencode-go/gone-model"})
     s = teacher.status()
     assert s["ready"] is True and s["code"] is None
@@ -128,9 +133,15 @@ def test_status_auto_picks_and_saves_a_small_model(fake_pi: Path) -> None:
     assert s["saved_model"] == "opencode-go/gone-model"
     assert s["auto_picked"] is True
     assert s["default_model_available"] is False
-    assert db.setting("teacher_model") == "anthropic/claude-haiku-9"
+    assert db.setting("teacher_model") == "opencode-go/gone-model"  # status must not persist the pick
     assert {p["id"]: p["ready"] for p in s["providers"]}["anthropic"] is True
-    assert teacher.status()["auto_picked"] is False  # saved now
+    assert teacher.status()["auto_picked"] is True  # still auto-picked: nothing was saved
+
+
+def test_effective_model_saves_the_pick(fake_pi: Path) -> None:
+    db.set_settings({"teacher_model": "opencode-go/gone-model"})
+    assert teacher.effective_model() == "anthropic/claude-haiku-9"
+    assert db.setting("teacher_model") == "anthropic/claude-haiku-9"  # a real ask persists the auto-pick
 
 
 def test_empty_default_means_auto(fake_pi: Path) -> None:
@@ -190,6 +201,76 @@ def test_refresh_and_test_endpoints(fake_pi: Path) -> None:
     assert c.post("/api/teacher/refresh").json()["ready"] is True
     r = c.post("/api/teacher/test", json={}).json()
     assert r["ok"] is True and r["model"] == "anthropic/claude-haiku-9"
+
+
+def test_test_endpoint_rejects_unknown_model(fake_pi: Path) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(teacher.router)
+    c = TestClient(app)
+    r = c.post("/api/teacher/test", json={"model": "no/such-model"})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Model not available in pi: no/such-model"
+
+
+def test_test_endpoint_honors_daily_cap(fake_pi: Path) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(teacher.router)
+    c = TestClient(app)
+    now = int(time.time())
+    db.connect().execute(
+        "INSERT INTO teacher_chats(id, title, epd, fen, model, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+        ("c1", "t", "epd", "fen", "anthropic/claude-haiku-9", now, now),
+    )
+    db.connect().execute(
+        "INSERT INTO teacher_messages(chat_id, role, content, created_at) VALUES (?,?,?,?)",
+        ("c1", "assistant", "hi", now),
+    )
+    db.connect().commit()
+    db.set_settings({"teacher_daily_cap": "1"})
+    r = c.post("/api/teacher/test", json={})
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Daily limit of 1 answers reached. Change it in Settings."
+
+
+def test_test_endpoint_rate_limited(fake_pi: Path) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(teacher.router)
+    c = TestClient(app)
+    assert c.post("/api/teacher/test", json={}).status_code == 200
+    r = c.post("/api/teacher/test", json={})
+    assert r.status_code == 429
+    assert r.json()["detail"] == "Wait a few seconds before testing again."
+
+
+def test_refresh_is_throttled(fake_pi: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(teacher.router)
+    c = TestClient(app)
+    assert c.post("/api/teacher/refresh").json()["ready"] is True
+    calls = 0
+    real = teacher.refresh_models
+
+    def counting() -> None:
+        nonlocal calls
+        calls += 1
+        real()
+
+    monkeypatch.setattr(teacher, "refresh_models", counting)
+    r = c.post("/api/teacher/refresh").json()
+    assert r["ready"] is True
+    assert calls == 0  # throttled: cache kept, no pi spawn
 
 
 def test_doctor_and_non_tty_setup(fake_pi: Path, capsys: pytest.CaptureFixture[str]) -> None:

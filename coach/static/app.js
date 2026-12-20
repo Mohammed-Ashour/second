@@ -1,4 +1,4 @@
-import { Board, miniBoard } from "./board.js";
+import { Board, miniBoard, DRAW } from "./board.js";
 import { updateWorkspace } from "./workspace.js";
 import { evalGraph, lineChart, stackedBars, wdl } from "./charts.js";
 
@@ -21,7 +21,7 @@ const figImg = (p) => `<img class="fig" src="/static/pieces/${FIG[p]}.svg" alt="
 // Figurine algebraic notation, as in chess books: Nf3 -> [knight]f3.
 const san = (s) => (s == null || s === "" ? "" : `<span class="san">${esc(s).replace(/^([KQRBN])/, (_, p) => figImg(p)).replace(/=([QRBN])/, (_, p) => `=${figImg(p)}`)}</span>`);
 const times = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
-const BEST = "#40a02b", YOURS = "#1e66f5", BAD = "#d20f39"; // Catppuccin Latte: strong enough on the light board
+const { g: BEST, b: YOURS, r: BAD } = DRAW;
 const SITE = { lichess: "Lichess", chesscom: "Chess.com", chessup: "ChessUp", pgn: "PGN", local: "vs Pawn" };
 const TC = { otb: "over the board", local: "vs Pawn" };
 const tcName = (t) => TC[t] || t || "";
@@ -54,7 +54,7 @@ function toast(msg, ms = 3500) {
 // Colours live in style.css (:root[data-theme=...]); index.html applies the saved one before the first paint.
 const THEMES = [
   { id: "study", name: "Study", note: "Warm ink on dark paper, a walnut board. The default.", sw: ["#1a1714", "#efe6d8", "#e0a458", "#d6c39d", "#8a6e4b"] },
-  { id: "study-light", name: "Study Light", note: "The same study by daylight: cream paper and dark ink.", sw: ["#f6f1e7", "#2a231c", "#a9651c", "#ead9b6", "#b38f63"] },
+  { id: "study-light", name: "Study Light", note: "The same study by daylight: cream paper and dark ink.", sw: ["#f6f1e7", "#2a231c", "#8d5114", "#ead9b6", "#b38f63"] },
   { id: "mocha", name: "Mocha", note: "Cool and dark, with a lavender-grey board.", sw: ["#1e1e2e", "#cdd6f4", "#b4befe", "#adb4d0", "#6d7499"] },
   { id: "frappe", name: "Frappé", note: "A softer dark: less contrast between page and text.", sw: ["#303446", "#c6d0f5", "#babbf1", "#a9b0cd", "#707798"] },
   { id: "everforest", name: "Everforest", note: "Warm greens and sand, with less blue light. Good late at night.", sw: ["#2d353b", "#d3c6aa", "#a7c080", "#c4b998", "#7d8f6d"] },
@@ -345,20 +345,23 @@ function resultTag(g) {
 
 function gameTable(rows, compact = false) {
   if (!rows.length) return `<div class="empty">No games.</div>`;
-  return `<table><tr><th>Date</th><th>Opponent</th><th>Result</th>${compact ? "" : "<th>Opening</th><th>Speed</th>"}<th class="r">Acc.</th><th class="r">Err.</th></tr>
+  return `<table class="game-list"><tr><th>Date</th><th>Opponent</th><th>Result</th>${compact ? "" : "<th>Opening</th><th>Speed</th>"}<th class="r">Acc.</th><th class="r">Err.</th></tr>
     ${rows.map((g) => {
       const [on, oe] = g.user_color === "w" ? [g.black, g.black_elo] : [g.white, g.white_elo];
       const opp = oe ? `${on} (${oe})` : on || "?";
       const errs = g.analysed === 1 ? `<span class="c-mistake">${g.n_mistake}</span>/<span class="c-blunder">${g.n_blunder}</span>` : g.analysed === -1 ? "failed" : "…";
-      return `<tr class="click" data-href="#/${g.analysed === 1 && (g.n_mistake || g.n_blunder) ? "review" : "game"}/${encodeURIComponent(g.id)}"><td class="small">${date(g.played_at)}</td>
-        <td><img class="fig" src="/static/pieces/${g.user_color === "w" ? "bK" : "wK"}.svg" alt="${g.user_color === "w" ? "Black" : "White"}" title="Opponent had ${g.user_color === "w" ? "Black" : "White"}"> ${esc(opp)}</td><td>${resultTag(g)}</td>
+      const href = `#/${g.analysed === 1 && (g.n_mistake || g.n_blunder) ? "review" : "game"}/${encodeURIComponent(g.id)}`;
+      return `<tr class="click" data-href="${href}"><td class="small">${date(g.played_at)}</td>
+        <td><img class="fig" src="/static/pieces/${g.user_color === "w" ? "bK" : "wK"}.svg" alt="${g.user_color === "w" ? "Black" : "White"}" title="Opponent had ${g.user_color === "w" ? "Black" : "White"}"> <a href="${href}">${esc(opp)}</a></td><td>${resultTag(g)}</td>
         ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])}, ${esc(tcName(g.time_class))}</td>`}
         <td class="r">${fx(g.accuracy)}</td><td class="r">${errs}</td></tr>`;
     }).join("")}</table>`;
 }
 
 function bindGameRows() {
-  $view.querySelectorAll("tr[data-href]").forEach((tr) => tr.addEventListener("click", () => (location.hash = tr.dataset.href)));
+  $view.querySelectorAll("tr[data-href]").forEach((tr) => tr.addEventListener("click", (e) => {
+    if (!e.target.closest("a")) location.hash = tr.dataset.href;
+  }));
 }
 
 // ------------------------------------------------------------------ openings explorer
@@ -1520,7 +1523,7 @@ routes.chats = async () => {
       <div class="chats">${rows.map((r) => `<a class="chat-row" href="#/analysis?fen=${encodeURIComponent(r.fen)}&chat=${encodeURIComponent(r.id)}">
         ${miniBoard(r.fen, r.fen.split(" ")[1])}
         <div><b>${esc(r.title)}</b><span class="small">${date(r.updated_at)}, ${clock(r.updated_at)}. ${esc((r.model || "").split("/").pop())}${r.cost ? `, $${r.cost.toFixed(4)}` : ""}</span></div></a>`).join("")}</div>`
-      : `<div class="empty">No chats yet. Open a game or the analysis board and press “Ask the teacher”.</div>`}`;
+      : `<div class="empty">No chats yet. Open <a href="#/games">a game</a> or the <a href="#/analysis">analysis board</a> and press “Ask the teacher”.</div>`}`;
   const enabled = document.getElementById("memory-on");
   const questions = document.getElementById("memory-questions");
   const notes = document.getElementById("memory-notes");
@@ -1571,14 +1574,14 @@ routes.saved = async () => {
             <button class="ghost" data-del="${r.id}">Delete</button>
           </div>
         </div></div>`).join("")}</div>`
-        : `<div class="empty small">Nothing saved yet. Open a game, a lesson or the analysis board and press ★ Save.</div>`}
+        : `<div class="empty small">Open <a href="#/games">a game</a>, <a href="#/repertoire">a lesson</a> or the <a href="#/analysis">analysis board</a> and press ★ Save.</div>`}
     </div>
     <div class="card" style="margin-top:28px"><h2>Analyses</h2>
       ${ans.length ? `<table><tr><th>Name</th><th>Last changed</th><th></th></tr>${ans.map((a) => `<tr>
         <td><img class="fig" src="/static/pieces/${a.side}K.svg" alt=""> ${esc(a.name)}${a.game_id ? ` <span class="small">from a game</span>` : ""}</td>
         <td class="small">${ago(a.updated_at)}</td>
         <td class="r"><a href="#/analysis/${a.id}"><button>Open</button></a> <button class="ghost" data-adel="${a.id}">Delete</button></td></tr>`).join("")}</table>`
-        : `<div class="empty small">No saved analyses. On the analysis board, explore a game or a position and press ★ Save analysis.</div>`}
+        : `<div class="empty small">Explore a position on the <a href="#/analysis">analysis board</a> and press ★ Save analysis.</div>`}
     </div>`;
   $view.querySelectorAll("[data-drill]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
@@ -2461,7 +2464,7 @@ routes.settings = async () => {
     </div>
     <div class="card" style="margin-top:16px"><h2>Add account</h2>
       <div class="row">
-        <input id="a-in" placeholder="lichess.org/@/you, chess.com/member/you, or just you" style="flex:1;min-width:320px">
+        <input id="a-in" aria-label="Account" placeholder="Username or Lichess or Chess.com profile URL" style="flex:1;min-width:min(320px,100%)">
         <select id="a-plat"><option value="auto">Auto-detect</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select>
         <select id="a-max" title="How many of your most recent games to import first"><option value="">All games</option><option value="100">Last 100</option><option value="500" selected>Last 500</option><option value="2000">Last 2000</option></select>
         <button class="primary" id="a-add">Add &amp; import</button>
@@ -2469,7 +2472,7 @@ routes.settings = async () => {
       <p class="small">With a bare username and "Auto-detect", both sites are checked and every match is added. You can import older games later.</p>
     </div>
     <div class="card" style="margin-top:16px"><h2>Accounts</h2>
-      ${accs.length ? `<table><tr><th>Site</th><th>User</th><th class="r">Games</th><th class="r">Analysed</th><th>Last sync</th><th></th></tr>
+      ${accs.length ? `<table class="accounts"><tr><th>Site</th><th>User</th><th class="r">Games</th><th class="r">Analysed</th><th>Last sync</th><th></th></tr>
         ${accs.map((a) => `<tr><td>${esc(a.platform_name)}</td><td><a href="${esc(a.profile_url)}" target="_blank" rel="noopener">${esc(a.username)}</a></td>
           <td class="r">${a.games}</td><td class="r">${a.analysed || 0}</td>
           <td class="small">${ago(a.last_sync_at)}${a.last_sync_error ? `<br><span class="c-blunder">${esc(a.last_sync_error)}</span>` : ""}</td>
