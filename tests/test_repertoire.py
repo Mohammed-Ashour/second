@@ -176,6 +176,80 @@ def test_study_url_validation_accepts() -> None:
     assert repertoire.study_ref(" https://lichess.org/study/abcdEFGH/12345678 ") == ("abcdEFGH", "12345678")
 
 
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://lichess.org/abcdEFGH", ("abcdEFGH", None)),
+        ("https://lichess.org/abcdEFGH1234", ("abcdEFGH", None)),  # 12-char id -> first 8
+        ("https://lichess.org/abcdEFGH/white", ("abcdEFGH", "white")),
+        ("https://lichess.org/abcdEFGH/black", ("abcdEFGH", "black")),
+        ("https://lichess.org/abcdEFGH/white#22", ("abcdEFGH", "white")),
+        ("https://www.lichess.org/abcdEFGH#22", ("abcdEFGH", None)),
+        ("abcdEFGH", ("abcdEFGH", None)),
+        (" https://lichess.org/abcdEFGH/black ", ("abcdEFGH", "black")),
+    ],
+)
+def test_game_url_validation_accepts(url: str, expected: tuple[str, str | None]) -> None:
+    assert repertoire.game_ref(url) == expected
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "https://lichess.org.evil.com/abcdEFGH",
+        "http://lichess.org/abcdEFGH",
+        "https://evil.com/abcdEFGH",
+        "https://lichess.org/@/someone",
+        "https://lichess.org/api/account",
+        "https://lichess.org/study/abcdEFGH",  # a study, not a game
+        "https://lichess.org/abcdEFG",  # 7 chars
+        "https://lichess.org/abcdEFGHIJKLMN",  # 14 chars
+        "https://lichess.org/abcdEFGH/red",
+        "https://lichess.org/abcdEFGH?x=https://evil.com",
+        "javascript:alert(1)",
+        "",
+    ],
+)
+def test_game_url_validation_rejects(bad: str) -> None:
+    with pytest.raises(ValueError):
+        repertoire.game_ref(bad)
+
+
+GAME_PGN = """[White "me"]
+[Black "opponent"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *
+"""
+
+
+def test_game_import_one_chapter_and_side(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repertoire, "fetch_lichess_game", lambda url, token=None: GAME_PGN)
+    w = repertoire.build_from_game("https://lichess.org/abcdEFGH/white")
+    assert w["side"] == "w" and not w["side_guessed"] and len(w["chapters"]) == 1
+    assert w["chapters"][0]["moves"] == ["e4", "e5", "Nf3", "Nc6", "Bc4"]
+    b = repertoire.build_from_game("https://lichess.org/abcdEFGH/black")
+    assert b["side"] == "b" and b["chapters"][0]["moves"] == ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"]
+    by_name = repertoire.build_from_game("https://lichess.org/abcdEFGH", user_names=["Me"])
+    assert by_name["side"] == "w" and not by_name["side_guessed"]
+    guessed = repertoire.build_from_game("https://lichess.org/abcdEFGH")
+    assert guessed["side"] == "w" and guessed["side_guessed"]
+
+
+def test_game_import_caps_plies(monkeypatch: pytest.MonkeyPatch) -> None:
+    long_pgn = GAME_PGN.replace("3. Bc4 Bc5 *", "3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 *")
+    monkeypatch.setattr(repertoire, "fetch_lichess_game", lambda url, token=None: long_pgn)
+    p = repertoire.build_from_game("https://lichess.org/abcdEFGH/black", max_plies=4)
+    assert p["chapters"][0]["moves"] == ["e4", "e5", "Nf3", "Nc6"]
+
+
+def test_game_preview_endpoint(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repertoire, "fetch_lichess_game", lambda url, token=None: GAME_PGN)
+    r = client.post("/api/repertoires/preview", json={"source": "lichess_game", "url": "https://lichess.org/abcdEFGH/white"})
+    assert r.status_code == 200 and r.json()["side"] == "w" and len(r.json()["chapters"]) == 1
+    bad = client.post("/api/repertoires/preview", json={"source": "lichess_game", "url": "https://evil.com/abcdEFGH"})
+    assert bad.status_code == 400 and "Lichess game link" in bad.json()["detail"]
+
+
 def test_fetch_lichess_study_builds_safe_request(monkeypatch: pytest.MonkeyPatch) -> None:
     import httpx
 
@@ -431,10 +505,34 @@ def test_lichess_search_parses_filters_and_caches(client: TestClient, monkeypatc
         "page": 1,
         "next_page": 2,
     }
-    assert calls == [("https://lichess.org/study/search", {"q": "caro kann", "page": "1"})]
+    assert calls == [("https://lichess.org/study/search", {"q": "caro kann", "page": "1", "order": "popular"})]
     client.get("/api/repertoires/search/lichess", params={"q": "Caro  Kann"})
-    assert len(calls) == 1  # cached per (q, page)
+    assert len(calls) == 1  # cached per (q, page, order)
     assert client.get("/api/repertoires/search/lichess", params={"q": "c"}).status_code == 400
+
+
+def test_lichess_search_order_passthrough_and_validation(client: TestClient, monkeypatch: pytest.MonkeyPatch,
+                                                         no_throttle: None) -> None:
+    calls = []
+
+    def fake(url: str, params: dict, timeout: float, token: str | None = None) -> object:
+        calls.append((url, params))
+        return SEARCH_JSON
+
+    monkeypatch.setattr(repertoire, "_get_json", fake)
+    client.get("/api/repertoires/search/lichess", params={"q": "london", "order": "popular"})
+    assert calls[-1] == ("https://lichess.org/study/search", {"q": "london", "page": "1", "order": "popular"})
+    client.get("/api/repertoires/search/lichess", params={"q": "london", "order": "hot"})
+    assert calls[-1] == ("https://lichess.org/study/search", {"q": "london", "page": "1", "order": "hot"})
+    client.get("/api/repertoires/search/lichess", params={"q": "london", "order": "newest"})
+    assert calls[-1] == ("https://lichess.org/study/search", {"q": "london", "page": "1", "order": "newest"})
+    client.get("/api/repertoires/search/lichess", params={"q": "london", "order": "updated"})
+    assert calls[-1] == ("https://lichess.org/study/search", {"q": "london", "page": "1", "order": "updated"})
+    # relevance sends no order at all
+    client.get("/api/repertoires/search/lichess", params={"q": "london", "order": "relevance"})
+    assert calls[-1] == ("https://lichess.org/study/search", {"q": "london", "page": "1"})
+    for bad in ("foo", "Popular", ""):
+        assert client.get("/api/repertoires/search/lichess", params={"q": "london", "order": bad}).status_code == 400
 
 
 @pytest.mark.parametrize("answer", [{"paginator": {"currentPageResults": "nope"}}, ["x"], {"other": 1}, None])
@@ -509,6 +607,35 @@ def test_build_from_opening_offline_keeps_eco_line(monkeypatch: pytest.MonkeyPat
     assert any("couldn't be reached" in w for w in p["warnings"])
     with pytest.raises(RepertoireError):
         repertoire.build_from_opening("b", eco_pgn="1. e4")  # no move for Black at all
+
+
+def test_build_from_opening_is_breadth_first_and_spends_budget_evenly(monkeypatch: pytest.MonkeyPatch,
+                                                                      no_throttle: None) -> None:
+    tree = {
+        "e2e4,c7c6": [("d2d4", 700, 0, 0), ("b1c3", 200, 0, 0), ("c2c4", 200, 0, 0)],
+        "e2e4,c7c6,d2d4": [("d7d5", 100, 300, 100)],
+        "e2e4,c7c6,b1c3": [("d7d5", 100, 300, 100)],
+        "e2e4,c7c6,c2c4": [("d7d5", 100, 300, 100)],
+        "e2e4,c7c6,d2d4,d7d5": [("g1f3", 500, 0, 0), ("b1c3", 200, 0, 0)],
+    }
+    calls = []
+
+    def fake(url: str, params: dict, timeout: float, token: str | None = None) -> object:
+        calls.append(params["play"])
+        return {"moves": [{"uci": u, "white": w, "draws": d, "black": b} for u, w, d, b in tree.get(params["play"], [])]}
+
+    monkeypatch.setattr(repertoire, "_get_json", fake)
+    p = repertoire.build_from_opening("b", eco_pgn="1. e4 c6", max_plies=6, budget=5)
+    # every reply at a level is asked before the next level is touched (breadth-first), and the small budget
+    # stops the run after the shallow levels rather than exhausting on the first deep line.
+    assert calls == [
+        "e2e4,c7c6",
+        "e2e4,c7c6,d2d4",
+        "e2e4,c7c6,b1c3",
+        "e2e4,c7c6,c2c4",
+        "e2e4,c7c6,d2d4,d7d5",
+    ]
+    assert len(p["chapters"]) == 3  # all three replies got at least one ply past the opening
 
 
 def _create(client: TestClient, moves: list[list[str]], side: str = "w", training: bool = False) -> dict:

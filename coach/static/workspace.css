@@ -60,7 +60,7 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
 .compact nav a { font-size: 0; gap: 0; justify-content: center; padding: 11px; }
 .compact .nav-group { font-size: 0; border-top: 1px solid var(--rule); padding: 0; margin: 9px; }
 .game-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-.game-title h1 { margin: 0; font-size: clamp(20px, 2.1vw, 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: none; }
+.game-title h1 { margin: 0; font-size: clamp(20px, 2.1vw, 32px); overflow-wrap: anywhere; max-width: none; }
 .game-title a { flex: none; }
 .move-controls { display: grid; grid-template-columns: 1fr 1.3fr minmax(74px, 2fr) 1.3fr 1fr 1fr; gap: 4px; align-items: center; margin: 8px 0; }
 .move-controls button { padding: 0; height: 42px; font: 24px/1 var(--serif); }
@@ -165,8 +165,8 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
   #tc-grip::before { content: ''; width: 42px; height: 4px; border-radius: 4px; background: var(--muted); }
   .tc-head { padding: 2px 10px 8px; }
   .tc-head select { min-width: 0; }
-  .tc-quick { overflow-x: auto; flex-wrap: nowrap; flex: none; }
-  .tc-quick button { white-space: nowrap; }
+  .tc-quick { scroll-snap-type: x proximity; overflow-x: auto; flex-wrap: nowrap; flex: none; }
+  .tc-quick button { scroll-snap-align: center; white-space: nowrap; min-height: 36px; font-size: 14px; }
   .tc-input textarea { min-width: 0; font-size: 16px; }
   .tc-msgs { min-height: 0; }
   #toast { bottom: calc(var(--bottom) + 10px); }
@@ -194,6 +194,7 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
 .t-check { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
 .t-check li { line-height: 1.5; }
 .t-check .badge { margin-right: 2px; }
+#t-prov { max-width: 100%; }
 .t-setup, .t-more { margin: 10px 0 14px; }
 .t-setup ol { padding-left: 20px; display: grid; gap: 8px; }
 .t-cmd, .tc-cmd { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
@@ -202,7 +203,7 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
 
 /* bring your own repertoire: the Add repertoire panel, its preview, and your own lesson cards */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.rep-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.rep-head { max-width: 880px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
 .rep-head h1 { margin-right: auto; }
 .rep-head #rep-add-btn { margin-top: 8px; padding: 8px 16px; }
 .rep-bring { border: 1px dashed var(--rule-2); border-radius: 10px; padding: 18px 22px 20px; margin: 0 0 26px; max-width: 880px; }
@@ -286,14 +287,18 @@ button.danger:hover { background: color-mix(in srgb, var(--blun) 20%, var(--shee
 /* search: openings and Lichess studies */
 .rep-add input#rep-q { width: 100%; background: var(--paper); padding: 9px 12px; font-size: 16px; }
 #rep-q-help { margin: 6px 0 0; }
+.rep-res:has(> div:empty) { display: none; }
 .rep-res { margin-top: 18px; }
 .rep-res h3 { font: 600 17px/1.3 var(--serif); margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .rep-res h3 .small { font: 400 13px/1.3 "Barlow", sans-serif; }
+.rep-order { display: inline-flex; align-items: center; gap: 5px; font-weight: 400; }
+.rep-order select { font: 400 13px/1.3 "Barlow", sans-serif; background: var(--paper); padding: 2px 6px; border-radius: 4px; }
 .rep-res > div > .small { margin: 4px 0; }
 .rep-openings { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
 .rep-op { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto; align-items: baseline; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; padding: 8px 6px; }
 .rep-op:hover { background: var(--hover); }
 .rep-op.on { background: var(--sheet-2); box-shadow: inset 3px 0 0 var(--accent); }
+.rep-op.hl { background: var(--sheet-2); box-shadow: inset 3px 0 0 var(--best); }
 .rep-op b { font: 600 15.5px/1.35 var(--serif); color: var(--ink); }
 .rep-eco { font: 500 13px/1.4 var(--cond); color: var(--muted); font-variant-numeric: tabular-nums; }
 .rep-op-moves { font-size: 13.5px; color: var(--muted); }
@@ -347,9 +352,8 @@ button.danger:hover { background: color-mix(in srgb, var(--blun) 20%, var(--shee
   .rep-dest select { flex: 1; max-width: none; }
   .rep-add, .rep-bring { padding: 14px 14px 16px; margin-inline: -2px; }
   .rep-head #rep-add-btn { margin-top: 0; }
-  .rep-src { overflow-x: auto; }
-  .rep-src { gap: 0; }
-  .rep-src button { white-space: nowrap; padding-inline: 7px; font-size: 15px; }
+  .rep-src { flex-wrap: wrap; gap: 0; }
+  .rep-src button { flex: auto; min-height: 42px; padding-inline: 5px; font: 500 14px/1.3 "Barlow", sans-serif; }
   .rep-pick-foot .primary { flex: 1; min-height: 42px; }
   .rep-foot .primary { flex: 1; min-height: 42px; }
   .rep-foot > button { min-height: 42px; }

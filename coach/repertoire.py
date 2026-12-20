@@ -32,6 +32,7 @@ MAX_IDEAS = 12
 OPENINGS_TSV = Path(__file__).parent / "data" / "openings.tsv"
 STUDY_URL_RE = re.compile(r"^https://(?:www\.)?lichess\.org/study/([A-Za-z0-9]{8})(?:/([A-Za-z0-9]{8}))?/?$")
 STUDY_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
+GAME_URL_RE = re.compile(r"^https://(?:www\.)?lichess\.org/([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:/(white|black))?(?:#\d+)?/?$")
 COMMAND_RE = re.compile(r"\[%[^\]]*\]")  # [%cal ...], [%csl ...], [%clk ...], [%eval ...]
 SIDE_NAME = {"w": "White", "b": "Black"}
 
@@ -513,6 +514,19 @@ def study_ref(url_or_id: str) -> tuple[str, str | None]:
     return m.group(1), m.group(2)
 
 
+def game_ref(url_or_id: str) -> tuple[str, str | None]:
+    """(game id, side from the URL or None) from https://lichess.org/<8-char id>[/white|/black][#ply] (a 12-char id
+    uses its first 8 characters) or a bare 8-character id. Strict: https and lichess.org (or www) only, and a
+    redirect is never followed, so anything else raises ValueError before any request."""
+    s = (url_or_id or "").strip()
+    if STUDY_ID_RE.match(s):
+        return s, None
+    m = GAME_URL_RE.match(s)
+    if not m:
+        raise RepertoireError("Paste a Lichess game link like https://lichess.org/abcd1234")
+    return m.group(1), m.group(2)
+
+
 def fetch_lichess_study(url_or_id: str, token: str | None = None) -> str:
     from coach.importers import UA
 
@@ -544,7 +558,72 @@ def fetch_lichess_study(url_or_id: str, token: str | None = None) -> str:
     return body.decode("utf-8", "replace")
 
 
-# ------------------------------------------------------------------------------ from your games
+def fetch_lichess_game(url_or_id: str, token: str | None = None) -> str:
+    """One Lichess game's PGN via the game/export endpoint (moves + tags only; no redirects)."""
+    from coach.importers import UA
+
+    gid, _side = game_ref(url_or_id)
+    url = f"https://lichess.org/game/export/{gid}"
+    headers = {"User-Agent": UA, "Accept": "application/x-chess-pgn"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    params = {"moves": "true", "tags": "true", "clocks": "false", "evals": "false", "literate": "false"}
+    try:
+        with httpx.Client(timeout=20.0, follow_redirects=False) as c, c.stream(
+            "GET", url, params=params, headers=headers
+        ) as r:
+            if r.status_code == 404:
+                raise RepertoireError("Lichess has no game with that link.")
+            if r.status_code in (401, 403):
+                raise RepertoireError("That game isn't accessible. Its account may be closed.")
+            if r.status_code == 429:
+                raise RepertoireError("Lichess is rate limiting requests. Try again in a minute.")
+            if r.status_code != 200:
+                raise RepertoireError(f"Lichess answered {r.status_code}. Try again later.")
+            body = bytearray()
+            for chunk in r.iter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_PGN_BYTES:
+                    raise RepertoireError("That game is larger than 2 MB.")
+    except httpx.HTTPError as e:
+        raise RepertoireError(f"Couldn't reach Lichess: {e.__class__.__name__}") from e
+    return body.decode("utf-8", "replace")
+
+
+def build_from_game(url: str, token: str | None = None, max_plies: int = 20,
+                    user_names: list[str] | None = None, side: str = "auto") -> dict:
+    """One chapter from the opening of a Lichess game: the first max_plies plies, read as the side from the URL
+    (/white or /black) or, failing that, whichever of White/Black is your account."""
+    _gid, url_side = game_ref(url)
+    max_plies = max(2, min(int(max_plies), MAX_PLIES))
+    game = chess.pgn.read_game(io.StringIO(fetch_lichess_game(url, token)))
+    if game is None:
+        raise RepertoireError("Couldn't read that game's moves.")
+    why = _check_start(game)
+    if why:
+        raise RepertoireError(f"This game can't be imported: {why}")
+    names = {n.strip().lower() for n in (user_names or []) if n.strip()}
+    if side in ("w", "b"):
+        final, guessed = side, False
+    elif url_side:
+        final, guessed = url_side[0], False
+    else:
+        s = _game_side(game, names)
+        final, guessed = s or "w", s is None
+    sans: list[str] = []
+    board = chess.Board()
+    node = game
+    while node.variations and len(sans) < max_plies:
+        child = node.variations[0]
+        if child.move not in board.legal_moves:
+            break
+        sans.append(board.san(child.move))
+        board.push(child.move)
+        node = child
+    sans = _trim(sans, final)
+    if not sans:
+        raise RepertoireError(f"No move for {SIDE_NAME[final]} in that game's opening.")
+    return preview(final, [{"title": "", "moves": sans, "notes": {}}], side_guessed=guessed)
 
 
 def build_from_games(side: str, max_plies: int = 16, min_games: int = 3, reply_share: float = 0.15) -> dict:
@@ -668,7 +747,7 @@ class Throttle:
 SEARCH_THROTTLE = Throttle()
 EXPLORER_THROTTLE = Throttle()
 SEARCH_TTL = 600
-_search_cache: dict[tuple[str, int], tuple[float, dict]] = {}
+_search_cache: dict[tuple[str, int, str], tuple[float, dict]] = {}
 _explorer_cache: dict[tuple[str, str], dict] = {}
 
 
@@ -694,19 +773,27 @@ def _get_json(url: str, params: dict[str, str], timeout: float, token: str | Non
 # ------------------------------------------------------------------------------ Lichess study search
 
 
-def search_lichess(q: str, page: int = 1) -> dict:
+SEARCH_ORDERS = ("popular", "relevance", "hot", "newest", "updated")
+
+
+def search_lichess(q: str, page: int = 1, order: str = "popular") -> dict:
     """Public Lichess studies matching q. Uses lichess.org/study/search (what Lichess's own site calls; not a
     documented API), so every field is checked and anything unexpected raises Unavailable."""
     q = " ".join((q or "").split())
     if not 2 <= len(q) <= 80:
         raise RepertoireError("Search for 2 to 80 characters.")
+    if order not in SEARCH_ORDERS:
+        raise RepertoireError("order must be popular, relevance, hot, newest or updated")
     page = max(1, min(int(page), 50))
-    key = (q.lower(), page)
+    key = (q.lower(), page, order)
     hit = _search_cache.get(key)
     if hit and time.monotonic() - hit[0] < SEARCH_TTL:
         return hit[1]
     SEARCH_THROTTLE.wait()
-    data = _get_json("https://lichess.org/study/search", {"q": q, "page": str(page)}, 10.0)
+    params = {"q": q, "page": str(page)}
+    if order != "relevance":
+        params["order"] = order
+    data = _get_json("https://lichess.org/study/search", params, 10.0)
     try:
         if not isinstance(data, dict):
             raise TypeError("not an object")
@@ -821,10 +908,11 @@ def _total(row: dict) -> int:
 
 
 def build_from_opening(side: str, eco_pgn: str = "", name: str = "", max_plies: int = 14,
-                       token: str | None = None, budget: int = 40, reply_share: float = 0.15,
+                       token: str | None = None, budget: int | None = None, reply_share: float = 0.15,
                        max_replies: int = 3) -> dict:
     """A repertoire that starts with a named opening and continues with what masters play: their most-played move
-    at your turns, and every reply with at least reply_share of the games (at most max_replies) at theirs."""
+    at your turns, and every reply with at least reply_share of the games (at most max_replies) at theirs. The tree
+    is walked breadth-first so the request budget is spent evenly across lines, not on the first deep one."""
     if side not in ("w", "b"):
         raise RepertoireError("Choose White or Black.")
     if eco_pgn.strip():
@@ -846,27 +934,30 @@ def build_from_opening(side: str, eco_pgn: str = "", name: str = "", max_plies: 
         root.append(mv.uci())
         b.push(mv)
     max_plies = max(len(root), min(int(max_plies), 40))
+    if budget is None:
+        budget = min(150, 12 * max_plies)
     mine = 0 if side == "w" else 1
     warnings: list[str] = []
     left = [budget]
     failed = []
     leaves: list[tuple[list[str], dict[str, str]]] = []
 
-    def walk(path: list[str], notes: dict[str, str]) -> None:
+    def expand(path: list[str], notes: dict[str, str]) -> list[tuple[list[str], dict[str, str]]]:
+        """A node's children; records it as a leaf and returns [] when it can't be expanded further."""
         if len(leaves) >= MAX_CHAPTERS or len(path) >= max_plies:
             leaves.append((path, notes))
-            return
+            return []
         try:
             data = _explorer(path, token, left)
         except Unavailable as e:
             failed.append(str(e))
             leaves.append((path, notes))
-            return
+            return []
         moves = [m for m in data["moves"] if isinstance(m, dict) and m.get("uci") and _total(m) > 0]
         total = sum(_total(m) for m in moves)
         if not moves or total == 0:
             leaves.append((path, notes))
-            return
+            return []
         board = chess.Board()
         for u in path:
             board.push_uci(u)
@@ -880,24 +971,30 @@ def build_from_opening(side: str, eco_pgn: str = "", name: str = "", max_plies: 
                 san = board.san(mv)
             except (ValueError, AssertionError):
                 leaves.append((path, notes))
-                return
+                return []
             text = f"Masters: {round(100 * n / total)}% of {total:,} games, scores {round(100 * score)}%."
-            walk([*path, mv.uci()], {**notes, _label(board) + san: text})
-        else:
-            replies = [m for m in sorted(moves, key=_total, reverse=True) if _total(m) >= reply_share * total][:max_replies]
-            if not replies:
-                leaves.append((path, notes))
-                return
-            for m in replies:
-                try:
-                    mv = chess.Move.from_uci(m["uci"])
-                    if mv not in board.legal_moves:
-                        continue
-                except ValueError:
+            return [([*path, mv.uci()], {**notes, _label(board) + san: text})]
+        replies = [m for m in sorted(moves, key=_total, reverse=True) if _total(m) >= reply_share * total][:max_replies]
+        if not replies:
+            leaves.append((path, notes))
+            return []
+        out = []
+        for m in replies:
+            try:
+                mv = chess.Move.from_uci(m["uci"])
+                if mv not in board.legal_moves:
                     continue
-                walk([*path, mv.uci()], notes)
+            except ValueError:
+                continue
+            out.append(([*path, mv.uci()], notes))
+        return out
 
-    walk(root, {})
+    queue = [(root, {})]
+    while queue:
+        next_queue: list[tuple[list[str], dict[str, str]]] = []
+        for path, notes in queue:
+            next_queue.extend(expand(path, notes))
+        queue = next_queue
     if failed:
         if "budget" in failed:
             warnings.append("Stopped early to keep the number of requests to Lichess small; some lines are shorter.")

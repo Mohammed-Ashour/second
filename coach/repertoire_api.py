@@ -17,7 +17,7 @@ from coach.repertoire import RepertoireError
 
 router = APIRouter(prefix="/api")
 
-SOURCES = ("pgn", "lichess", "games", "opening")
+SOURCES = ("pgn", "lichess", "games", "opening", "lichess_game")
 UNAVAILABLE = "Lichess search is unavailable right now. Paste a study URL instead."
 
 
@@ -70,9 +70,9 @@ def _clean_tags(tags: list[str]) -> list[str]:
 
 
 @router.get("/repertoires/search/lichess")
-def search_lichess(q: str = "", page: int = 1) -> dict:
+def search_lichess(q: str = "", page: int = 1, order: str = "popular") -> dict:
     try:
-        return repertoire.search_lichess(q, page)
+        return repertoire.search_lichess(q, page, order)
     except RepertoireError as e:
         raise _bad(e) from e
     except repertoire.Unavailable as e:
@@ -122,13 +122,19 @@ def _preview(body: PreviewIn) -> dict:
             repertoire.study_ref(body.url or "")  # only lichess.org study links, before any request
             text = repertoire.fetch_lichess_study(body.url or "", db.setting("lichess_token").strip() or None)
             return repertoire.parse_pgn(text, body.side, sorted(my_names()))
+        if body.source == "lichess_game":
+            from coach.pgn_import import my_names
+
+            return repertoire.build_from_game(
+                body.url or "", db.setting("lichess_token").strip() or None,
+                max_plies=body.max_plies or 20, user_names=sorted(my_names()), side=body.side)
         if body.source == "games":
             if body.side not in ("w", "b"):
                 raise RepertoireError("Choose White or Black.")
             return repertoire.build_from_games(body.side, max_plies=body.max_plies or 16)
     except RepertoireError as e:
         raise _bad(e) from e
-    raise HTTPException(400, "source must be pgn, lichess, opening or games")
+    raise HTTPException(400, "source must be pgn, lichess, opening, lichess_game or games")
 
 
 def _rep_or_404(rid: int) -> dict:
@@ -141,7 +147,7 @@ def _rep_or_404(rid: int) -> dict:
 @router.post("/repertoires")
 def create(body: RepertoireIn) -> dict:
     if body.source not in SOURCES:
-        raise HTTPException(400, "source must be pgn, lichess, opening or games")
+        raise HTTPException(400, "source must be pgn, lichess, opening, lichess_game or games")
     title = body.title.strip()[:200]
     if not title:
         raise HTTPException(400, "Give the repertoire a name.")
