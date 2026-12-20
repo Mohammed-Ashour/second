@@ -197,21 +197,49 @@ def finish(side: str, chapters: list[dict], warnings: list[str]) -> list[dict]:
                 seen[key]["notes"].setdefault(k, v)
             continue
         seen[key] = {"title": ch["title"], "moves": sans, "notes": notes}
-    keys = sorted(seen, key=len, reverse=True)
-    kept: list[tuple[str, ...]] = []
-    for k in keys:
-        longer = next((o for o in kept if o[: len(k)] == k), None)
-        if longer is not None:
+    keys = list(seen)
+    # A key is a prefix of a longer one iff, after sorting, it is a prefix of the next key in sorted order.
+    skeys = sorted(keys)
+    drop: set[tuple[str, ...]] = set()
+    for i in range(len(skeys) - 1):
+        k, nxt = skeys[i], skeys[i + 1]
+        if nxt[: len(k)] == k:
+            drop.add(k)
+    if drop:
+        for k, target in _fold_targets(keys, skeys, drop).items():
             for lab, v in seen[k]["notes"].items():
-                seen[longer]["notes"].setdefault(lab, v)
-            continue
-        kept.append(k)
-    keep = set(kept)
-    out = [seen[k] for k in seen if k in keep]  # original order
+                seen[target]["notes"].setdefault(lab, v)
+    out = [seen[k] for k in keys if k not in drop]  # original order
     if len(out) > MAX_CHAPTERS:
         warnings.append(f"Only the first {MAX_CHAPTERS} of {len(out)} lines were kept.")
         out = out[:MAX_CHAPTERS]
     return out
+
+
+def _fold_targets(keys: list[tuple[str, ...]], skeys: list[tuple[str, ...]],
+                  drop: set[tuple[str, ...]]) -> dict[tuple[str, ...], tuple[str, ...]]:
+    """For each dropped key, the kept key that absorbs its notes: the deepest kept key in its subtree
+    (longest extension), ties broken by earliest insertion order — the same choice the old linear scan made."""
+    order = {k: i for i, k in enumerate(keys)}
+    # Nearest shorter prefix in sorted (DFS) order gives the trie parent.
+    parent: dict[tuple[str, ...], tuple[str, ...]] = {}
+    stack: list[tuple[str, ...]] = []
+    for k in skeys:
+        while stack and k[: len(stack[-1])] != stack[-1]:
+            stack.pop()
+        if stack:
+            parent[k] = stack[-1]
+        stack.append(k)
+    children: dict[tuple[str, ...], list[tuple[str, ...]]] = {k: [] for k in skeys}
+    for k, p in parent.items():
+        children[p].append(k)
+    best: dict[tuple[str, ...], tuple[str, ...]] = {}
+    for k in sorted(skeys, key=len, reverse=True):  # children (longer) before their parents
+        own = k if k not in drop else None
+        cands = [c for c in ([own] + [best[c] for c in children[k]]) if c is not None]
+        if cands:
+            best[k] = max(cands, key=lambda c: (len(c), -order[c]))
+    return {k: best[k] for k in drop}
 
 
 def _label_at(sans: list[str], i: int) -> str:
@@ -312,11 +340,22 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
     if side not in ("w", "b", "auto"):
         raise RepertoireError("side must be w, b or auto")
     names = {n.strip().lower() for n in (user_names or []) if n.strip()}
+    path_limit = 2 * MAX_CHAPTERS
     games: list[chess.pgn.Game] = []
+    kept: list[chess.pgn.Game] = []
     warnings: list[str] = []
     rejected: list[str] = []
+    chapters: list[dict] = []
+    ideas: list[str] = []
+    guessed = False
+    wrong_side = 0
+    capped = False
+    cut = False
+    skip_other = side == "auto"  # only auto mode drops chapters of the other side
     stream = io.StringIO(text)
-    while len(games) < 2 * MAX_CHAPTERS:
+    # Read, orient and collect in one pass so a huge PGN stops at the path limit instead of
+    # freezing the server on every game's variations.
+    while len(games) < 2 * MAX_CHAPTERS and len(chapters) < path_limit:
         try:
             game = chess.pgn.read_game(stream)
         except (ValueError, IndexError) as e:  # pragma: no cover - python-chess is lenient
@@ -331,38 +370,25 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
         if game.errors:
             warnings.append(f"Game {n}: {len(game.errors)} unreadable or illegal move(s) were skipped.")
         games.append(game)
-    if not games:
-        if rejected:
-            raise RepertoireError(rejected[0].replace("Game 1 was skipped: ", "This PGN can't be imported: "))
-        raise RepertoireError("No games found. Paste PGN text like: 1. e4 e5 2. Nf3 Nc6 3. Bc4")
-    warnings.extend(rejected)
-
-    guessed = False
-    sides = [_game_side(g, names) for g in games]
-    if side == "auto":
-        votes = Counter(s for s in sides if s)
-        if votes:
-            side = votes.most_common(1)[0][0]
-        else:
-            side, guessed = "w", True
-        other = [i for i, s in enumerate(sides) if s and s != side]
-        if other:
-            warnings.append(
-                f"{len(other)} chapter{'s' * (len(other) != 1)} for {SIDE_NAME['w' if side == 'b' else 'b']} "
-                "were skipped; import them as a separate repertoire.")
-            games = [g for g, s in zip(games, sides) if not s or s == side]
-
-    chapters: list[dict] = []
-    ideas: list[str] = []
-    capped = False
-    for g in games:
-        base = _header(g, "ChapterName") or _header(g, "Event")
-        intro = _clean(_comment(g))
+        g_side = _game_side(game, names)
+        if side == "auto":  # the first game decides the orientation
+            side = g_side or "w"
+            guessed = not g_side
+        if skip_other and g_side and g_side != side:
+            wrong_side += 1
+            continue
+        kept.append(game)
+        base = _header(game, "ChapterName") or _header(game, "Event")
+        intro = _clean(_comment(game))
         if intro:
-            ideas.extend(line.strip() for line in _comment(g).splitlines() if _clean(line))
+            ideas.extend(line.strip() for line in _comment(game).splitlines() if _clean(line))
             if not base and len(intro) <= 60:
                 base = intro
-        for sans, notes, main, split in _paths(g, 4 * MAX_CHAPTERS):
+        remaining = path_limit - len(chapters)
+        if remaining <= 0:
+            cut = True
+            break
+        for sans, notes, main, split in _paths(game, remaining):
             if len(sans) >= MAX_PLIES:
                 capped = True
             if main:
@@ -371,11 +397,25 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
                 lab = _label_at(sans, split) if split < len(sans) else ""
                 title = f"{base}: {lab}" if base and lab else ""
             chapters.append({"title": title[:200], "moves": sans, "notes": notes})
+        if len(chapters) >= path_limit:
+            cut = True
+            break
+    if not games:
+        if rejected:
+            raise RepertoireError(rejected[0].replace("Game 1 was skipped: ", "This PGN can't be imported: "))
+        raise RepertoireError("No games found. Paste PGN text like: 1. e4 e5 2. Nf3 Nc6 3. Bc4")
+    warnings.extend(rejected)
+    if wrong_side:
+        warnings.append(
+            f"{wrong_side} chapter{'s' * (wrong_side != 1)} for {SIDE_NAME['w' if side == 'b' else 'b']} "
+            "were skipped; import them as a separate repertoire.")
     if capped:
         warnings.append(f"Lines longer than {MAX_PLIES // 2} moves were cut.")
-    shared = [g for g in games if _header(g, "Second") == "repertoire"]  # exported by Second: title, side and tags
-    titles = {_header(g, "RepertoireTitle") for g in shared} - {""} or {_header(g, "StudyName") for g in games} - {""}
-    title = titles.pop() if len(titles) == 1 else (_header(games[0], "Event") if len(games) == 1 else "")
+    if cut:
+        warnings.append(f"More than {path_limit} lines were found; the rest of the PGN was cut. Split it into smaller files.")
+    shared = [g for g in kept if _header(g, "Second") == "repertoire"]  # exported by Second: title, side and tags
+    titles = {_header(g, "RepertoireTitle") for g in shared} - {""} or {_header(g, "StudyName") for g in kept} - {""}
+    title = titles.pop() if len(titles) == 1 else (_header(kept[0], "Event") if len(kept) == 1 else "")
     tags = list(dict.fromkeys(
         t.strip()[:40] for g in shared for t in _header(g, "Tags").split(";") if t.strip()))
     ideas = [_clean(i) for i in ideas]

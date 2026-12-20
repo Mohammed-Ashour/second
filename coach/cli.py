@@ -252,6 +252,50 @@ def _ask_yes(question: str) -> bool:
     return answer in ("", "y", "yes")
 
 
+# ------------------------------------------------------------------------------ running-process guard
+
+
+def _pid_file() -> Path:
+    return paths.data_dir() / "second.pid"
+
+
+def _write_pid() -> None:
+    pid_file = _pid_file()
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_file.write_text(str(os.getpid()))
+
+
+def _clear_pid() -> None:
+    try:
+        _pid_file().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _live_pid() -> int | None:
+    """The pid Second is running under, or None if there is no pid file or the process is gone (stale)."""
+    try:
+        pid = int(_pid_file().read_text().strip())
+    except (OSError, ValueError):
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        return pid
+    return pid
+
+
+def _port_open(port: int) -> bool:
+    """Whether something is listening on 127.0.0.1:port (a hint only, never a reason to refuse)."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     if args.data_dir:
         os.environ["SECOND_DATA_DIR"] = str(Path(args.data_dir).expanduser().resolve())
@@ -278,7 +322,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
     print(f"Second {version()} is running at {url}  (data: {paths.data_dir()})  Ctrl+C to stop.", flush=True)
     if args.open:
         threading.Thread(target=_wait_and_open, args=(url, browse_host, args.port), daemon=True).start()
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    _write_pid()
+    try:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    finally:
+        _clear_pid()
     return 0
 
 
@@ -426,12 +474,16 @@ def backup(dest: Path | None = None) -> Path:
     if not db_file.is_file():
         raise FileNotFoundError(f"No database at {db_file}")
     name = f"second-backup-{date.today().isoformat()}.tar.gz"
+    default_name = True
     if dest is None:
         out = Path.cwd() / name
     elif dest.is_dir() or str(dest).endswith(os.sep):
         out = dest / name
     else:
         out = dest
+        default_name = False
+    if default_name and out.exists():  # two backups the same day must not overwrite each other
+        out = out.with_name(f"{out.name[:-len('.tar.gz')]}-{time.strftime('%H%M%S')}.tar.gz")
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "coach.db"
@@ -453,12 +505,16 @@ def backup(dest: Path | None = None) -> Path:
 
 
 def _backup_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
-    """Only coach.db and teacher/..., plain files and directories, no absolute paths or '..'."""
+    """Only coach.db and teacher/..., plain files and directories, no absolute paths or '..'. Symlinks and hard
+    links inside the archive are skipped (not extracted) rather than rejecting the whole backup."""
     members = []
     for m in tar.getmembers():
         parts = Path(m.name).parts
         if m.name.startswith(("/", "\\")) or ".." in parts or not parts:
             raise ValueError(f"Unsafe path in backup: {m.name}")
+        if m.issym() or m.islnk():
+            print(f"Skipping {m.name} (a link).", file=sys.stderr)
+            continue
         if not (m.isfile() or m.isdir()):
             raise ValueError(f"Unsupported entry in backup: {m.name}")
         if parts[0] not in ("coach.db", "teacher") or (parts[0] == "coach.db" and len(parts) > 1):
@@ -470,26 +526,41 @@ def _backup_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
 
 
 def restore(archive: Path, force: bool = False) -> Path:
-    """Unpack a backup into the data dir. Refuses to replace an existing database unless force; then the old
-    database (and teacher folder) are kept next to it as *.bak-<timestamp>."""
+    """Unpack a backup into the data dir. Refuses while Second is running, and writes the database and the
+    teacher folder atomically (temp file/dir + rename), so a restore can't corrupt a live database."""
     db_file = paths.db_path()
+    live = _live_pid()
+    if live is not None:
+        raise RuntimeError(f"Second is running (pid {live}). Stop it first: systemctl --user stop second")
+    port = int(os.environ.get("SECOND_PORT", "8765"))
+    if _port_open(port):
+        print(f"Hint: port {port} is in use but no live Second pid file was found.", file=sys.stderr)
     with tarfile.open(archive, "r:gz") as tar:
         members = _backup_members(tar)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        if db_file.exists() and not force:
+            raise FileExistsError(f"A database already exists at {db_file}. Use --force to replace it.")
         if db_file.exists():
-            if not force:
-                raise FileExistsError(f"A database already exists at {db_file}. Use --force to replace it.")
-            stamp = time.strftime("%Y%m%d-%H%M%S")
             db_file.replace(db_file.with_name(f"{db_file.name}.bak-{stamp}"))
-            for suffix in ("-wal", "-shm"):
-                side = db_file.with_name(db_file.name + suffix)
-                if side.exists():
-                    side.replace(db_file.with_name(f"{db_file.name}{suffix}.bak-{stamp}"))
-            teacher = db_file.parent / "teacher"
-            if teacher.exists() and any(m.name.startswith("teacher") for m in members):
-                teacher.replace(db_file.parent / f"teacher.bak-{stamp}")
+        # A stale WAL/-shm must never be applied to the restored file, even when coach.db itself is missing.
+        for suffix in ("-wal", "-shm"):
+            side = db_file.with_name(db_file.name + suffix)
+            if side.exists():
+                side.replace(db_file.with_name(f"{db_file.name}{suffix}.bak-{stamp}"))
         db_file.parent.mkdir(parents=True, exist_ok=True)
+        teacher = db_file.parent / "teacher"
+        has_teacher = any(m.name.startswith("teacher") for m in members)
+        if teacher.exists() and has_teacher:
+            teacher.replace(db_file.parent / f"teacher.bak-{stamp}")
+        teacher_tmp = db_file.parent / f"teacher.tmp-{stamp}" if has_teacher else None
+        if teacher_tmp is not None:
+            teacher_tmp.mkdir(parents=True, exist_ok=True)
         for m in members:
-            target = db_file if m.name == "coach.db" else db_file.parent / m.name
+            if m.name == "coach.db":
+                continue  # written atomically below
+            if teacher_tmp is None:  # pragma: no cover - has_teacher guarantees teacher members
+                continue
+            target = teacher_tmp / Path(m.name).relative_to("teacher")
             if m.isdir():
                 target.mkdir(parents=True, exist_ok=True)
                 continue
@@ -499,6 +570,20 @@ def restore(archive: Path, force: bool = False) -> Path:
                 continue
             with src, open(target, "wb") as f:
                 shutil.copyfileobj(src, f)
+        for m in members:
+            if m.name != "coach.db":
+                continue
+            db_tmp = db_file.with_name(f"{db_file.name}.tmp-{stamp}")
+            src = tar.extractfile(m)
+            if src is None:
+                continue
+            with src, open(db_tmp, "wb") as f:
+                shutil.copyfileobj(src, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(db_tmp, db_file)
+        if teacher_tmp is not None:
+            os.replace(teacher_tmp, teacher)
     return db_file
 
 
@@ -517,6 +602,9 @@ def cmd_restore(args: argparse.Namespace) -> int:
     _set_data_dir(args)
     try:
         db_file = restore(Path(args.file).expanduser(), force=args.force)
+    except RuntimeError as e:
+        print(f"Restore failed: {e}")
+        return 1
     except (OSError, ValueError, tarfile.TarError) as e:
         print(f"Restore failed: {e}")
         return 1

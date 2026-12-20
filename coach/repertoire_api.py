@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -187,8 +188,10 @@ def merge(rid: int, body: MergeIn) -> dict:
     c = db.connect()
     new_idx: list[int] = []
     extended = 0
-    with c:
-        top = len(existing)
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        row = c.execute("SELECT COALESCE(MAX(ord), -1) + 1 AS top FROM rep_chapters WHERE rep_id = ?", (rid,)).fetchone()
+        top = row["top"]
         for ch in marked:
             if ch["status"] == "extends":
                 old = target["chapters"][ch["extends"]]
@@ -202,6 +205,10 @@ def merge(rid: int, body: MergeIn) -> dict:
                 new_idx.append(top)
                 top += 1
         c.execute("UPDATE repertoires SET updated_at = ? WHERE id = ?", (int(time.time()), rid))
+        c.commit()
+    except BaseException:
+        c.rollback()
+        raise
     lessons.invalidate()
     out: dict = {"added": len(new_idx), "extended": extended, "skipped": sum(ch["status"] == "duplicate" for ch in marked)}
     if body.add_to_training and new_idx:
@@ -244,25 +251,51 @@ def update(rid: int, body: RepertoirePatch) -> dict:
 @router.delete("/repertoires/{rid}")
 def delete(rid: int) -> dict:
     """Delete the repertoire, the lines added from it (and their drills) and the branches you saved under it.
-    Lines you had saved yourself before adding the chapter are kept, just unlinked."""
-    from coach.training import delete_line
+    Lines you had saved yourself before adding the chapter are kept, just unlinked. A lesson line whose exact moves
+    (side and start position included) are also a chapter of another lesson is re-linked to that lesson instead of
+    deleted, so deleting one repertoire can't wipe the training lines another lesson shares."""
+    from coach.training import _delete_line
 
     _rep_or_404(rid)
     lesson_id = f"u{rid}"
-    linked = db.rows("SELECT id, source FROM lines WHERE lesson LIKE ?", (f"{lesson_id}:%",))
-    removed = 0
-    for line in linked:
-        if line["source"] == "lesson":
-            delete_line(line["id"])
-            removed += 1
+    others = [L for L in lessons.all_lessons() if L["id"] != lesson_id]
     c = db.connect()
-    with c:
+    removed = 0
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        for line in c.execute("SELECT * FROM lines WHERE lesson LIKE ?", (f"{lesson_id}:%",)):
+            if line["source"] == "lesson" and _relink_line(line, others, c):
+                continue
+            if line["source"] == "lesson":
+                _delete_line(line["id"], c)
+                removed += 1
+            else:
+                c.execute("UPDATE lines SET lesson = NULL WHERE id = ?", (line["id"],))
         c.execute("UPDATE lines SET lesson = NULL WHERE lesson LIKE ?", (f"{lesson_id}:%",))
         c.execute("DELETE FROM opening_paths WHERE lesson = ?", (lesson_id,))
         c.execute("DELETE FROM rep_chapters WHERE rep_id = ?", (rid,))
         c.execute("DELETE FROM repertoires WHERE id = ?", (rid,))
+        c.commit()
+    except BaseException:
+        c.rollback()
+        raise
     lessons.invalidate()
     return {"ok": True, "lines_removed": removed}
+
+
+def _relink_line(line: dict, others: list[dict], c: sqlite3.Connection) -> bool:
+    """Point a lesson line at another lesson that has an identical chapter, or leave it. True if re-linked."""
+    if line["start_fen"] is not None:
+        return False
+    moves = line["moves"].split()
+    for L in others:
+        if L["side"] != line["side"]:
+            continue
+        for idx in range(len(L["chapters"])):
+            if [p["uci"] for p in lessons.chapter_plies(L["id"], idx)] == moves:
+                c.execute("UPDATE lines SET lesson = ? WHERE id = ?", (f"{L['id']}:{idx}", line["id"]))
+                return True
+    return False
 
 
 def _filename(title: str) -> str:

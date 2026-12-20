@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from functools import cache, lru_cache
+from functools import lru_cache
 
 import chess
 
@@ -1104,6 +1104,7 @@ def user_lessons() -> list[dict]:
     key = str(db.DB_PATH)
     if key in _user_cache:
         return _user_cache[key]
+    gen = _generation
     out: list[dict] = []
     if db.DB_PATH.exists():  # never create a database just to list lessons
         try:
@@ -1115,7 +1116,8 @@ def user_lessons() -> list[dict]:
         for c in chs:
             by_rep.setdefault(c["rep_id"], []).append(c)
         out = [user_lesson(r, by_rep.get(r["id"], [])) for r in reps if by_rep.get(r["id"])]
-    _user_cache[key] = out
+    if gen == _generation:
+        _user_cache[key] = out
     return out
 
 
@@ -1131,7 +1133,7 @@ def get_lesson(lesson_id: str) -> dict | None:
     return next((x for x in user_lessons() if x["id"] == lesson_id), None)
 
 
-@cache
+@lru_cache(maxsize=2048)
 def line_plies(moves: str, notes: tuple[tuple[str, str], ...]) -> tuple[dict, ...]:
     """Validated plies for a line of SAN moves from the start, with notes keyed by label ("3.Bc4", "3...Bc5")."""
     by_label = dict(notes)

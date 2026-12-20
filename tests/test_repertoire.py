@@ -1,5 +1,9 @@
 import io
+import os
+import subprocess
 import tarfile
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -564,3 +568,289 @@ def test_shared_export_keeps_title_side_and_tags(client: TestClient) -> None:
     assert back["title"] == "Caro & friends" and back["side"] == "b" and not back["side_guessed"]
     assert {"Solid", "Low theory"} <= set(back["tags"])
     assert [c["moves"] for c in back["chapters"]] == [["e4", "c6", "d4", "d5"], ["d4", "d5"]]
+
+
+# ------------------------------------------------------------------------------ pathological PGN (freeze regression)
+
+
+def _pathological_pgn(n_games: int, n_plies: int = 60) -> str:
+    """A PGN where every move of a knight-shuttle main line carries ~19 one-move side lines, so each game
+    has ~1200 root-to-leaf paths. Fast to build, and (before the cap) quadratic to fold."""
+    b0 = chess.Board()
+    b1 = chess.Board()
+    b1.push_san("Nf3")
+    b2 = chess.Board()
+    b2.push_san("Nf3")
+    b2.push_san("Nf6")
+    b3 = chess.Board()
+    b3.push_san("Nf3")
+    b3.push_san("Nf6")
+    b3.push_san("Ng1")
+    boards = [b0, b1, b2, b3]
+    mains = ["Nf3", "Nf6", "Ng1", "Ng8"]
+    games = []
+    for i in range(n_games):
+        parts = []
+        for p in range(n_plies):
+            board = boards[p % 4]
+            main = mains[p % 4]
+            side = [board.san(m) for m in board.legal_moves if board.san(m) != main]
+            fm = p // 2 + 1
+            if p % 2 == 0:
+                parts.append(f"{fm}. {main}")
+                for s in side:
+                    parts.append(f"({fm}. {s})")
+            else:
+                parts.append(main)
+                for s in side:
+                    parts.append(f"({fm}... {s})")
+        parts.append("*")
+        games.append(f'[Event "g{i}"]\n\n' + " ".join(parts))
+    return "\n\n".join(games)
+
+
+def test_parse_pgn_pathological_finishes_quickly() -> None:
+    text = _pathological_pgn(130)  # ~1.6 MB, >600 lines
+    assert len(text.encode()) < repertoire.MAX_PGN_BYTES
+    start = time.monotonic()
+    p = repertoire.parse_pgn(text, "w", [])
+    assert time.monotonic() - start < 3.0
+    assert p["stats"]["chapters"] <= repertoire.MAX_CHAPTERS
+    assert any("cut" in w for w in p["warnings"])  # the PGN was cut, not silently truncated
+
+
+def test_finish_prefix_fold_matches_old_output() -> None:
+    # A short line that is a prefix of two longer lines merges into the first (longest, then earliest).
+    out = repertoire.finish("w", [
+        {"title": "b", "moves": ["e4", "e5", "Nf3"], "notes": {"2.Nf3": "NF3"}},
+        {"title": "c", "moves": ["e4", "e5", "Nc3"], "notes": {"2.Nc3": "NC3"}},
+        {"title": "a", "moves": ["e4", "e5"], "notes": {"1.e4": "SHORT"}},
+    ], [])
+    assert [(c["moves"], c["title"]) for c in out] == [(["e4", "e5", "Nf3"], "b"), (["e4", "e5", "Nc3"], "c")]
+    assert out[0]["notes"] == {"1.e4": "SHORT", "2.Nf3": "NF3"}
+    assert out[1]["notes"] == {"2.Nc3": "NC3"}
+
+    # A chain of prefixes folds every note into the single longest kept line.
+    out = repertoire.finish("w", [
+        {"title": "c", "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4"], "notes": {"3.Bc4": "C"}},
+        {"title": "b", "moves": ["e4", "e5", "Nf3"], "notes": {"2.Nf3": "B"}},
+        {"title": "a", "moves": ["e4", "e5"], "notes": {"1.e4": "A"}},
+    ], [])
+    assert [(c["moves"], c["title"]) for c in out] == [(["e4", "e5", "Nf3", "Nc6", "Bc4"], "c")]
+    assert out[0]["notes"] == {"1.e4": "A", "2.Nf3": "B", "3.Bc4": "C"}
+
+
+# ------------------------------------------------------------------------------ delete re-links shared lines
+
+
+def test_delete_repertoire_relinks_line_shared_with_builtin_lesson(client: TestClient) -> None:
+    italian = lessons.LESSONS[0]
+    san = [p["san"] for p in lessons.plies_of(italian["chapters"][0])]
+    rep = _create(client, [san], training=True)
+    rid, lid = rep["id"], rep["lesson_id"]
+    line_id = db.required("SELECT id FROM lines WHERE lesson = ?", (f"{lid}:0",))["id"]
+
+    # Adding the identical built-in chapter reuses the same line (COALESCE keeps its first link).
+    assert training.lesson_add("italian", training.LessonAdd(chapter=0))["ids"] == [line_id]
+    assert db.required("SELECT lesson FROM lines WHERE id = ?", (line_id,))["lesson"] == f"{lid}:0"
+    epds = [e for e in training._line_epds(db.required("SELECT * FROM lines WHERE id = ?", (line_id,)))
+            if e != chess.Board().epd()]
+    assert epds
+    for e in epds:
+        assert db.one("SELECT 1 FROM drills WHERE source = 'line' AND epd = ?", (e,))
+
+    r = client.delete(f"/api/repertoires/{rid}")
+    assert r.status_code == 200 and r.json() == {"ok": True, "lines_removed": 0}
+    row = db.one("SELECT * FROM lines WHERE id = ?", (line_id,))
+    assert row is not None and row["lesson"] == "italian:0"
+    for e in epds:
+        assert db.one("SELECT 1 FROM drills WHERE source = 'line' AND epd = ?", (e,))  # drills survive
+
+
+def test_delete_repertoire_deletes_unshared_line(client: TestClient) -> None:
+    rep = _create(client, [["e4", "e5", "Nf3"]], training=True)
+    line_id = db.required("SELECT id FROM lines WHERE lesson = ?", (f"u{rep['id']}:0",))["id"]
+    assert client.delete(f"/api/repertoires/{rep['id']}").json() == {"ok": True, "lines_removed": 1}
+    assert db.one("SELECT * FROM lines WHERE id = ?", (line_id,)) is None
+
+
+# ------------------------------------------------------------------------------ user_lessons generation race
+
+
+def test_user_lessons_does_not_cache_stale_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    c = db.connect()
+    c.execute("INSERT INTO repertoires(side,title,summary,ideas,tags,source,created_at,updated_at) "
+              "VALUES ('w','R','','[]','[]','pgn',0,0)")
+    rid = c.execute("SELECT id FROM repertoires").fetchone()[0]
+    c.execute("INSERT INTO rep_chapters(rep_id,ord,title,moves,notes) VALUES (?,0,'','e4','{}')", (rid,))
+    c.commit()
+    lessons.invalidate()
+
+    real_rows = db.rows
+    calls = 0
+
+    def rows(sql: str, args: tuple = ()) -> list[dict]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:  # invalidate between the two queries, before the result is cached
+            lessons.invalidate()
+        return real_rows(sql, args)
+
+    monkeypatch.setattr(db, "rows", rows)
+    first = lessons.user_lessons()
+    assert str(db.DB_PATH) not in lessons._user_cache  # generation changed: nothing cached
+    assert first and first[0]["id"] == f"u{rid}"
+
+    monkeypatch.setattr(db, "rows", real_rows)
+    second = lessons.user_lessons()
+    assert str(db.DB_PATH) in lessons._user_cache
+    assert [x["id"] for x in second] == [x["id"] for x in first]
+
+
+# ------------------------------------------------------------------------------ concurrent merge
+
+
+def test_concurrent_merges_get_distinct_ords(client: TestClient) -> None:
+    rep = _create(client, [["e4", "e5", "Nf3"]])
+    rid = rep["id"]
+    barrier = threading.Barrier(2)
+    results: list[int] = []
+
+    def do_merge(moves: list[str]) -> None:
+        barrier.wait()
+        r = client.post(f"/api/repertoires/{rid}/merge", json={"chapters": [{"moves": moves}]})
+        results.append(r.status_code)
+
+    t1 = threading.Thread(target=do_merge, args=(["e4", "c5", "Nf3"],))
+    t2 = threading.Thread(target=do_merge, args=(["d4", "d5", "c4"],))
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    assert results == [200, 200]
+    ords = [r["ord"] for r in db.rows("SELECT ord FROM rep_chapters WHERE rep_id = ? ORDER BY ord", (rid,))]
+    assert ords == [0, 1, 2] and len(set(ords)) == 3
+
+
+def test_delete_rolls_back_as_one_transaction(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    rep = _create(client, [["e4", "e5", "Nf3"], ["d4", "d5", "c4"]], training=True)
+    rid = rep["id"]
+
+    def boom(lid: int, c) -> None:  # noqa: ANN001 - test double
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(training, "_delete_line", boom)
+    with pytest.raises(RuntimeError, match="boom"):
+        client.delete(f"/api/repertoires/{rid}")
+    # the rollback left everything in place
+    assert db.one("SELECT * FROM repertoires WHERE id = ?", (rid,))
+    assert len(db.rows("SELECT * FROM rep_chapters WHERE rep_id = ?", (rid,))) == 2
+    assert len(db.rows("SELECT * FROM lines WHERE lesson LIKE ?", (f"u{rid}:%",))) == 2
+
+
+def test_line_plies_is_bounded_cache() -> None:
+    assert lessons.line_plies.cache_info().maxsize == 2048
+
+
+# ------------------------------------------------------------------------------ restore safety
+
+
+def _make_backup(tmp_path: Path, *, teacher: dict[str, str] | None = None, symlink: str | None = None) -> Path:
+    archive = tmp_path / "backup.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        data = b"SQLite format 3\x00"
+        info = tarfile.TarInfo("coach.db")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+        for name, content in (teacher or {}).items():
+            info = tarfile.TarInfo(f"teacher/{name}")
+            b = content.encode()
+            info.size = len(b)
+            tar.addfile(info, io.BytesIO(b))
+        if symlink:
+            info = tarfile.TarInfo(f"teacher/{symlink}")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "target"
+            info.size = 0
+            tar.addfile(info)
+    return archive
+
+
+def _dead_pid() -> int:
+    p = subprocess.Popen(["true"])
+    p.wait()
+    return p.pid
+
+
+def test_restore_refuses_while_second_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("SECOND_DATA_DIR", str(data))
+    monkeypatch.setenv("SECOND_PORT", "0")  # never probe the owner's live server on 8765
+    monkeypatch.delenv("SECOND_DB", raising=False)
+    monkeypatch.delenv("COACH_DB", raising=False)
+    (data / "second.pid").write_text(str(os.getpid()))  # this test process is alive
+    archive = _make_backup(tmp_path)
+    with pytest.raises(RuntimeError, match=r"Second is running \(pid \d+\)\. Stop it first"):
+        cli.restore(archive)
+    assert not (data / "coach.db").exists()
+
+
+def test_restore_allows_stale_pid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("SECOND_DATA_DIR", str(data))
+    monkeypatch.setenv("SECOND_PORT", "0")
+    monkeypatch.delenv("SECOND_DB", raising=False)
+    monkeypatch.delenv("COACH_DB", raising=False)
+    (data / "second.pid").write_text(str(_dead_pid()))
+    archive = _make_backup(tmp_path)
+    out = cli.restore(archive)
+    assert out == data / "coach.db" and out.exists()
+
+
+def test_restore_moves_stale_wal_when_db_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("SECOND_DATA_DIR", str(data))
+    monkeypatch.setenv("SECOND_PORT", "0")
+    monkeypatch.delenv("SECOND_DB", raising=False)
+    monkeypatch.delenv("COACH_DB", raising=False)
+    (data / "coach.db-wal").write_bytes(b"stale wal")
+    (data / "coach.db-shm").write_bytes(b"stale shm")
+    archive = _make_backup(tmp_path)
+    cli.restore(archive)
+    assert (data / "coach.db").exists()
+    assert not (data / "coach.db-wal").exists() and not (data / "coach.db-shm").exists()
+    assert list(data.glob("coach.db-wal.bak-*")) and list(data.glob("coach.db-shm.bak-*"))
+
+
+def test_backup_same_day_does_not_overwrite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+
+    data = tmp_path / "data"
+    monkeypatch.setenv("SECOND_DATA_DIR", str(data))
+    monkeypatch.delenv("SECOND_DB", raising=False)
+    monkeypatch.delenv("COACH_DB", raising=False)
+    monkeypatch.setattr(db, "DB_PATH", paths.db_path())
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    first = cli.backup(out_dir)
+    second = cli.backup(out_dir)
+    assert first != second and first.exists() and second.exists()
+    assert re.search(r"-\d{6}\.tar\.gz$", second.name)
+
+
+def test_restore_skips_symlinks_in_teacher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    data = tmp_path / "data"
+    monkeypatch.setenv("SECOND_DATA_DIR", str(data))
+    monkeypatch.setenv("SECOND_PORT", "0")
+    monkeypatch.delenv("SECOND_DB", raising=False)
+    monkeypatch.delenv("COACH_DB", raising=False)
+    archive = _make_backup(tmp_path, teacher={"s.jsonl": "hello"}, symlink="link")
+    out = cli.restore(archive)
+    assert (out.parent / "teacher" / "s.jsonl").read_text() == "hello"
+    assert not (out.parent / "teacher" / "link").exists()  # symlink skipped, not extracted
+    assert "Skipping teacher/link (a link)" in capsys.readouterr().err

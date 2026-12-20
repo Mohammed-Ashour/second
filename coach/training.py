@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import sqlite3
 import time
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -701,21 +702,26 @@ def line_result(lid: int, body: LineResult) -> dict[str, bool]:
 
 @router.delete("/lines/{lid}")
 def delete_line(lid: int) -> dict[str, bool]:
-    r = db.one("SELECT * FROM lines WHERE id = ?", (lid,))
+    c = db.connect()
+    _delete_line(lid, c)
+    c.commit()
+    return {"ok": True}
+
+
+def _delete_line(lid: int, c: sqlite3.Connection) -> None:
+    """Delete a line and any drills nothing else uses, without committing (joins the caller's transaction)."""
+    r = c.execute("SELECT * FROM lines WHERE id = ?", (lid,)).fetchone()
     if not r:
         raise HTTPException(404)
-    c = db.connect()
     c.execute("DELETE FROM lines WHERE id = ?", (lid,))
     still = set()
-    for other in db.rows("SELECT * FROM lines"):
+    for other in c.execute("SELECT * FROM lines"):
         still.update(_line_epds(other))
     for e in _line_epds(r):
         if e in still:
             continue
         c.execute("DELETE FROM drills WHERE epd = ? AND source = 'line'", (e,))
         c.execute("UPDATE drills SET line_move = NULL WHERE epd = ?", (e,))
-    c.commit()
-    return {"ok": True}
 
 
 # ------------------------------------------------------------------------------ repertoire

@@ -14,15 +14,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import ConsoleMessage, Page, Request, Response
 
 REPO = Path(__file__).resolve().parents[2]
 CHROMIUM = "/usr/bin/chromium"
 
-# Browser console/page errors that are harmless and ignored. Chromium requests
-# /favicon.ico by default (even though index.html links an SVG icon) and aborts
-# some requests on navigation; both show up as generic resource errors.
-ALLOWED_ERROR_SUBSTRINGS = ("favicon", "net::ERR_ABORTED", "Failed to load resource")
+# Browser console/page errors that are harmless and ignored. Network 4xx/5xx are captured by URL (see
+# attach_error_capture) and only favicon/static 404s are allowed, so an API error still fails the test.
+# net::ERR_ABORTED is a navigation abort (in-flight requests cancelled on route change).
+ALLOWED_ERROR_SUBSTRINGS = ("net::ERR_ABORTED",)
+
+# A 4xx/5xx response for these URLs is harmless (Chromium probes /favicon.ico even though index.html
+# links an SVG icon, and static assets are content-versioned so a stale page can 404 a moved asset).
+ALLOWED_ERROR_URL_SUBSTRINGS = ("favicon", "/static/")
 
 # Every hash route the app exposes (the task's canonical list).
 ROUTES = ["home", "drills", "repertoire", "play", "analysis", "games",
@@ -73,8 +77,28 @@ _PAGE_ERRORS: dict[int, list[str]] = {}
 
 def attach_error_capture(pg: Page) -> Page:
     errors: list[str] = []
-    pg.on("console", lambda m: errors.append(f"console.error: {m.text}") if m.type == "error" else None)
+
+    def on_console(m: ConsoleMessage) -> None:
+        if m.type != "error":
+            return
+        # Chromium logs failed network loads to the console without the URL; those are captured below
+        # with the URL so we can allow only favicon/static 404s, not every 4xx/5xx.
+        if m.text.startswith("Failed to load resource"):
+            return
+        errors.append(f"console.error: {m.text}")
+
+    def on_response(r: Response) -> None:
+        if r.status >= 400 and not any(a in r.url for a in ALLOWED_ERROR_URL_SUBSTRINGS):
+            errors.append(f"http {r.status}: {r.url}")
+
+    def on_request_failed(r: Request) -> None:
+        if "ERR_ABORTED" not in (r.failure or ""):
+            errors.append(f"requestfailed: {r.url} ({r.failure})")
+
+    pg.on("console", on_console)
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    pg.on("response", on_response)
+    pg.on("requestfailed", on_request_failed)
     _PAGE_ERRORS[id(pg)] = errors
     return pg
 

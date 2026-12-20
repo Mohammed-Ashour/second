@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
-from _support import ALLOWED_ERROR_SUBSTRINGS, ROUTES
+from _support import ALLOWED_ERROR_SUBSTRINGS, ROUTES, attach_error_capture, page_errors
 from playwright.sync_api import Browser, Page, expect
 
 pytestmark = pytest.mark.e2e
@@ -18,13 +18,6 @@ _VIEW_READY = (
     "() => { const v = document.getElementById('view');"
     " return v && v.textContent.trim().length > 20 && !v.textContent.includes('Loading…'); }"
 )
-
-
-def _capture(pg: Page) -> list[str]:
-    errors: list[str] = []
-    pg.on("console", lambda m: errors.append(f"console.error: {m.text}") if m.type == "error" else None)
-    pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
-    return errors
 
 
 def test_boot_home(page: Page, base_url: str, assert_no_errors: Callable[[Page], None]) -> None:
@@ -43,10 +36,11 @@ def test_all_routes_render(browser: Browser, base_url: str, seed_games: dict[str
     try:
         for route in ROUTES:
             pg = ctx.new_page()
-            errors = _capture(pg)
+            attach_error_capture(pg)
             try:
                 pg.goto(f"{base_url}/#/{route}", wait_until="load")
                 pg.wait_for_function(_VIEW_READY, timeout=20000)
+                errors = page_errors(pg)
                 bad = [e for e in errors if not any(a in e for a in ALLOWED_ERROR_SUBSTRINGS)]
                 assert not bad, f"{route}: browser errors:\n  " + "\n  ".join(bad)
             finally:
