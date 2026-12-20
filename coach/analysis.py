@@ -12,17 +12,15 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 import threading
 import time
 import traceback
 from collections import OrderedDict
-from pathlib import Path
 
 import chess
 import chess.engine
 
-from coach import db
+from coach import db, paths
 from coach.motifs import classify_error
 from coach.pawn_engine import PawnEngine
 
@@ -69,13 +67,7 @@ def epd(board: chess.Board) -> str:
 
 
 def stockfish_path() -> str | None:
-    p = db.setting("stockfish_path").strip()
-    if p and Path(p).exists():
-        return p
-    local = db.ROOT / "bin" / "stockfish"
-    if local.exists():
-        return str(local)
-    return shutil.which("stockfish")
+    return paths.find_stockfish(db.setting("stockfish_path"))
 
 
 def wp_white_from_row(row: dict) -> float:
@@ -102,7 +94,7 @@ class Analyser:
         if self.engine is None:
             path = stockfish_path()
             if not path:
-                raise RuntimeError("Stockfish not found. Run scripts/setup_stockfish.sh or set its path in Settings.")
+                raise RuntimeError("Stockfish not found. Run `second setup stockfish` or set its path in Settings.")
             self.engine = chess.engine.SimpleEngine.popen_uci(path)
             self.engine.configure({"Threads": int(db.setting("sf_threads") or 1), "Hash": int(db.setting("sf_hash_mb") or 32)})
         return self.engine
