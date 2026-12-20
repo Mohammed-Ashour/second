@@ -178,7 +178,8 @@ export function mountRepertoire(ctx) {
       if (seq !== opSeq) return;
       state.openings = list;
       state.openingsAll = false;
-    } catch { if (seq === opSeq) state.openings = []; }
+      state.openingsErr = "";
+    } catch (e) { if (seq === opSeq) { state.openings = []; state.openingsErr = e.message; } }
     renderOpenings();
   }
 
@@ -212,6 +213,7 @@ export function mountRepertoire(ctx) {
     const { esc } = X;
     const list = state.openingsAll ? state.openings : state.openings.slice(0, OPENINGS_SHOWN);
     box.innerHTML = !state.q.trim() ? `<p class="small">Type an opening's name, an ECO code like B12, or its moves.</p>`
+      : state.openingsErr ? `<p class="small c-blunder">${esc(state.openingsErr)}</p>`
       : !state.openings.length ? `<p class="small">No opening by that name.</p>`
       : `<ul class="rep-openings">${list.map((o, i) => `<li><button type="button" class="rep-op${state.opening && state.opening.pgn === o.pgn ? " on" : ""}" data-op="${i}"
           aria-pressed="${!!(state.opening && state.opening.pgn === o.pgn)}"><span class="rep-eco">${esc(o.eco)}</span><b>${esc(o.name)}</b><span class="rep-op-moves">${movesText(o.moves, o.side_hint, true)}</span></button></li>`).join("")}</ul>
