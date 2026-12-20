@@ -32,7 +32,8 @@ gives you with Stockfish.
 Everything stays on your machine: one Python process, one SQLite file and the Stockfish binary.
 
 <p align="center">
-  <img src="docs/screenshots/home.webp" alt="Home: today's session, your training focus and your latest games" width="100%">
+  <img src="docs/media/daily-session.gif" alt="Starting a daily session, finding Rxe8 and moving to the next puzzle" width="100%"><br>
+  <sub>Your mistakes become daily puzzles. Spaced repetition brings back the ones you miss. · <a href="docs/media/daily-session.mp4">▶ MP4</a></sub>
 </p>
 
 ## Quick start
@@ -101,23 +102,21 @@ sends a test question. You can also do all of it from **Settings → Teacher**, 
 copyable commands and a **Test connection** button. A typical answer costs well under a cent.
 
 <p align="center">
-  <img src="docs/screenshots/teacher.webp" alt="The teacher explaining an endgame, with every line checked by Stockfish" width="100%">
+  <img src="docs/media/teacher.gif" alt="The teacher explains a knight move and replays the capture on e3" width="100%"><br>
+  <sub>Ask why a move worked, then click a dotted move to replay the line Stockfish checked. · <a href="docs/media/teacher.mp4">▶ MP4</a></sub>
 </p>
 
 ## What it does
 
+<p align="center">
+  <img src="docs/media/guided-review.gif" alt="Trying Be4 in guided review, comparing it with Nd1 and replaying the bishop trade" width="100%"><br>
+  <sub>Guided review picks up to three costly decisions. Try your plan, then compare it with the game. · <a href="docs/media/guided-review.mp4">▶ MP4</a></sub>
+</p>
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/review.webp" alt="Guided review"></td>
-    <td width="50%"><img src="docs/screenshots/puzzles.webp" alt="Puzzles"></td>
-  </tr>
-  <tr>
-    <td><b>Guided review.</b> Picks the three costliest decisions of a game and lets you try a move before it shows the answer.</td>
-    <td><b>Your mistakes as puzzles.</b> Spaced repetition, so the positions you miss come back until they stick.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/insights.webp" alt="Patterns"></td>
-    <td><img src="docs/screenshots/repertoire.webp" alt="Openings"></td>
+    <td width="50%"><img src="docs/screenshots/insights.webp" alt="Patterns"></td>
+    <td width="50%"><img src="docs/screenshots/repertoire.webp" alt="Openings"></td>
   </tr>
   <tr>
     <td><b>Patterns.</b> The position you keep getting wrong, and whether a miss was a pattern you should see or a calculation you have to do.</td>
@@ -142,7 +141,8 @@ and a mobile layout.
 your own games, and share a repertoire as PGN with friends. See [Your own repertoires](docs/guide.md#your-own-repertoires).
 
 <p align="center">
-  <img src="docs/screenshots/add-repertoire.webp" alt="Add repertoire: search openings and Lichess studies" width="100%">
+  <img src="docs/media/add-repertoire.gif" alt="Searching openings and Lichess studies, previewing the London System and saving it as a lesson" width="100%"><br>
+  <sub>Search for the London System, preview the lines masters play and save them for practice. · <a href="docs/media/add-repertoire.mp4">▶ MP4</a></sub>
 </p>
 
 <p align="center">
@@ -155,6 +155,11 @@ your own games, and share a repertoire as PGN with friends. See [Your own repert
 
 Six themes, each with its own board colours. Pick one in **Settings**, or choose **Auto** to follow your
 system's light or dark mode.
+
+<p align="center">
+  <img src="docs/media/themes.gif" alt="The same endgame in Study, Study Light, Everforest and Mocha" width="100%"><br>
+  <sub>Study, Study Light, Everforest and Mocha on the same board. · <a href="docs/media/themes.mp4">▶ MP4</a></sub>
+</p>
 
 <p align="center">
   <img src="docs/screenshots/themes.webp" alt="The same game in Study, Study Light, Everforest, Mocha, Frappé and Latte" width="100%">
