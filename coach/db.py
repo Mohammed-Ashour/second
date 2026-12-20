@@ -169,6 +169,30 @@ CREATE TABLE IF NOT EXISTS lines (
     created_at INTEGER NOT NULL
 );
 
+-- Opening repertoires you imported (PGN, Lichess study, your own games). Served as lessons with id "u<id>".
+-- Chapters are only appended, or extended in place by a merge, so "u<id>:<ord>" in lines.lesson stays valid.
+CREATE TABLE IF NOT EXISTS repertoires (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,   -- AUTOINCREMENT: a deleted repertoire's lesson id is never reused
+    side TEXT NOT NULL,                 -- w | b
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    ideas TEXT NOT NULL DEFAULT '[]',   -- JSON list of strings
+    tags TEXT NOT NULL DEFAULT '[]',    -- JSON list of strings
+    source TEXT NOT NULL,               -- pgn | lichess | games
+    source_ref TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rep_chapters (
+    id INTEGER PRIMARY KEY,
+    rep_id INTEGER NOT NULL REFERENCES repertoires(id) ON DELETE CASCADE,
+    ord INTEGER NOT NULL,               -- chapter index in the lesson
+    title TEXT NOT NULL,
+    moves TEXT NOT NULL,                -- space separated SAN from the standard start
+    notes TEXT NOT NULL DEFAULT '{}',   -- JSON {"3.Bc4": "text", "3...Bc5": "text"}
+    UNIQUE (rep_id, ord)
+);
+
 -- Analysis boards (a move tree) you saved.
 CREATE TABLE IF NOT EXISTS analyses (
     id INTEGER PRIMARY KEY,

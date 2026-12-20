@@ -232,6 +232,7 @@ export async function analysisView(root, parts, params, ctx) {
     try {
       const d = await post("/api/pgn/parse", { text });
       await load(d);
+      if (!alive) return;
       msg.textContent = d.errors && d.errors.length ? `Loaded, with problems: ${d.errors.join("; ")}` : "";
       $("an-load").open = false;
       history.replaceState(null, "", "#/analysis");
@@ -635,10 +636,12 @@ export async function analysisView(root, parts, params, ctx) {
       await load(await post("/api/pgn/parse", { text: params.fen }));
       if (params.chat && alive && ctx.openTeacher) ctx.openTeacher({ chat: params.chat });
     } else {
+      if (!alive) return;
       $("an-load").open = true;
       await load({ root_fen: START, tree: [], name: "Analysis", side: "w" });
     }
   } catch (e) {
+    if (!alive) return; // the user left the page while it was loading
     $("an-load").open = true;
     $("an-loadmsg").textContent = `Couldn't open that: ${e.message}`;
     if (!tree && alive) await load({ root_fen: START, tree: [], name: "Analysis", side: "w" });
