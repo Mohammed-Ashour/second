@@ -1,5 +1,15 @@
 # Self-hosting
 
+## Updates and troubleshooting
+
+The [Linux and macOS installer](../README.md#get-started) sets up [uv](https://docs.astral.sh/uv/)
+if needed. It uses Stockfish from your PATH if available, or downloads the official build.
+Run the installer again to update Second. Your games stay in the data directory.
+
+If your terminal can't find `second`, try `~/.local/bin/second --open` and follow the installer's
+PATH instructions. Run `second doctor` to check Python, Stockfish, the Pawn weights and pi, and
+to see where Second keeps your data.
+
 ## Where things live
 
 | | Default | Override |
@@ -60,6 +70,16 @@ build with `WITH_TEACHER: "1"` (adds Node and pi) and mount your pi login. Both 
 
 The app has **no login**, so don't expose it to the internet. See
 [Use Second from your phone and other devices](remote-access.md) for Tailscale Serve.
+
+## Themes
+
+Study and Study Light use a walnut board and cream paper respectively. Everforest uses warm greens.
+Mocha, Frappé and Latte use [Catppuccin](https://catppuccin.com) colours.
+
+<p align="center">
+  <img src="media/themes.gif" alt="The same endgame in Study, Study Light, Everforest and Mocha" width="100%"><br>
+  <a href="media/themes.mp4">Watch as MP4</a>
+</p>
 
 ## Settings
 
