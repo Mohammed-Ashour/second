@@ -1,4 +1,4 @@
-// pi extension for Pawn Coach's teacher: tools that call back into the app's Stockfish.
+// pi extension for Second's teacher: tools that call back into the app's Stockfish.
 // The app starts pi with COACH_URL, COACH_TOKEN and COACH_CHAT set.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";

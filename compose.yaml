@@ -1,8 +1,16 @@
 services:
-  coach:
-    build: .
+  second:
+    build:
+      context: .
+      args:
+        WITH_TEACHER: "0" # "1" adds Node 22 + pi for the AI teacher
+    image: second:local
     ports:
       - "127.0.0.1:8765:8765"
     volumes:
       - ./data:/data
+      # Reuse your pi login/models for the teacher (needs WITH_TEACHER=1):
+      # - ~/.pi/agent:/home/app/.pi/agent
+    # environment:
+    #   SECOND_PI_AGENT_DIR: /home/app/.pi/agent
     restart: unless-stopped

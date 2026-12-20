@@ -1,8 +1,8 @@
 [project]
-name = "pawn-coach"
+name = "my-second"
 version = "0.1.0"
-description = "Self-hosted chess coach: import your Lichess / Chess.com games, find repeated opening mistakes, drill them, and play the Pawn transformer."
-requires-python = ">=3.11"
+description = "Second - your personal chess second. A self-hosted chess coach: import your Lichess / Chess.com games, find repeated mistakes, drill them, and learn with an AI teacher."
+requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
@@ -11,8 +11,16 @@ dependencies = [
     "chess>=1.11",
 ]
 
+readme = "README.md"
+license = { file = "LICENSE" }
+
+[project.urls]
+Homepage = "https://github.com/Mohammed-Ashour/second"
+Repository = "https://github.com/Mohammed-Ashour/second"
+
 [project.scripts]
-coach = "coach.app:main"
+second = "coach.cli:main"
+coach = "coach.cli:main"
 
 [build-system]
 requires = ["hatchling"]

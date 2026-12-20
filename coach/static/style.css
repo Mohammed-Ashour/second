@@ -1,4 +1,5 @@
-/* Pawn Coach: a quiet study. Catppuccin Mocha greys, a lavender-grey board, lavender for what you can press.
+/* Second: your personal chess second. A warm study: ink on dark paper, a walnut board, brass for what you can press.
+   Mocha, Frappé, Everforest and Latte stay available as themes (bottom of this file).
    Newsreader (a book serif) carries headings and prose; Barlow carries numbers, tables and controls.
    The annotation colours (?! ? ??) stay the only loud colours. */
 
@@ -12,37 +13,41 @@
 
 :root {
   color-scheme: dark;
-  /* Catppuccin Mocha, kept quiet: the pastels only where they mean something */
-  --paper: #1e1e2e;      /* base: the page */
-  --sheet: #262637;      /* raised: panels, inputs, move lists */
-  --sheet-2: #313244;    /* surface0: hover, selected */
-  --rail: #181825;       /* mantle: the side rail */
-  --ink: #cdd6f4;        /* headings, numbers */
-  --body: #bfc6e2;       /* running text: a step down from the headings, less glare */
-  --ink-2: #bac2de;      /* subtext1 */
-  --muted: #9399b2;      /* overlay2 */
-  --rule: #313244;
-  --rule-2: #45475a;
-  --accent: #b4befe;     /* lavender: what you can press, focus, highlights */
-  --accent-hi: #c9d0ff;
+  /* Study (the default): warm ink on dark walnut paper, brass for what you can press */
+  --paper: #1a1714;      /* the page */
+  --sheet: #231f1b;      /* raised: panels, inputs, move lists */
+  --sheet-2: #2d2823;    /* hover, selected */
+  --rail: #141210;       /* the side rail */
+  --ink: #efe6d8;        /* headings, numbers */
+  --body: #ddd3c4;       /* running text: a step down from the headings, less glare */
+  --ink-2: #cdc2b1;
+  --muted: #9c9184;
+  --rule: #2f2a24;
+  --rule-2: #463e35;
+  --accent: #e0a458;     /* brass: what you can press, focus, highlights */
+  --accent-hi: #eebc7c;
   --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--sheet));  /* tonal fill for primary buttons */
   --accent-soft-hi: color-mix(in srgb, var(--accent) 24%, var(--sheet));
-  --on-accent: #1e1e2e;
-  --link: #b4befe;
+  --on-accent: #1a1714;
+  --link: #e8b06a;
   --green: var(--accent);/* older rules: the primary colour */
-  --sq-light: #adb4d0;   /* a quiet lavender-grey board, dimmed so it doesn't glow against the page */
-  --sq-dark: #6d7499;
-  --buff: #363850;       /* current move */
-  --blue: #89b4fa;       /* your moves */
-  --best: #a6e3a1;
-  --inacc: #f9e2af; --mist: #fab387; --blun: #f38ba8;
-  --last: rgba(249, 226, 175, .55);
-  --hover: rgba(205, 214, 244, .05);
-  --frame: #313244;
-  --eval-dark: #181825; --eval-light: #9399b2;   /* eval graph and bar: Black's share, White's share */
-  --wdl-w: #cdd6f4; --wdl-d: #7f849c; --wdl-l: #45475a;
-  --fig-halo: drop-shadow(0 0 .6px rgba(205, 214, 244, .55));  /* lets black figurines read on a dark page */
-  --board-shadow: rgba(0, 0, 0, .4);
+  --sq-light: #d6c39d;   /* walnut and maple, dimmed a touch so the board doesn't glow against the page */
+  --sq-dark: #8a6e4b;
+  --buff: #3a3128;       /* current move */
+  --blue: #8db4dc;       /* your moves */
+  --best: #9fd18e;
+  --inacc: #ebd06e; --mist: #f0955e; --blun: #ef7a7f;
+  --last: rgba(236, 196, 92, .48);
+  --sel: rgba(126, 170, 96, .55);   /* the picked-up piece */
+  --check: 232, 84, 76;             /* rgb of the glow behind a king in check */
+  --target: rgba(32, 22, 12, .32);  /* legal-move dots */
+  --scrim: rgba(12, 10, 8, .62);
+  --hover: rgba(239, 230, 216, .05);
+  --frame: #3b3026;
+  --eval-dark: #141210; --eval-light: #c9bca5;   /* eval graph and bar: Black's share, White's share */
+  --wdl-w: #efe6d8; --wdl-d: #8c8173; --wdl-l: #463e35;
+  --fig-halo: drop-shadow(0 0 .6px rgba(239, 230, 216, .55));  /* lets black figurines read on a dark page */
+  --board-shadow: rgba(0, 0, 0, .45);
   --serif: "Newsreader", "Iowan Old Style", Georgia, serif;
   --cond: "Barlow Semi Condensed", "Barlow", "Arial Narrow", sans-serif;
   font: 400 15px/1.55 "Barlow", "Helvetica Neue", Arial, sans-serif;
@@ -57,6 +62,7 @@ a:hover { text-decoration-color: currentColor; }
 p a, .sub a, .small a, .explain a { text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+html { scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; accent-color: var(--accent); caret-color: var(--accent); }
 code { font-family: var(--cond); background: var(--sheet); padding: 0 4px; border: 1px solid var(--rule); border-radius: 3px; }
 
 h1 { color: var(--ink); font: 500 40px/1.1 var(--serif); font-optical-sizing: auto; margin: 0 0 10px; letter-spacing: -.015em; max-width: 26ch; text-wrap: balance; }
@@ -71,8 +77,9 @@ p { max-width: 72ch; }
 /* ---------------------------------------------------------------- rail */
 .side { width: 220px; flex: none; background: var(--rail); color: var(--ink-2); padding: 24px 0 16px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--rule); }
 .brand { display: flex; gap: 10px; align-items: center; padding: 0 22px 22px; text-decoration: none; }
-.brand img { width: 30px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
-.brand b { display: block; font: 600 22px/1 var(--serif); color: var(--ink); letter-spacing: -.01em; }
+.brand .mark, .mobile-brand .mark { width: 32px; height: 32px; flex: none; color: var(--accent); }
+.brand b { display: block; font: italic 600 24px/1 var(--serif); color: var(--ink); letter-spacing: -.025em; font-variation-settings: "opsz" 36; }
+.brand:hover b { color: var(--accent-hi); }
 .brand small { display: none; }
 nav { display: flex; flex-direction: column; padding: 0 10px; }
 nav a { display: flex; justify-content: space-between; align-items: center; color: var(--ink-2); text-decoration: none; padding: 7px 12px; font: 500 15px/1.3 "Barlow", sans-serif; border-radius: 6px; }
@@ -176,17 +183,17 @@ td.r, th.r { text-align: right; }
 .board .sq.light { background: var(--sq-light); } .board .sq.dark { background: var(--sq-dark); }
 .board .sq img { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
 .board .sq.last::before, .board .sq.sel::before { content: ""; position: absolute; inset: 0; background: var(--last); }
-.board .sq.sel::before { background: rgba(137, 180, 250, .45); }
-.board .sq.check::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(243,139,168,.95) 0%, rgba(243,139,168,0) 72%); }
-.board .sq.target::after { content: ""; position: absolute; left: 37%; top: 37%; width: 26%; height: 26%; border-radius: 50%; background: rgba(17,17,27,.3); z-index: 2; }
-.board .sq.target.occ::after { left: 3%; top: 3%; width: 94%; height: 94%; background: none; border: 5px solid rgba(17,17,27,.3); box-sizing: border-box; }
+.board .sq.sel::before { background: var(--sel); }
+.board .sq.check::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(var(--check), .95) 0%, rgba(var(--check), 0) 72%); }
+.board .sq.target::after { content: ""; position: absolute; left: 37%; top: 37%; width: 26%; height: 26%; border-radius: 50%; background: var(--target); z-index: 2; }
+.board .sq.target.occ::after { left: 3%; top: 3%; width: 94%; height: 94%; background: none; border: 5px solid var(--target); box-sizing: border-box; }
 .board .coord { position: absolute; font: 600 11px/1 var(--cond); z-index: 2; pointer-events: none; }
 .board .coord.f { right: 3px; bottom: 2px; } .board .coord.r { left: 3px; top: 2px; }
 .board .light .coord { color: var(--sq-dark); } .board .dark .coord { color: var(--sq-light); }
 .board .arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
 .board.mini { width: 100%; box-shadow: 0 0 0 3px var(--frame), 0 6px 16px var(--board-shadow); }
 .drag-ghost { position: fixed; pointer-events: none; z-index: 1000; }
-.promo { position: absolute; inset: 0; background: rgba(17,17,27,.65); display: flex; align-items: center; justify-content: center; gap: 8px; z-index: 10; }
+.promo { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; gap: 8px; z-index: 10; }
 .promo button { width: 72px; height: 72px; padding: 4px; background: var(--sq-light); border: 2px solid var(--accent); } .promo img { width: 100%; }
 
 /* ---------------------------------------------------------------- board pages */
@@ -381,7 +388,7 @@ body.teacher-open .boardpage { grid-template-columns: minmax(260px, 1fr) minmax(
 
 /* save dialog and the Saved page */
 .save-dlg { border: 1px solid var(--rule-2); border-radius: 10px; padding: 20px 22px; width: min(620px, 94vw); background: var(--sheet); color: var(--ink); box-shadow: 0 20px 50px var(--board-shadow); }
-.save-dlg::backdrop { background: rgba(17, 17, 27, .6); }
+.save-dlg::backdrop { background: var(--scrim); }
 .save-dlg h3 { margin: 0 0 12px; font: 500 22px/1.2 var(--serif); }
 .save-row { display: grid; grid-template-columns: 180px 1fr; gap: 16px; margin-bottom: 14px; }
 .save-fields { display: flex; flex-direction: column; gap: 8px; }
@@ -529,6 +536,41 @@ summary:hover { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- themes (set on <html data-theme>, see index.html)
    Each theme sets the same tokens. Contrast is kept moderate: body text about 7-9:1, never pure black or white. */
+:root[data-theme="mocha"] {
+  color-scheme: dark;
+  /* Catppuccin Mocha, kept quiet: the pastels only where they mean something */
+  --paper: #1e1e2e; --sheet: #262637; --sheet-2: #313244; --rail: #181825;
+  --ink: #cdd6f4; --body: #bfc6e2; --ink-2: #bac2de; --muted: #9399b2;
+  --rule: #313244; --rule-2: #45475a;
+  --accent: #b4befe; --accent-hi: #c9d0ff; --on-accent: #1e1e2e; --link: #b4befe;
+  --sq-light: #adb4d0; --sq-dark: #6d7499; --buff: #363850; --frame: #313244;
+  --blue: #89b4fa; --best: #a6e3a1; --inacc: #f9e2af; --mist: #fab387; --blun: #f38ba8;
+  --last: rgba(249, 226, 175, .55); --hover: rgba(205, 214, 244, .05);
+  --eval-dark: #181825; --eval-light: #9399b2;
+  --wdl-w: #cdd6f4; --wdl-d: #7f849c; --wdl-l: #45475a;
+  --fig-halo: drop-shadow(0 0 .6px rgba(205, 214, 244, .55));
+}
+:root:is([data-theme="mocha"], [data-theme="frappe"], [data-theme="everforest"], [data-theme="latte"]) {
+  --sel: rgba(137, 180, 250, .45); --check: 243, 139, 168; --target: rgba(17, 17, 27, .3); --scrim: rgba(17, 17, 27, .62);
+}
+:root[data-theme="study-light"] {
+  color-scheme: light;
+  /* Study by daylight: cream paper, dark ink, a deeper brass so links stay readable */
+  --paper: #f6f1e7; --sheet: #efe8da; --sheet-2: #e7ddcb; --rail: #eee6d6;
+  --ink: #2a231c; --body: #3a3128; --ink-2: #51463a; --muted: #6e6253;
+  --rule: #e0d5c2; --rule-2: #cbbca4;
+  --accent: #a9651c; --accent-hi: #8a4f12; --on-accent: #fbf7ef; --link: #8f5010;
+  --sq-light: #ead9b6; --sq-dark: #b38f63; --buff: #ecdcbf; --frame: #d6c7ad;
+  --blue: #2c5fae; --best: #337a24; --inacc: #92640a; --mist: #b44a0f; --blun: #bd1f3a;
+  --last: rgba(226, 168, 40, .42); --sel: rgba(96, 150, 70, .5); --check: 214, 50, 50;
+  --target: rgba(60, 40, 20, .26); --scrim: rgba(42, 35, 28, .45);
+  --hover: rgba(58, 49, 40, .05);
+  --eval-dark: #51463a; --eval-light: #e9dfcd;
+  --wdl-w: #fffcf5; --wdl-d: #b3a690; --wdl-l: #51463a;
+  --fig-halo: none;
+  --board-shadow: rgba(90, 64, 30, .2);
+}
+:root[data-theme="study-light"] .yb-sq.l0 { --p: 3%; }
 :root[data-theme="frappe"] {
   color-scheme: dark;
   --paper: #303446; --sheet: #383c51; --sheet-2: #414559; --rail: #292c3c;

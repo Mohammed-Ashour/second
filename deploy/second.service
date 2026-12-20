@@ -1,0 +1,21 @@
+# systemd user service for Second. Easiest is to let the CLI write it for you:
+#   second service install
+# Or by hand:
+#   cp deploy/second.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now second
+# (run `loginctl enable-linger $USER` once so it keeps running when you're logged out)
+# Logs: journalctl --user -u second -f
+[Unit]
+Description=Second - your personal chess second
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/second serve --host 127.0.0.1 --port 8765
+# ~/.local/bin first so the teacher can find `pi`.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target

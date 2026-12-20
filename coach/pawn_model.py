@@ -17,7 +17,7 @@ PIECES = "PNBRQK"
 OWN = {c: i + 1 for i, c in enumerate(PIECES)}  # 1..6
 OPP = {c: i + 7 for i, c in enumerate(PIECES)}  # 7..12
 
-DEFAULT_WEIGHTS = Path(__file__).resolve().parent.parent / "weights" / "pawn-1m"
+DEFAULT_WEIGHTS = Path(__file__).resolve().parent / "weights" / "pawn-1m"
 
 
 # ---------------------------------------------------------------- board encoding (same as upstream)

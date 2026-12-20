@@ -1,10 +1,10 @@
-# Pawn Coach Architecture
+# Second Architecture
 
 ## Purpose
 Turn the player's own chess games into analysis and practice.
 
 ## Scope and Assumptions
-Local training flow verified December 12, 2026 against README.md, docs/screenshots and source.
+Local training flow verified December 20, 2026 against README.md, docs/ and source.
 
 ## System Overview
 One Python service serves the browser client and reads SQLite.
@@ -19,15 +19,17 @@ flowchart LR
 ```
 
 ## Runtime Entry Points
-`pyproject.toml` maps `coach` to `coach.app:main`.
+`pyproject.toml` maps the `second` command (and the older `coach` alias) to `coach.cli:main`, which starts `coach.app`.
 
 ## Architectural Layers
 `coach/static/app.js` renders routes. `coach/training.py` selects drills. `coach/db.py` owns storage.
 
+Brand and themes: `coach/static/style.css` holds the colour tokens. The default `:root` is Study (warm dark); `data-theme` blocks add Study Light, Mocha, Frappé, Everforest and Latte, listed in `THEMES` in `coach/static/app.js`. The original logo lives in `coach/static/logo.svg` and `favicon.svg`; README banners and the social card are in `docs/brand/`.
+
 `coach/static/workspace.js` and `coach/static/workspace.css` adapt the same board pages to desktop and mobile. The first two children of `.boardpage` are the board column and the study panel. The shell adds a desktop divider and stores the rail state and preferred width in local storage. `coach/static/teacher.js` owns the teacher sheet and its open state.
 
 ## External Integrations
-`coach/importers.py` reads Lichess and Chess.com games. Analysis uses Stockfish and Pawn.
+`coach/importers.py` reads Lichess and Chess.com games. Analysis uses Stockfish and Pawn (the built-in human-like opponent).
 
 ## Core Data Flow (Current)
 Analysed moves supply recent error counts. `/api/today` returns the focus, session IDs and first position. `/api/home` supplies activity and trends.

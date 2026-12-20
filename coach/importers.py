@@ -7,6 +7,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Iterator, Sequence
+from importlib import metadata
 
 import chess
 import chess.pgn
@@ -14,7 +15,15 @@ import httpx
 
 from coach import db
 
-UA = "pawn-coach/0.1 (self-hosted personal chess trainer)"
+
+def _version() -> str:
+    try:
+        return metadata.version("my-second")
+    except metadata.PackageNotFoundError:
+        return "dev"
+
+
+UA = f"second/{_version()} (+https://github.com/Mohammed-Ashour/second)"
 TIMEOUT = httpx.Timeout(30.0, read=120.0)
 START_FEN = chess.STARTING_FEN
 
