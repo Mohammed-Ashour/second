@@ -14,17 +14,45 @@ set -eu
 REPO=${SECOND_REPO:-Mohammed-Ashour/second}
 REF=${SECOND_REF:-}
 
-if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && command -v tput >/dev/null 2>&1 && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]; then
-    BOLD=$(printf '\033[1m'); DIM=$(printf '\033[2m'); GREEN=$(printf '\033[32m')
-    YELLOW=$(printf '\033[33m'); RED=$(printf '\033[31m'); RESET=$(printf '\033[0m')
-else
-    BOLD=''; DIM=''; GREEN=''; YELLOW=''; RED=''; RESET=''
+BRASS=''; IVORY=''; GREEN=''; DIM=''; RESET=''
+if [ -t 1 ] && [ -z "${NO_COLOR+x}" ] && [ "${TERM:-}" != dumb ]; then
+    BRASS=$(printf '\033[38;5;179m')
+    IVORY=$(printf '\033[1;38;5;230m')
+    GREEN=$(printf '\033[32m')
+    DIM=$(printf '\033[2m')
+    RESET=$(printf '\033[0m')
 fi
 
-step() { printf '%s==>%s %s%s%s\n' "$GREEN" "$RESET" "$BOLD" "$1" "$RESET"; }
-info() { printf '    %s\n' "$1"; }
-warn() { printf '%s!!%s  %s\n' "$YELLOW" "$RESET" "$1"; }
-die() { printf '%serror:%s %s\n' "$RED" "$RESET" "$1" >&2; exit 1; }
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) OK='✓'; FAIL='✗' ;;
+    *) OK='ok'; FAIL='x' ;;
+esac
+
+step() { printf '\n  %s[%s/4]%s %s%s%s\n' "$BRASS" "$1" "$RESET" "$IVORY" "$2" "$RESET"; }
+done_step() { printf '    %s%s%s  %s\n' "$GREEN" "$OK" "$RESET" "$1"; }
+warn() { printf '    %s%s%s  %s\n' "$BRASS" "$FAIL" "$RESET" "$1"; }
+die() { warn "$1" >&2; exit 1; }
+
+# Keep progress bars on their terminal and preserve the command's exit status.
+run() {
+    printf '%s' "$DIM"
+    status=0
+    "$@" || status=$?
+    printf '%s' "$RESET"
+    return "$status"
+}
+
+banner() { printf '  %s%-18s%s%s%s\n' "$BRASS" "$1" "$IVORY" "${2:-}" "$RESET"; }
+printf '\n'
+banner '         /|'
+banner '     .--" |_'       '  ____                           _'
+banner '   ."/    o \ '     ' / ___|  ___  ___ ___  _ __   __| |'
+banner '  / /  (     \ '    ' \___ \ / _ \/ __/ _ \| "_ \ / _  |'
+banner ' / |    \__  .)'    '  ___) |  __/ (_| (_) | | | | (_| |'
+banner ' | |   /   "--'     ' |____/ \___|\___\___/|_| |_|\__,_|'
+banner ' |  \  "--.'
+banner ' |_________\ '      ' Your personal chess second.'
+banner '/___________\ '
 
 case "$(uname -s)" in
     Linux | Darwin) ;;
@@ -37,10 +65,9 @@ PATH="$BIN_DIR:$HOME/.cargo/bin:$PATH"
 export PATH
 
 # 1. uv (manages Python for us; nothing is installed system-wide)
-if command -v uv >/dev/null 2>&1; then
-    step "uv found: $(uv --version)"
-else
-    step "Installing uv (Python package manager from astral.sh)"
+step 1 "Installing uv"
+installed_uv=0
+if ! command -v uv >/dev/null 2>&1; then
     tmp="${TMPDIR:-/tmp}/uv-install.sh.$$"
     if command -v curl >/dev/null 2>&1; then
         curl -LsSf -o "$tmp" https://astral.sh/uv/install.sh || die "downloading uv failed (curl)"
@@ -49,55 +76,63 @@ else
     else
         die "need curl or wget to download uv"
     fi
-    sh "$tmp" || die "the uv installer failed"
+    run sh "$tmp" || die "the uv installer failed"
+    installed_uv=1
     rm -f "$tmp"
     command -v uv >/dev/null 2>&1 || die "uv was installed but isn't on PATH; open a new terminal and re-run this script"
 fi
 
+done_step "$(uv --version)"
+
 # 2. Second itself (an isolated tool environment with Python 3.13)
 SOURCE="git+https://github.com/$REPO"
 [ -n "$REF" ] && SOURCE="$SOURCE@$REF"
-step "Installing Second from $SOURCE"
-uv tool install --python 3.13 --force --reinstall "$SOURCE" || die "uv tool install failed"
+step 2 "Installing Second"
+run uv tool install --python 3.13 --force --reinstall "$SOURCE" || die "uv tool install failed"
 
 SECOND=$(command -v second 2>/dev/null || true)
 [ -n "$SECOND" ] || SECOND="$BIN_DIR/second"
 [ -x "$SECOND" ] || die "second was installed but can't be found (looked in $BIN_DIR)"
-info "$("$SECOND" --version)"
+done_step "$("$SECOND" --version)"
 
-# 3. Stockfish (game analysis)
+step 3 "Stockfish"
 if [ "${SECOND_NO_STOCKFISH:-0}" = "1" ]; then
-    step "Skipping Stockfish (SECOND_NO_STOCKFISH=1)"
+    done_step "Skipped (SECOND_NO_STOCKFISH=1)"
 elif command -v stockfish >/dev/null 2>&1; then
-    step "Stockfish found: $(command -v stockfish)"
+    done_step "Found $(command -v stockfish)"
+elif run "$SECOND" setup stockfish; then
+    done_step "Ready for game analysis"
 else
-    step "Setting up Stockfish (game analysis engine)"
-    "$SECOND" setup stockfish || warn "Stockfish download failed; run 'second setup stockfish' later."
+    warn "Download failed. Run 'second setup stockfish' later."
 fi
 
-# 4. The AI teacher is optional and needs Node + pi; we don't install Node for you.
-if ! command -v pi >/dev/null 2>&1; then
-    step "Optional: AI teacher"
-    info "The teacher runs on pi (needs Node 22.19+). To set it up later, run:"
-    info "  ${BOLD}second setup teacher${RESET}"
+step 4 "Teacher (optional)"
+if command -v pi >/dev/null 2>&1; then
+    done_step "Found $(command -v pi)"
+else
+    done_step "Skipped for now. Setup needs Node 22.19+ and pi."
 fi
 
+path_command="export PATH=\"\$HOME/.local/bin:\$PATH\""
 case ":$ORIG_PATH:" in
-    *":$BIN_DIR:"*) ON_PATH=1 ;;
-    *) ON_PATH=0 ;;
+    *":$BIN_DIR:"*) ;;
+    *)
+        printf '\n'
+        if [ "$installed_uv" = 1 ]; then
+            printf '  Open a new terminal, or run: %s\n' "$path_command"
+        else
+            printf '  %s is not on your PATH. Add this to your shell profile (~/.bashrc, ~/.zshrc):\n' "$BIN_DIR"
+            printf '    %s\n' "$path_command" 'or run: uv tool update-shell'
+        fi
+        ;;
 esac
-if [ "$ON_PATH" = "0" ]; then
-    warn "$BIN_DIR is not on your PATH. Add this to your shell profile (~/.bashrc, ~/.zshrc):"
-    info "  export PATH=\"\$HOME/.local/bin:\$PATH\""
-    info "or run: uv tool update-shell"
-fi
 
+rule() { printf '  %s------------------------------------------------%s\n' "$BRASS" "$RESET"; }
 printf '\n'
-printf '  %s+--------------------------------------------+%s\n' "$GREEN" "$RESET"
-printf '  %s|%s  Second is installed.                      %s|%s\n' "$GREEN" "$RESET" "$GREEN" "$RESET"
-printf '  %s|%s                                            %s|%s\n' "$GREEN" "$RESET" "$GREEN" "$RESET"
-printf '  %s|%s  Run:  %ssecond --open%s                       %s|%s\n' "$GREEN" "$RESET" "$BOLD" "$RESET" "$GREEN" "$RESET"
-printf '  %s|%s                                            %s|%s\n' "$GREEN" "$RESET" "$GREEN" "$RESET"
-printf '  %s|%s  %sStart at login:  second service install%s   %s|%s\n' "$GREEN" "$RESET" "$DIM" "$RESET" "$GREEN" "$RESET"
-printf '  %s|%s  %sCheck setup:     second doctor%s            %s|%s\n' "$GREEN" "$RESET" "$DIM" "$RESET" "$GREEN" "$RESET"
-printf '  %s+--------------------------------------------+%s\n' "$GREEN" "$RESET"
+rule
+printf '    %sSecond is installed.%s\n\n' "$IVORY" "$RESET"
+printf '    Open Second       %ssecond --open%s\n\n' "$BRASS" "$RESET"
+printf '    Start at login    second service install\n'
+printf '    Set up teacher    second setup teacher\n'
+printf '    Check setup       second doctor\n'
+rule

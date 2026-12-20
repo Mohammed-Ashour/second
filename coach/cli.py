@@ -45,10 +45,20 @@ def _utf8() -> bool:
     return "utf" in (getattr(sys.stdout, "encoding", "") or "").lower()
 
 
+def _color() -> bool:
+    return sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
+
+
+def _paint(text: str, color: int) -> str:
+    return f"\033[38;5;{color}m{text}\033[0m" if _color() else text
+
+
 def _mark(ok: bool) -> str:
     if _utf8():
-        return "✓" if ok else "✗"
-    return "OK     " if ok else "MISSING"
+        mark = "✓" if ok else "✗"
+    else:
+        mark = "OK     " if ok else "MISSING"
+    return _paint(mark, 114 if ok else 179)
 
 
 # ------------------------------------------------------------------------------ stockfish
@@ -216,7 +226,8 @@ def doctor_checks() -> tuple[list[tuple[bool, str, str]], bool]:
 
 
 def cmd_doctor(_args: argparse.Namespace) -> int:
-    print(f"Second {version()}")
+    knight = _paint("♞  ", 179) if _color() and _utf8() else ""
+    print(knight + _paint(f"Second {version()}", 230))
     checks, ok = doctor_checks()
     width = max(len(label) for _ok, label, _d in checks)
     for good, label, detail in checks:
@@ -319,7 +330,15 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     browse_host = "127.0.0.1" if args.host in ("0.0.0.0", "::", "") else args.host
     url = f"http://{browse_host}:{args.port}"
-    print(f"Second {version()} is running at {url}  (data: {paths.data_dir()})  Ctrl+C to stop.", flush=True)
+    running = f"Second {version()} is running at {url}"
+    data = f"(data: {paths.data_dir()})"
+    if _color():
+        print(_paint("    _/|", 179))
+        print(_paint("   / o \\", 179), _paint(running, 230))
+        print(_paint("  |  /'J", 179), data)
+        print(_paint(" /____\\ ", 179), "Ctrl+C to stop.", flush=True)
+    else:
+        print(f"{running}  {data}  Ctrl+C to stop.", flush=True)
     if args.open:
         threading.Thread(target=_wait_and_open, args=(url, browse_host, args.port), daemon=True).start()
     _write_pid()
