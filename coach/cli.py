@@ -333,10 +333,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
     running = f"Second {version()} is running at {url}"
     data = f"(data: {paths.data_dir()})"
     if _color():
-        print(_paint("    _/|", 179))
-        print(_paint("   / o \\", 179), _paint(running, 230))
-        print(_paint("  |  /'J", 179), data)
-        print(_paint(" /____\\ ", 179), "Ctrl+C to stop.", flush=True)
+        knight = _paint("♞", 179) if _utf8() else " "
+        print(f"  {knight}  {_paint(running, 230)}")
+        print(f"     data: {paths.data_dir()}")
+        print("     Ctrl+C to stop.", flush=True)
     else:
         print(f"{running}  {data}  Ctrl+C to stop.", flush=True)
     if args.open:
