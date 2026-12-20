@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -144,6 +145,14 @@ CREATE TABLE IF NOT EXISTS teacher_messages (
 );
 
 -- Lines you saved from the analysis board or the repertoire page, trained move by move.
+CREATE TABLE IF NOT EXISTS opening_paths (
+    lesson TEXT NOT NULL, moves TEXT NOT NULL, PRIMARY KEY (lesson, moves)
+);
+CREATE TABLE IF NOT EXISTS opening_reviews (
+    epd TEXT PRIMARY KEY, preferred TEXT, streak INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS lines (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -228,6 +237,9 @@ DEFAULT_SETTINGS = {
     "teacher_model": "opencode-go/deepseek-v4.1-flash",  # pi model: provider/id
     "teacher_thinking": "low",  # pi thinking level: off, minimal, low, medium, high
     "teacher_daily_cap": "150",  # questions per day
+    "teacher_memory": "off",
+    "teacher_questions": "off",
+    "teacher_notes": "",
 }
 
 _local = threading.local()
@@ -246,7 +258,7 @@ def connect() -> sqlite3.Connection:
     return c
 
 
-def init():
+def init() -> None:
     c = connect()
     c.executescript(SCHEMA)
     for table, col, decl in MIGRATIONS:
@@ -274,7 +286,7 @@ def setting(key: str) -> str:
     return r["value"] if r else DEFAULT_SETTINGS.get(key, "")
 
 
-def set_settings(values: dict[str, str]):
+def set_settings(values: dict[str, str]) -> None:
     c = connect()
     for k, v in values.items():
         if k in DEFAULT_SETTINGS:
@@ -295,10 +307,17 @@ def active_drills() -> str:
     )
 
 
-def rows(sql: str, args=()) -> list[dict]:
+def rows(sql: str, args: Sequence[object] = ()) -> list[dict]:
     return [dict(r) for r in connect().execute(sql, args).fetchall()]
 
 
-def one(sql: str, args=()) -> dict | None:
+def one(sql: str, args: Sequence[object] = ()) -> dict | None:
     r = connect().execute(sql, args).fetchone()
     return dict(r) if r else None
+
+
+def required(sql: str, args: Sequence[object] = ()) -> dict:
+    row = one(sql, args)
+    if row is None:
+        raise LookupError("Expected a database row")
+    return row

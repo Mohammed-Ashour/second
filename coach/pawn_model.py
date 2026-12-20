@@ -23,7 +23,7 @@ DEFAULT_WEIGHTS = Path(__file__).resolve().parent.parent / "weights" / "pawn-1m"
 # ---------------------------------------------------------------- board encoding (same as upstream)
 
 
-def encode_fen(fen: str):
+def encode_fen(fen: str) -> tuple[np.ndarray, int, int, bool]:
     """Returns (pieces[64] int, castle int, ep int, flip bool). Always from the side to move."""
     placement, stm, castling, ep = fen.split()[:4]
     flip = stm == "b"
@@ -84,7 +84,7 @@ def read_safetensors(path: str | Path) -> dict[str, np.ndarray]:
 # ---------------------------------------------------------------- ops
 
 
-def _erf(x):
+def _erf(x: np.ndarray) -> np.ndarray:
     # Abramowitz & Stegun 7.1.26 (max abs error 1.5e-7): plenty for float32 inference.
     s = np.sign(x)
     a = np.abs(x)
@@ -93,25 +93,25 @@ def _erf(x):
     return s * y
 
 
-def gelu(x):
+def gelu(x: np.ndarray) -> np.ndarray:
     return 0.5 * x * (1.0 + _erf(x / np.sqrt(2.0)))
 
 
-def silu(x):
+def silu(x: np.ndarray) -> np.ndarray:
     return x / (1.0 + np.exp(-x))
 
 
-def rms_norm(x, w, eps=1e-5):
+def rms_norm(x: np.ndarray, w: np.ndarray, eps: float = 1e-5) -> np.ndarray:
     return x / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + eps) * w
 
 
-def layer_norm(x, w, b, eps=1e-5):
+def layer_norm(x: np.ndarray, w: np.ndarray, b: np.ndarray, eps: float = 1e-5) -> np.ndarray:
     mu = x.mean(-1, keepdims=True)
     var = ((x - mu) ** 2).mean(-1, keepdims=True)
     return (x - mu) / np.sqrt(var + eps) * w + b
 
 
-def softmax(x, axis=-1):
+def softmax(x: np.ndarray, axis: int = -1) -> np.ndarray:
     x = x - x.max(axis=axis, keepdims=True)
     e = np.exp(x)
     return e / e.sum(axis=axis, keepdims=True)
@@ -120,7 +120,7 @@ def softmax(x, axis=-1):
 class PawnModel:
     """Forward pass: (B,64) piece ids + (B,2) [castle, ep] -> policy logits (B,4096), value logit (B,)."""
 
-    def __init__(self, path: str | Path = DEFAULT_WEIGHTS):
+    def __init__(self, path: str | Path = DEFAULT_WEIGHTS) -> None:
         path = str(path)
         self.cfg = json.loads(Path(path + ".json").read_text())
         self.w = read_safetensors(path + ".safetensors")
@@ -128,13 +128,13 @@ class PawnModel:
         # Pre-transpose linear weights once.
         self.t = {k: np.ascontiguousarray(v.T) for k, v in self.w.items() if k.endswith(".weight") and v.ndim == 2}
 
-    def _lin(self, x, name, bias=True):
+    def _lin(self, x: np.ndarray, name: str, bias: bool = True) -> np.ndarray:
         y = x @ self.t[name + ".weight"]
         if bias and (name + ".bias") in self.w:
             y = y + self.w[name + ".bias"]
         return y
 
-    def __call__(self, boards: np.ndarray, aux: np.ndarray):
+    def __call__(self, boards: np.ndarray, aux: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         c, w = self.cfg, self.w
         B = boards.shape[0]
         d, H = c["dim"], c["heads"]

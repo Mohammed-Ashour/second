@@ -9,8 +9,10 @@ from __future__ import annotations
 import io
 import json
 import time
+from collections.abc import Iterator
 from datetime import date, timedelta
-from functools import cache
+from functools import cache, lru_cache
+from typing import TypedDict
 
 import chess
 import chess.engine
@@ -19,7 +21,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from coach import db, queries
-from coach.lessons import LESSON_BY_ID, LESSONS, chapter_plies, final_fen
+from coach.analysis import win_probability, wp_white_from_row
+from coach.lessons import LESSON_BY_ID, LESSONS, chapter_plies, final_fen, variation_catalog
 from coach.motifs import MOTIFS
 from coach.tags import lesson_tags, move_tags
 
@@ -28,12 +31,6 @@ router = APIRouter(prefix="/api")
 SESSION_SIZE = 10
 NEW_GAME_DAYS = 21
 TIMEOUTS = ("timeout", "outoftime")
-
-
-def _app():
-    from coach import app  # late import: app.py imports this module
-
-    return app
 
 
 def _board(fen: str | None) -> chess.Board:
@@ -46,7 +43,7 @@ def _board(fen: str | None) -> chess.Board:
 # ------------------------------------------------------------------------------ activity / streak
 
 
-def record_activity(exercises: int, correct: int):
+def record_activity(exercises: int, correct: int) -> None:
     db.connect().execute(
         """INSERT INTO activity(day, exercises, correct) VALUES (?, ?, ?)
            ON CONFLICT(day) DO UPDATE SET exercises = exercises + excluded.exercises, correct = correct + excluded.correct""",
@@ -54,7 +51,7 @@ def record_activity(exercises: int, correct: int):
     )
 
 
-def log_event(kind: str, ref: int | None, ok: bool | None, detail: dict | None = None):
+def log_event(kind: str, ref: int | None, ok: bool | None, detail: dict | None = None) -> None:
     """One row in the activity feed (see coach/activity.py). The caller commits."""
     db.connect().execute(
         "INSERT INTO events(at, kind, ref, ok, detail) VALUES (?, ?, ?, ?, ?)",
@@ -84,17 +81,30 @@ def streak() -> dict:
 # ------------------------------------------------------------------------------ habits
 
 
-def habits(color=None, tc=None, days=None, platform=None) -> dict:
+class Habit(TypedDict):
+    motif: str
+    label: str
+    advice: str
+    count: int
+    affected: int
+    blunders: int
+    share: float
+
+
+def habits(color: str | None = None, tc: str | None = None, days: int | None = None,
+           platform: str | None = None, *, recent: bool = False) -> dict:
     w, a = queries.where(color, tc, days, platform)
+    if recent:
+        w += " AND g.id IN (SELECT id FROM games WHERE analysed = 1 ORDER BY played_at DESC, id LIMIT 30)"
     rows = db.rows(
-        f"""SELECT m.motif, COUNT(*) AS n, SUM(m.class = 'blunder') AS blunders, AVG(m.loss) AS avg_loss
+        f"""SELECT m.motif, COUNT(*) AS n, SUM(m.class = 'blunder') AS blunders, COUNT(DISTINCT g.id) AS affected
             FROM moves m JOIN games g ON g.id = m.game_id
             WHERE {w} AND m.by_user = 1 AND m.motif IS NOT NULL GROUP BY m.motif""",
         a,
     )
     total = sum(r["n"] for r in rows) or 1
     by = {r["motif"]: r for r in rows}
-    out = []
+    out: list[Habit] = []
     for key, (label, advice) in MOTIFS.items():
         r = by.get(key)
         if r:
@@ -104,12 +114,16 @@ def habits(color=None, tc=None, days=None, platform=None) -> dict:
                     "label": label,
                     "advice": advice,
                     "count": r["n"],
+                    "affected": r["affected"],
                     "blunders": r["blunders"],
                     "share": r["n"] / total,
                 }
             )
-    out.sort(key=lambda x: -x["count"])
-    games = db.one(
+    if recent:
+        out.sort(key=lambda item: (item["affected"], item["blunders"], item["count"]), reverse=True)
+    else:
+        out.sort(key=lambda item: -item["count"])
+    games = db.required(
         f"""SELECT COUNT(*) AS games, SUM(g.user_score = 0) AS losses,
                SUM(g.user_score = 0 AND g.termination IN ({",".join("?" * len(TIMEOUTS))})) AS timeouts
             FROM games g WHERE {w}""",
@@ -119,8 +133,10 @@ def habits(color=None, tc=None, days=None, platform=None) -> dict:
 
 
 @router.get("/habits")
-def get_habits(color: str = "", tc: str = "", days: str = "", platform: str = ""):
-    return habits(**_app()._filters(color, tc, days, platform))
+def get_habits(color: str = "", tc: str = "", days: str = "", platform: str = "") -> dict:
+    from coach.app import _filters
+
+    return habits(**_filters(color, tc, days, platform))
 
 
 # ------------------------------------------------------------------------------ today
@@ -137,12 +153,14 @@ def _game_brief(gid: str | None) -> dict | None:
 
 
 @router.get("/today")
-def today():
+def today() -> dict:
     now = int(time.time())
-    top = [h["motif"] for h in habits()["motifs"] if h["motif"] != "positional"][:2]
+    recent = habits(recent=True)
+    tactical = [item for item in recent["motifs"] if item["motif"] != "positional"]
+    top = [item["motif"] for item in tactical[:2]]
     picked: list[int] = []
 
-    def take(sql: str, args: list, limit: int):
+    def take(sql: str, args: list, limit: int) -> None:
         for r in db.rows(sql, args):
             if len(picked) >= SESSION_SIZE or limit <= 0:
                 return
@@ -170,8 +188,8 @@ def today():
     if top:
         take(
             f"""SELECT id FROM drills WHERE suspended = 0 AND {active} AND due_at <= ? AND motif IN ({",".join("?" * len(top))})
-                ORDER BY times_seen DESC, kind = 'pattern' DESC, box, loss DESC LIMIT 20""",
-            [now, *top],
+                ORDER BY motif = ? DESC, times_seen DESC, kind = 'pattern' DESC, box, loss DESC LIMIT 20""",
+            [now, *top, top[0]],
             5,
         )
     # 4. Anything else that's due.
@@ -189,13 +207,16 @@ def today():
                 "SELECT id FROM drills WHERE game_id = ? AND reps = 0 AND suspended = 0 ORDER BY ply", (ng["game_id"],)
             )
         ]
-    due = db.one(
+    due = db.required(
         f"SELECT COUNT(*) AS n, SUM(source = 'line') AS lines FROM drills WHERE suspended = 0 AND {active} AND due_at <= ?",
         (now,),
     )
     h = habits()
     return {
         "session": picked,
+        "preview": db.one("SELECT fen FROM drills WHERE id = ?", (picked[0],)) if picked else None,
+        "focus": tactical[0] if tactical else None,
+        "focus_games": recent["games"],
         "streak": streak(),
         "goal": SESSION_SIZE,
         "due": due["n"] or 0,
@@ -208,9 +229,58 @@ def today():
 
 
 @router.get("/drills/game/{game_id}")
-def game_drills(game_id: str):
+def game_drills(game_id: str) -> list[int]:
     """Your mistakes in one game, as drill ids in move order (for "quiz me on this game")."""
     return [r["id"] for r in db.rows("SELECT id FROM drills WHERE game_id = ? AND suspended = 0 ORDER BY ply", (game_id,))]
+
+
+def _review_line(board: chess.Board, first: str, pv: str = "") -> list[dict]:
+    replies = pv.split()[1:] if pv.split()[:1] == [first] else []
+    if not replies:
+        after = board.copy(stack=False)
+        after.push_uci(first)
+        cached = db.one("SELECT sf_pv, sf_best FROM positions WHERE epd = ?", (after.epd(),))
+        replies = (cached["sf_pv"] or cached["sf_best"] or "").split() if cached else []
+    position = board.copy(stack=False)
+    steps = []
+    for uci in [first, *replies[:3]]:
+        try:
+            move = position.parse_uci(uci)
+        except ValueError:
+            break
+        if not move:
+            break
+        san = position.san(move)
+        position.push(move)
+        steps.append({"san": san, "uci": uci, "fen": position.fen()})
+    return steps
+
+
+@router.get("/review/{game_id}")
+def guided_review(game_id: str) -> dict:
+    game = db.one("SELECT moves, start_fen, user_color FROM games WHERE id = ?", (game_id,))
+    if not game:
+        raise HTTPException(404, "Game not found")
+    choices = db.rows(
+        """SELECT m.ply, m.uci, m.motif, m.loss, p.sf_best, p.sf_pv FROM moves m
+           JOIN positions p ON p.epd = m.epd WHERE m.game_id = ? AND m.by_user = 1
+           AND m.class IN ('mistake', 'blunder', 'inaccuracy') AND p.sf_best != m.uci
+           ORDER BY m.loss DESC, m.ply LIMIT 3""",
+        (game_id,),
+    )
+    moments = []
+    for choice in sorted(choices, key=lambda item: item["ply"]):
+        board = _board(game["start_fen"])
+        for uci in game["moves"].split()[: choice["ply"]]:
+            board.push_uci(uci)
+        label, advice = MOTIFS.get(choice["motif"], ("Compare the replies", "Check your opponent's strongest reply before committing."))
+        moments.append({
+            "fen": board.fen(), "number": board.fullmove_number, "legal": [move.uci() for move in board.legal_moves],
+            "label": label, "advice": advice, "loss": choice["loss"],
+            "played": _review_line(board, choice["uci"]),
+            "better": _review_line(board, choice["sf_best"], choice["sf_pv"] or ""),
+        })
+    return {"side": game["user_color"], "moments": moments}
 
 
 # ------------------------------------------------------------------------------ blunder check
@@ -222,9 +292,10 @@ class CheckIn(BaseModel):
 
 
 @router.post("/check-move")
-def check_move(body: CheckIn):
+def check_move(body: CheckIn) -> dict:
     """How much a move gives up, and the opponent's best reply. Quick (depth 12) for the play-mode blunder check."""
-    a = _app()
+    from coach import app
+
     b = _board(body.fen)
     try:
         mv = chess.Move.from_uci(body.uci)
@@ -238,13 +309,13 @@ def check_move(body: CheckIn):
     if after.is_checkmate():
         return {"loss": 0.0, "class": "best", "reply": None}
     try:
-        with a._interactive_lock:
-            eng = a._interactive._engine()
+        with app._interactive_lock:
+            eng = app._interactive._engine()
             best = eng.analyse(b, chess.engine.Limit(depth=12, time=1.5))
             got = eng.analyse(after, chess.engine.Limit(depth=12, time=1.5))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, str(e)) from e
-    loss = max(0.0, a._wp(best["score"], me) - a._wp(got["score"], me))
+    loss = max(0.0, win_probability(best["score"], me) - win_probability(got["score"], me))
     reply = (got.get("pv") or [None])[0]
     from coach.analysis import classify
 
@@ -252,7 +323,7 @@ def check_move(body: CheckIn):
         "loss": loss,
         "class": classify(loss, False),
         "reply": {"uci": reply.uci(), "san": after.san(reply)} if reply else None,
-        "reply_line": a._pv_san(after, (got.get("pv") or [])[:6]),
+        "reply_line": app._pv_san(after, (got.get("pv") or [])[:6]),
         "best": {"uci": best["pv"][0].uci(), "san": b.san(best["pv"][0])} if best.get("pv") else None,
     }
 
@@ -264,9 +335,44 @@ class FenOnly(BaseModel):
     fen: str
 
 
+LESSON_DEPTH = 12
+
+
+def _lesson_score(row: dict) -> dict[str, str | float]:
+    mate = row["sf_mate"]
+    label = f"{mate:+d}M" if mate is not None else f"{row['sf_cp'] / 100:+.2f}"
+    return {"score": label, "white": wp_white_from_row(row)}
+
+
+@router.post("/lesson-score")
+def lesson_score(body: FenOnly) -> dict[str, str | float]:
+    board = _board(body.fen)
+    if not board.is_valid():
+        raise HTTPException(400, "Invalid position")
+    outcome = board.outcome()
+    if outcome:
+        return {"score": outcome.result(), "white": 0.5 if outcome.winner is None else float(outcome.winner)}
+    sql = "SELECT sf_cp, sf_mate, sf_depth FROM positions WHERE epd = ?"
+    key = (board.epd(),)
+    cached = db.one(sql, key)
+    if cached and (cached["sf_depth"] or 0) >= LESSON_DEPTH:
+        return _lesson_score(cached)
+    from coach import app
+
+    try:
+        with app._interactive_lock:
+            app._interactive.eval_positions([board], LESSON_DEPTH, seconds=0.6)
+    except (OSError, RuntimeError, chess.engine.EngineError, TimeoutError) as error:
+        raise HTTPException(503, "Stockfish unavailable") from error
+    return _lesson_score(db.required(sql, key))
+
+
 @router.post("/position")
-def position(body: FenOnly):
-    b = _board(body.fen)
+def position(body: FenOnly) -> dict:
+    return _position(_board(body.fen))
+
+
+def _position(b: chess.Board) -> dict:
     out = b.outcome(claim_draw=False)
     return {
         "fen": b.fen(),
@@ -284,7 +390,7 @@ class MoveIn(BaseModel):
 
 
 @router.post("/move")
-def make_move(body: MoveIn):
+def make_move(body: MoveIn) -> dict:
     b = _board(body.fen)
     try:
         mv = chess.Move.from_uci(body.uci)
@@ -294,7 +400,7 @@ def make_move(body: MoveIn):
         raise HTTPException(400, "illegal move")
     san = b.san(mv)
     b.push(mv)
-    return {"uci": body.uci, "san": san, **position(FenOnly(fen=b.fen()))}
+    return {"uci": body.uci, "san": san, "epd": b.epd(), **_position(b)}
 
 
 def _tree_from_node(node: chess.pgn.GameNode) -> list[dict]:
@@ -316,7 +422,7 @@ class TextIn(BaseModel):
 
 
 @router.post("/pgn/parse")
-def parse_pgn(body: TextIn):
+def parse_pgn(body: TextIn) -> dict:
     """A pasted PGN (variations included) or FEN, as a move tree."""
     text = body.text.strip()
     if not text:
@@ -346,7 +452,7 @@ def parse_pgn(body: TextIn):
 
 
 @router.get("/analysis/from-game/{game_id}")
-def analysis_from_game(game_id: str):
+def analysis_from_game(game_id: str) -> dict:
     """A game as a move tree, with Stockfish's better move added as a variation at each of your mistakes."""
     g = queries.game_detail(game_id)
     if not g:
@@ -385,12 +491,12 @@ class AnalysisIn(BaseModel):
 
 
 @router.get("/analyses")
-def analyses():
+def analyses() -> list[dict]:
     return db.rows("SELECT id, name, root_fen, side, game_id, created_at, updated_at FROM analyses ORDER BY updated_at DESC")
 
 
 @router.get("/analyses/{aid}")
-def get_analysis(aid: int):
+def get_analysis(aid: int) -> dict:
     a = db.one("SELECT * FROM analyses WHERE id = ?", (aid,))
     if not a:
         raise HTTPException(404)
@@ -400,7 +506,7 @@ def get_analysis(aid: int):
 
 
 @router.post("/analyses")
-def save_analysis(body: AnalysisIn):
+def save_analysis(body: AnalysisIn) -> dict:
     _board(body.root_fen)
     now = int(time.time())
     c = db.connect()
@@ -422,7 +528,7 @@ def save_analysis(body: AnalysisIn):
 
 
 @router.delete("/analyses/{aid}")
-def delete_analysis(aid: int):
+def delete_analysis(aid: int) -> dict[str, bool]:
     c = db.connect()
     c.execute("DELETE FROM analyses WHERE id = ?", (aid,))
     c.execute("UPDATE lines SET analysis_id = NULL WHERE analysis_id = ?", (aid,))
@@ -490,6 +596,8 @@ def create_line(body: LineIn) -> int:
         "INSERT INTO lines(name, side, start_fen, moves, source, analysis_id, lesson, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (body.name.strip() or "Line", body.side, start, " ".join(body.moves), body.source, body.analysis_id, body.lesson, now),
     ).lastrowid
+    if lid is None:
+        raise RuntimeError("Line insert returned no id")
     for p in plies:
         if p["turn"] != body.side or p["epd"] == chess.Board().epd():
             continue  # no drill for the very first move from the standard start
@@ -504,7 +612,7 @@ def create_line(body: LineIn) -> int:
 
 
 @router.post("/lines")
-def post_line(body: LineIn):
+def post_line(body: LineIn) -> dict[str, int]:
     return {"id": create_line(body)}
 
 
@@ -512,28 +620,45 @@ def _line_epds(line: dict, side_only: bool = True) -> list[str]:
     return [p["epd"] for p in _line_plies(line["start_fen"], line["moves"].split()) if not side_only or p["turn"] == line["side"]]
 
 
+@lru_cache(maxsize=256)
+def _line_summary(start_fen: str | None, moves: str, side: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    board = _board(start_fen)
+    epds, notation = [], []
+    for uci in moves.split():
+        if board.turn == (side == "w"):
+            epds.append(board.epd())
+        notation.append(board.san_and_push(board.parse_uci(uci)))
+    return tuple(epds), tuple(notation)
+
+
+def _position_batches(keys: list[str]) -> Iterator[tuple[list[str], str]]:
+    for offset in range(0, len(keys), 900):
+        batch = keys[offset : offset + 900]
+        yield batch, ",".join("?" * len(batch))
+
+
 @router.get("/lines")
-def get_lines():
-    now = int(time.time())
+def get_lines() -> list[dict]:
     rows = db.rows("SELECT * FROM lines ORDER BY last_trained_at IS NOT NULL, last_trained_at, created_at DESC")
-    for r in rows:
-        epds = _line_epds(r)
+    if not rows:
+        return []
+    summaries = [_line_summary(row["start_fen"], row["moves"], row["side"]) for row in rows]
+    keys = {epd for epds, _ in summaries for epd in epds}
+    now = int(time.time())
+    due: set[str] = set()
+    for batch, marks in _position_batches(list(keys)):
+        sql = f"SELECT epd FROM drills WHERE suspended = 0 AND due_at <= ? AND epd IN ({marks})"
+        due.update(row["epd"] for row in db.rows(sql, [now, *batch]))
+    for r, (epds, notation) in zip(rows, summaries, strict=True):
         r["positions"] = len(epds)
-        r["due"] = (
-            db.one(
-                f"SELECT COUNT(*) AS n FROM drills WHERE suspended = 0 AND due_at <= ? AND epd IN ({','.join('?' * len(epds))})",
-                [now, *epds],
-            )["n"]
-            if epds
-            else 0
-        )
-        r["san"] = [p["san"] for p in _line_plies(r["start_fen"], r["moves"].split())]
+        r["due"] = len(due.intersection(epds))
+        r["san"] = list(notation)
         r["tags"] = [] if r["start_fen"] else move_tags(r["side"], r["san"])
     return rows
 
 
 @router.get("/lines/{lid}")
-def get_line(lid: int):
+def get_line(lid: int) -> dict:
     r = db.one("SELECT * FROM lines WHERE id = ?", (lid,))
     if not r:
         raise HTTPException(404)
@@ -557,7 +682,7 @@ class LineResult(BaseModel):
 
 
 @router.post("/lines/{lid}/result")
-def line_result(lid: int, body: LineResult):
+def line_result(lid: int, body: LineResult) -> dict[str, bool]:
     r = db.one("SELECT * FROM lines WHERE id = ?", (lid,))
     if not r:
         raise HTTPException(404)
@@ -573,7 +698,7 @@ def line_result(lid: int, body: LineResult):
 
 
 @router.delete("/lines/{lid}")
-def delete_line(lid: int):
+def delete_line(lid: int) -> dict[str, bool]:
     r = db.one("SELECT * FROM lines WHERE id = ?", (lid,))
     if not r:
         raise HTTPException(404)
@@ -595,9 +720,11 @@ def delete_line(lid: int):
 
 
 @router.get("/repertoire")
-def repertoire(color: str = "", tc: str = "", days: str = "", platform: str = ""):
+def repertoire(color: str = "", tc: str = "", days: str = "", platform: str = "") -> dict:
     """Opening positions you keep getting wrong, each as a line from the start to the better move."""
-    leaks = queries.repeated_mistakes(**_app()._filters(color, tc, days, platform), max_ply=20, min_missed=2, limit=12)
+    from coach.app import _filters
+
+    leaks = queries.repeated_mistakes(**_filters(color, tc, days, platform), max_ply=20, min_missed=2, limit=12)
     out = []
     for lk in leaks:
         if not lk["best"]:
@@ -779,8 +906,75 @@ def _added(lesson_id: str) -> dict[int, dict]:
     return {int(r["lesson"].split(":")[1]): r for r in rows}
 
 
+@router.get("/branches")
+def branches(side: str = "w", path: str = "", saved_only: bool = False) -> dict:
+    if side not in ("w", "b"):
+        raise HTTPException(400, "Choose White or Black")
+    board = chess.Board()
+    moves = path.split()
+    notation = []
+    for uci in moves:
+        try:
+            move = board.parse_uci(uci)
+        except ValueError as error:
+            raise HTTPException(400, "Invalid opening path") from error
+        if not move:
+            raise HTTPException(400, "Invalid opening path")
+        notation.append(board.san(move))
+        board.push(move)
+    depth = len(moves)
+    history = queries.tree(board.epd(), color=side)
+    options = {item["uci"]: {"san": item["san"], "games": item["games"], "errors": item["errors"]} for item in history["moves"]}
+    lines = db.rows("SELECT id, name, moves, reps, perfect FROM lines WHERE side = ? AND start_fen IS NULL", (side,))
+    saved = {line["moves"]: line for line in lines}
+    chapters = []
+    notes = []
+
+    def add(sequence: list[str], title: str, lesson_id: str | None = None, chapter: int = 0) -> None:
+        if sequence[:depth] != moves:
+            return
+        line = saved.get(" ".join(sequence))
+        if saved_only and not line:
+            return
+        if depth:
+            chapters.append({"title": title, "lesson": lesson_id, "chapter": chapter, "line": line})
+        if depth == len(sequence):
+            return
+        uci = sequence[depth]
+        option = options.setdefault(uci, {"san": board.san(chess.Move.from_uci(uci)), "games": 0, "errors": 0})
+        option["branches"] = option.get("branches", 0) + 1
+        if line:
+            option["saved"] = option.get("saved", 0) + 1
+            option["runs"] = option.get("runs", 0) + line["reps"]
+            option["perfect"] = option.get("perfect", 0) + line["perfect"]
+
+    catalog = set()
+    for lesson in LESSONS:
+        if lesson["side"] != side:
+            continue
+        for index, chapter in enumerate(lesson["chapters"]):
+            plies = chapter_plies(lesson["id"], index)
+            sequence = [ply["uci"] for ply in plies]
+            if sequence[:depth] != moves or (saved_only and " ".join(sequence) not in saved):
+                continue
+            catalog.add(" ".join(sequence))
+            add(sequence, f"{lesson['title']}: {chapter['title']}", lesson["id"], index)
+            if depth and plies[depth - 1]["note"]:
+                notes.append(plies[depth - 1]["note"])
+            if depth == len(plies):
+                notes.extend(lesson["ideas"])
+    for sequence, line in saved.items():
+        if sequence not in catalog:
+            add(sequence.split(), line["name"])
+    return {
+        **position(FenOnly(fen=board.fen())), "notation": notation, "notes": list(dict.fromkeys(notes)),
+        "options": [{"uci": uci, **option} for uci, option in options.items()], "chapters": chapters,
+        "saved_count": len(saved),
+    }
+
+
 @router.get("/lessons")
-def lessons():
+def lessons() -> list[dict]:
     games = {"w": _lesson_games("w"), "b": _lesson_games("b")}
     out = []
     for lesson in LESSONS:
@@ -799,14 +993,145 @@ def lessons():
                 "score": dv["score"],
                 "left_book": sum(d["count"] for d in dv["deviations"]),
                 "first": chapter_plies(lesson["id"], 0)[0]["san"],
+                "entry": " ".join(ply["uci"] for ply in chapter_plies(lesson["id"], 0)[:2]),
                 "tags": _tags(lesson),
             }
         )
     return out
 
 
+class OpeningPath(BaseModel):
+    moves: list[str]
+    prefer: bool = False
+
+
+def _opening_paths(lesson_id: str) -> Iterator[tuple[list[str], bool]]:
+    lesson = LESSON_BY_ID.get(lesson_id)
+    if not lesson:
+        raise HTTPException(404)
+    for index in range(len(lesson["chapters"])):
+        yield [ply["uci"] for ply in chapter_plies(lesson_id, index)], False
+    for row in db.rows("SELECT moves FROM opening_paths WHERE lesson = ?", (lesson_id,)):
+        yield row["moves"].split(), True
+
+
+@lru_cache(maxsize=256)
+def _opening_path(moves: tuple[str, ...]) -> tuple[list[dict], list[str]]:
+    board = chess.Board()
+    positions = [{"epd": board.epd(), **_position(board)}]
+    notation = []
+    for uci in moves:
+        notation.append(board.san_and_push(board.parse_uci(uci)))
+        positions.append({"epd": board.epd(), **_position(board)})
+    return positions, notation
+
+
+def _opening_graph(lesson_id: str) -> tuple[dict[str, dict], list[dict]]:
+    nodes: dict[str, dict] = {}
+    personal = []
+    for moves, saved in _opening_paths(lesson_id):
+        positions, notation = _opening_path(tuple(moves))
+        for index, uci in enumerate(moves):
+            state = positions[index]
+            epd = state["epd"]
+            if epd not in nodes:
+                nodes[epd] = {**state, "path": moves[:index], "notation": notation[:index], "choices": {}, "children": {}}
+            nodes[epd]["choices"][uci] = notation[index]
+            nodes[epd]["children"][uci] = positions[index + 1]["epd"]
+        if saved:
+            personal.append({"moves": moves, "notation": notation, "end": positions[-1], "epd": positions[-1]["epd"]})
+    return nodes, personal
+
+
+@router.get("/lessons/{lesson_id}/branches")
+def opening_nodes(lesson_id: str) -> dict:
+    nodes, personal = _opening_graph(lesson_id)
+    side = LESSON_BY_ID[lesson_id]["side"]
+    for node in nodes.values():
+        if node["turn"] == side:
+            node["review"] = {}
+        else:
+            node["history"] = []
+    scores = {}
+    for batch, marks in _position_batches(list(nodes)):
+        for row in db.rows(f"SELECT * FROM opening_reviews WHERE epd IN ({marks})", batch):
+            if "review" in nodes[row["epd"]]:
+                nodes[row["epd"]]["review"] = row
+        for row in db.rows(f"SELECT epd, sf_cp, sf_mate FROM positions WHERE sf_depth >= ? AND epd IN ({marks})",
+                           [LESSON_DEPTH, *batch]):
+            scores[row["epd"]] = _lesson_score(row)
+        history = db.rows(
+            f"""SELECT m.epd, m.uci, m.san, COUNT(*) AS games FROM moves m JOIN games g ON g.id=m.game_id
+                WHERE g.user_color=? AND m.by_user=0 AND m.epd IN ({marks})
+                GROUP BY m.epd, m.uci ORDER BY games DESC, m.uci""", [side, *batch])
+        for item in history:
+            parent = nodes[item.pop("epd")]
+            if "history" not in parent:
+                continue
+            parent["history"].append(item)
+            child = nodes.get(parent["children"].get(item["uci"]))
+            if child:
+                child["games"] = child.get("games", 0) + item["games"]
+    return {"nodes": nodes, "personal": personal, "scores": scores}
+
+
+@router.post("/lessons/{lesson_id}/branches")
+def save_opening(lesson_id: str, body: OpeningPath) -> dict:
+    paths = list(_opening_paths(lesson_id))
+    starts = {moves[0] for moves, personal in paths if not personal and moves}
+    if not 1 <= len(body.moves) <= 100 or body.moves[0] not in starts:
+        raise HTTPException(400, "Start from this opening and use at most 100 plies.")
+    board = chess.Board()
+    for uci in body.moves:
+        epd = board.epd()
+        if board.is_game_over() or uci not in [move.uci() for move in board.legal_moves]:
+            raise HTTPException(400, "Illegal branch move")
+        board.push_uci(uci)
+    if board.turn == (LESSON_BY_ID[lesson_id]["side"] == "w"):
+        raise HTTPException(400, "Finish with your response.")
+    with db.connect() as conn:
+        if not any(moves[:len(body.moves)] == body.moves for moves, _ in paths):
+            conn.execute("INSERT OR IGNORE INTO opening_paths VALUES (?, ?)", (lesson_id, " ".join(body.moves)))
+        if body.prefer:
+            conn.execute("""INSERT INTO opening_reviews(epd, preferred) VALUES (?, ?)
+                            ON CONFLICT(epd) DO UPDATE SET preferred = excluded.preferred""", (epd, body.moves[-1]))
+    return opening_nodes(lesson_id)
+
+
+@router.delete("/lessons/{lesson_id}/branches")
+def remove_opening(lesson_id: str, body: OpeningPath) -> dict:
+    with db.connect() as conn:
+        conn.execute("DELETE FROM opening_paths WHERE lesson=? AND moves=?", (lesson_id, " ".join(body.moves)))
+    return opening_nodes(lesson_id)
+
+
+@router.post("/lessons/{lesson_id}/answer")
+def opening_answer(lesson_id: str, body: MoveIn) -> dict:
+    epd = _board(body.fen).epd()
+    nodes, _ = _opening_graph(lesson_id)
+    node = nodes.get(epd)
+    if not node or node["turn"] != LESSON_BY_ID[lesson_id]["side"] or body.uci not in node["legal"]:
+        raise HTTPException(400, "Not a practice move")
+    result = None
+    grade = "Repertoire move"
+    if body.uci not in node["choices"]:
+        result = check_move(CheckIn(fen=node["fen"], uci=body.uci))
+        grade = "Sound alternative" if result["loss"] <= 0.03 else (
+            "Mistake" if result["class"] in ("mistake", "blunder") else "Playable inaccuracy")
+    correct = not result or result["loss"] <= 0.03
+    review = db.one("SELECT streak FROM opening_reviews WHERE epd = ?", (epd,))
+    streak = (review["streak"] if review else 0) + 1 if correct else 0
+    due = int(time.time()) + ([600, 86400, 3*86400, 7*86400, 14*86400, 30*86400][min(streak, 5)])
+    with db.connect() as conn:
+        conn.execute("""INSERT INTO opening_reviews(epd, streak, attempts, due) VALUES (?, ?, 1, ?)
+                        ON CONFLICT(epd) DO UPDATE SET streak=excluded.streak, attempts=attempts+1, due=excluded.due""",
+                     (epd, streak, due))
+    return {"grade": grade, "correct": correct, "engine": result, "review": db.one(
+        "SELECT * FROM opening_reviews WHERE epd = ?", (epd,))}
+
+
 @router.get("/lessons/{lesson_id}")
-def lesson(lesson_id: str):
+def lesson(lesson_id: str) -> dict:
     L = LESSON_BY_ID.get(lesson_id)
     if not L:
         raise HTTPException(404)
@@ -827,6 +1152,7 @@ def lesson(lesson_id: str):
     return {k: L[k] for k in ("id", "side", "title", "summary", "ideas")} | {
         "chapters": chapters,
         "yours": _lesson_deviations(L, games),
+        "variations": variation_catalog(L["side"]),
         "tags": _tags(L),
     }
 
@@ -836,7 +1162,7 @@ class LessonAdd(BaseModel):
 
 
 @router.post("/lessons/{lesson_id}/add")
-def lesson_add(lesson_id: str, body: LessonAdd):
+def lesson_add(lesson_id: str, body: LessonAdd) -> dict[str, list[int]]:
     L = LESSON_BY_ID.get(lesson_id)
     if not L:
         raise HTTPException(404)
@@ -872,7 +1198,7 @@ class VisionIn(BaseModel):
 
 
 @router.post("/vision")
-def vision_result(body: VisionIn):
+def vision_result(body: VisionIn) -> dict:
     if body.mode not in VISION_MODES:
         raise HTTPException(400, "unknown mode")
     c = db.connect()
@@ -887,7 +1213,7 @@ def vision_result(body: VisionIn):
 
 
 @router.get("/vision")
-def vision_stats():
+def vision_stats() -> dict:
     out = {}
     for mode in VISION_MODES:
         rows = db.rows("SELECT side, score, errors, at FROM vision WHERE mode = ? ORDER BY at DESC LIMIT 20", (mode,))

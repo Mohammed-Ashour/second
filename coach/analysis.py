@@ -16,6 +16,7 @@ import shutil
 import threading
 import time
 import traceback
+from collections import OrderedDict
 from pathlib import Path
 
 import chess
@@ -43,6 +44,19 @@ def classify(loss: float, is_best: bool) -> str:
 
 def cp_to_wp(cp: float) -> float:
     return 1.0 / (1.0 + math.exp(-0.00368208 * cp))
+
+
+def centipawns(score: chess.engine.Score) -> int:
+    value = score.score()
+    if value is None:
+        raise ValueError("Mate scores have no centipawn value")
+    return value
+
+
+def win_probability(score: chess.engine.PovScore, color: chess.Color) -> float:
+    relative = score.pov(color)
+    mate = relative.mate()
+    return float(mate > 0) if mate is not None else cp_to_wp(centipawns(relative))
 
 
 def move_accuracy(loss: float) -> float:
@@ -79,9 +93,10 @@ def terminal_wp_white(board: chess.Board) -> float | None:
 
 
 class Analyser:
-    def __init__(self, pawn: PawnEngine):
+    def __init__(self, pawn: PawnEngine) -> None:
         self.pawn = pawn
         self.engine: chess.engine.SimpleEngine | None = None
+        self._retry_after: OrderedDict[tuple[str, int, float], float] = OrderedDict()
 
     def _engine(self) -> chess.engine.SimpleEngine:
         if self.engine is None:
@@ -92,7 +107,7 @@ class Analyser:
             self.engine.configure({"Threads": int(db.setting("sf_threads") or 1), "Hash": int(db.setting("sf_hash_mb") or 32)})
         return self.engine
 
-    def close(self):
+    def close(self) -> None:
         if self.engine:
             try:
                 self.engine.quit()
@@ -100,33 +115,43 @@ class Analyser:
                 pass
             self.engine = None
 
-    def eval_positions(self, boards: list[chess.Board], depth: int):
-        """Stockfish-evaluate positions missing from the cache (at >= depth)."""
+    def eval_positions(self, boards: list[chess.Board], depth: int, *, seconds: float = 5.0) -> None:
+        """Retry shallow results once immediately, then at most once per minute."""
         c = db.connect()
         for b in boards:
             key = epd(b)
             row = c.execute("SELECT sf_depth FROM positions WHERE epd = ?", (key,)).fetchone()
+            request = (key, depth, seconds)
             if row and row["sf_depth"] and row["sf_depth"] >= depth:
+                self._retry_after.pop(request, None)
                 continue
-            info = self._engine().analyse(b, chess.engine.Limit(depth=depth, time=5.0))
+            if row and row["sf_depth"] is not None and time.monotonic() < self._retry_after.get(request, 0):
+                continue
+            info = self._engine().analyse(b, chess.engine.Limit(depth=depth, time=seconds))
             score = info["score"].white()
             pv = info.get("pv") or []
             c.execute(
                 """INSERT INTO positions(epd, sf_cp, sf_mate, sf_best, sf_pv, sf_depth) VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT(epd) DO UPDATE SET sf_cp=excluded.sf_cp, sf_mate=excluded.sf_mate,
-                   sf_best=excluded.sf_best, sf_pv=excluded.sf_pv, sf_depth=excluded.sf_depth""",
+                   sf_best=excluded.sf_best, sf_pv=excluded.sf_pv, sf_depth=excluded.sf_depth
+                   WHERE positions.sf_depth IS NULL OR positions.sf_depth < excluded.sf_depth""",
                 (
                     key,
                     score.score(),
                     score.mate(),
                     pv[0].uci() if pv else None,
                     " ".join(m.uci() for m in pv[:12]),
-                    depth,
+                    info.get("depth", 0),
                 ),
             )
             c.commit()  # never hold the write lock while Stockfish thinks
+            previous = self._retry_after.pop(request, None)
+            if info.get("depth", 0) < depth:
+                self._retry_after[request] = 0 if previous is None else time.monotonic() + 60
+                if len(self._retry_after) > 256:
+                    self._retry_after.popitem(last=False)
 
-    def pawn_positions(self, boards: list[chess.Board]):
+    def pawn_positions(self, boards: list[chess.Board]) -> None:
         c = db.connect()
         todo = [
             b
@@ -147,9 +172,11 @@ class Analyser:
                 ),
             )
 
-    def analyse_game(self, game_id: str):
+    def analyse_game(self, game_id: str) -> None:
         c = db.connect()
         g = db.one("SELECT * FROM games WHERE id = ?", (game_id,))
+        if g is None:
+            return
         depth = int(db.setting("sf_depth") or 14)
         max_ply = int(db.setting("analysis_max_ply") or 0)
         board = chess.Board(g["start_fen"] or chess.STARTING_FEN)
@@ -214,10 +241,10 @@ class Analyser:
             "UPDATE games SET analysed = 1, accuracy = ?, n_inaccuracy = ?, n_mistake = ?, n_blunder = ? WHERE id = ?",
             (acc, counts["inaccuracy"], counts["mistake"], counts["blunder"], game_id),
         )
-        self._make_drills(g, before, rows, cache)
+        self._make_drills(before, rows, cache)
         c.commit()
 
-    def _make_drills(self, g, before, rows, cache):
+    def _make_drills(self, before: list[chess.Board], rows: list[tuple], cache: dict[str, dict]) -> None:
         c = db.connect()
         now = int(time.time())
         for (gid, ply, key, u, san, by_user, wpb, wpa, loss, cls, pawn_found, motif), b in zip(rows, before):
@@ -275,7 +302,7 @@ def backfill_motifs() -> int:
 class Service:
     """Owns the analysis workers and the periodic sync loop."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.pawn = PawnEngine()
         self.stop = threading.Event()
         self.wake = threading.Event()
@@ -287,7 +314,7 @@ class Service:
         self.last_error = ""
         self.current: dict[str, str] = {}
 
-    def start(self):
+    def start(self) -> None:
         db.init()
         c = db.connect()
         c.execute("UPDATE games SET analysed = 0 WHERE analysed = 2")
@@ -300,7 +327,7 @@ class Service:
             self.workers.append(t)
         threading.Thread(target=self._sync_loop, daemon=True, name="sync").start()
 
-    def shutdown(self):
+    def shutdown(self) -> None:
         self.stop.set()
         self.wake.set()
 
@@ -315,7 +342,7 @@ class Service:
         c.commit()
         return r[0] if r else None
 
-    def _work(self, i: int):
+    def _work(self, i: int) -> None:
         an = Analyser(self.pawn)
         while not self.stop.is_set():
             try:
@@ -347,7 +374,7 @@ class Service:
                 self.current.pop(str(i), None)
         an.close()
 
-    def kick(self):
+    def kick(self) -> None:
         self.wake.set()
 
     # -------------------------------------------------------------- sync
@@ -363,7 +390,7 @@ class Service:
                 threading.Thread(target=self._run_sync, daemon=True, name="sync-now").start()
         return bool(new)
 
-    def _run_sync(self):
+    def _run_sync(self) -> None:
         from coach.importers import platform_name, sync_account
 
         total = 0
@@ -384,12 +411,12 @@ class Service:
                 self.last_error = f"Sync {acc['username']}: {e}"
             self.kick()
 
-    def _sync_loop(self):
+    def _sync_loop(self) -> None:
         while not self.stop.wait(60):
             hours = float(db.setting("auto_sync_hours") or 0)
             if hours <= 0:
                 continue
-            due = db.one(
+            due = db.required(
                 "SELECT COUNT(*) AS n FROM accounts WHERE last_sync_at IS NULL OR last_sync_at < ?",
                 (int(time.time() - hours * 3600),),
             )["n"]

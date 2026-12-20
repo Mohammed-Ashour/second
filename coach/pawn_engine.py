@@ -35,18 +35,18 @@ class Candidate:
     prob: float
 
 
-def _legal(board: chess.Board):
+def _legal(board: chess.Board) -> list[chess.Move]:
     return [m for m in board.legal_moves if not m.promotion or m.promotion == chess.QUEEN]
 
 
 class PawnEngine:
-    def __init__(self, model: PawnModel | None = None, batch: int = 64):
+    def __init__(self, model: PawnModel | None = None, batch: int = 64) -> None:
         self.model = model or PawnModel()
         self.batch = batch
         self._lock = threading.Lock()  # numpy releases the GIL; keep peak memory bounded
 
     # ------------------------------------------------------------ raw model access
-    def raw(self, boards: list[chess.Board]):
+    def raw(self, boards: list[chess.Board]) -> tuple[np.ndarray, np.ndarray, list[bool]]:
         enc = [encode_fen(b.fen()) for b in boards]
         pieces = np.stack([e[0] for e in enc])
         aux = np.array([(e[1], e[2]) for e in enc], dtype=np.int64)
@@ -58,7 +58,7 @@ class PawnEngine:
                 vals.append(1.0 / (1.0 + np.exp(-v)))
         return np.concatenate(pols), np.concatenate(vals), [e[3] for e in enc]
 
-    def analyse(self, boards: list[chess.Board], top: int = 3):
+    def analyse(self, boards: list[chess.Board], top: int = 3) -> list[tuple[list[Candidate], float]]:
         """For each board: (candidates sorted by prob, win prob for side to move)."""
         if not boards:
             return []

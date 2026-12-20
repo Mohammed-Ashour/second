@@ -1,4 +1,5 @@
 import { Board, miniBoard } from "./board.js";
+import { updateWorkspace } from "./workspace.js";
 import { evalGraph, lineChart, stackedBars, wdl } from "./charts.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -177,9 +178,9 @@ function plyLabel(startFen, ply, sanText) {
 // Pages that share a nav item, and the tabs between them.
 const TABSETS = {
   insights: [["dashboard", "#/insights", "Overview"], ["mistakes", "#/mistakes", "Repeated mistakes"]],
-  repertoire: [["repertoire", "#/repertoire", "My repertoire"], ["openings", "#/openings", "Explorer"]],
+  repertoire: [["repertoire", "#/repertoire", "My repertoire"], ["branches", "#/branches", "Move tree"], ["openings", "#/openings", "Explorer"]],
 };
-const NAV_OF = { game: "games", line: "repertoire", lesson: "repertoire", openings: "repertoire", dashboard: "insights", mistakes: "insights", insights: "insights" };
+const NAV_OF = { review: "games", game: "games", line: "repertoire", lesson: "repertoire", openings: "repertoire", dashboard: "insights", mistakes: "insights", insights: "insights" };
 const REDIRECT = { today: "#/home" };
 
 function route() {
@@ -191,7 +192,7 @@ function route() {
   if (REDIRECT[name]) { location.replace(REDIRECT[name]); return; }
   const params = Object.fromEntries(new URLSearchParams(query || ""));
   const page = name === "insights" ? "dashboard" : routes[name] ? name : "home";
-  const navName = NAV_OF[name] || page;
+  const navName = name === "branches" ? "repertoire" : NAV_OF[name] || page;
   const tabs = document.getElementById("tabs");
   const set = TABSETS[navName];
   tabs.hidden = !set || ["line", "lesson"].includes(name);
@@ -202,6 +203,7 @@ function route() {
   });
   document.getElementById("filters").style.display = ["dashboard", "openings", "mistakes", "games", "repertoire"].includes(page) ? "" : "none";
   document.body.dataset.page = page;
+  updateWorkspace(navName);
   routes[page](parts.slice(1), params);
 }
 window.addEventListener("hashchange", route);
@@ -341,7 +343,7 @@ function gameTable(rows, compact = false) {
       const [on, oe] = g.user_color === "w" ? [g.black, g.black_elo] : [g.white, g.white_elo];
       const opp = oe ? `${on} (${oe})` : on || "?";
       const errs = g.analysed === 1 ? `<span class="c-mistake">${g.n_mistake}</span>/<span class="c-blunder">${g.n_blunder}</span>` : g.analysed === -1 ? "failed" : "…";
-      return `<tr class="click" data-href="#/game/${encodeURIComponent(g.id)}"><td class="small">${date(g.played_at)}</td>
+      return `<tr class="click" data-href="#/${g.analysed === 1 && (g.n_mistake || g.n_blunder) ? "review" : "game"}/${encodeURIComponent(g.id)}"><td class="small">${date(g.played_at)}</td>
         <td><img class="fig" src="/static/pieces/${g.user_color === "w" ? "bK" : "wK"}.svg" alt="${g.user_color === "w" ? "Black" : "White"}" title="Opponent had ${g.user_color === "w" ? "Black" : "White"}"> ${esc(opp)}</td><td>${resultTag(g)}</td>
         ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])}, ${esc(tcName(g.time_class))}</td>`}
         <td class="r">${fx(g.accuracy)}</td><td class="r">${errs}</td></tr>`;
@@ -468,10 +470,14 @@ routes.drills = async (_, params) => {
   const motif = params.motif || "";
   let session = params.session ? getSession() : null;
   const st = await api("/api/drills/stats");
-  $view.innerHTML = `<h1>${session ? esc(session.title) : "Puzzles"}</h1>
-    <p class="sub">${session ? "Find the best move in each position. Missed ones come back once at the end."
-      : "Your own mistakes and the lines you saved, as puzzles with spaced repetition. Find the move you missed."}</p>
-    ${session ? `<div class="sessbar"><div class="prog"><i id="s-prog"></i></div><span id="s-count" class="small"></span><a href="#/home" class="small">End session</a></div>` : `
+  const filters = [
+    scope === "opening" && "Openings",
+    { pattern: "Pattern", calculation: "Calculation", line: "My saved lines" }[kind],
+    st.motifs?.find(item => item.motif === motif)?.label,
+  ].filter(Boolean);
+  $view.innerHTML = `<div class="drill-head"><h1>${session ? esc(session.title) : "Puzzles"}</h1>
+    ${session ? "" : `<button id="d-toggle" aria-controls="d-options" aria-expanded="false">Filters & stats${filters.length ? ` · ${esc(filters.join(" / "))}` : ""}</button>`}</div>
+    ${session ? `<div class="sessbar"><div class="prog"><i id="s-prog"></i></div><span id="s-count" class="small"></span><a href="#/home" class="small">End session</a></div>` : `<div id="d-options" hidden>
     <p class="small" id="d-archive">${st.backlog === "all"
       ? `Every mistake you've ever made is in the queue. <a href="#" data-backlog="recent">Only keep recent and repeated ones</a>`
       : `Mistakes from your last ${st.recent_games} games, ones you've made more than once, ones you're already learning, and your lines and saved positions.${st.archived ? ` ${st.archived} older one-off mistakes are archived. <a href="#" data-backlog="all">Include them</a>` : ""}`}</p>
@@ -485,9 +491,15 @@ routes.drills = async (_, params) => {
       <label class="small">Scope <select id="d-scope"><option value="all">All</option><option value="opening">Openings only</option></select></label>
       <label class="small">Kind <select id="d-kind"><option value="">All</option><option value="pattern">Pattern</option><option value="calculation">Calculation</option><option value="line">My saved lines</option></select></label>
       <label class="small">Error type <select id="d-motif"><option value="">All</option>${(st.motifs || []).map((m) => `<option value="${m.motif}">${esc(m.label)} (${m.due} due)</option>`).join("")}</select></label>
-    </div>`}
+    </div></div>`}
     <div class="boardpage"><div id="dboard"></div><div id="dside" class="card"></div></div>`;
   if (!session) {
+    const options = document.getElementById("d-options");
+    const toggle = document.getElementById("d-toggle");
+    toggle.onclick = () => {
+      options.hidden = !options.hidden;
+      toggle.setAttribute("aria-expanded", String(!options.hidden));
+    };
     document.getElementById("d-scope").value = scope;
     document.getElementById("d-kind").value = kind;
     document.getElementById("d-motif").value = motif;
@@ -501,6 +513,7 @@ routes.drills = async (_, params) => {
     pollStatus();
   }));
   const side = document.getElementById("dside");
+  window.scrollTo(0, 0);
   let drill = null;
   const board = new Board(document.getElementById("dboard"), { onMove: (uci) => answer(uci, false) });
 
@@ -515,12 +528,19 @@ routes.drills = async (_, params) => {
     const s = session;
     setSession(null);
     const t = await api("/api/today");
-    board.set({ fen: START, legal: [], movable: null, arrows: [] });
-    document.querySelector(".sessbar")?.remove();
-    side.innerHTML = `<h3>Session done</h3>
-      <p><b>${s.first} of ${s.ids.length}</b> right first time.</p>
-      <p>${t.streak.days > 1 ? `That's a <b>${t.streak.days}-day streak</b>. ` : t.streak.days === 1 ? "Day one of a streak. " : ""}${t.streak.today} exercises today.</p>
-      <div class="row"><a href="#/home"><button class="primary">Back to Home</button></a></div>`;
+    setTeacher(null);
+    const attempted = s.first + s.requeued.length;
+    const missed = s.review;
+    $view.innerHTML = `<section class="home-top"><div class="home-lead">
+      <p class="dateline">${esc(s.title)}</p><h1>Session complete</h1>
+      <p class="lede">${attempted ? `${s.first} of ${attempted} right first time.` : "No positions attempted."}
+      ${s.ids.length > attempted ? `${s.ids.length - attempted} skipped.` : ""}
+      ${s.requeued.length ? `${s.recovered || 0} of ${s.requeued.length} solved on the second try.` : ""}</p>
+      ${missed ? `<h2>${esc(missed.label)}</h2><p>${esc(missed.advice)}</p>` : ""}
+      <p class="small">${plural(t.streak.today, "exercise")} today</p>
+      <div class="row"><a href="#/home">Back to Home</a>${missed ? `<a href="#/analysis?fen=${encodeURIComponent(missed.fen)}">Explore this position</a>` : ""}</div></div>
+      ${missed ? `<figure class="lesson-board">${miniBoard(missed.fen, missed.fen.split(" ")[1], [{ uci: missed.target, color: BEST }])}<figcaption>One to remember · ${san(missed.move)}</figcaption></figure>` : ""}</section>`;
+    window.scrollTo(0, 0);
     pollStatus();
   }
 
@@ -566,6 +586,7 @@ routes.drills = async (_, params) => {
 
   function advance() {
     if (session) { session.i++; setSession(session); }
+    window.scrollTo(0, 0);
     next();
   }
 
@@ -582,6 +603,14 @@ routes.drills = async (_, params) => {
       if (session) {
         session.answered++;
         if (r.correct && session.i < session.ids.length) session.first++;
+        if (r.correct && session.i >= session.ids.length) session.recovered = (session.recovered || 0) + 1;
+        if (!r.correct && (!session.review || session.i >= session.ids.length)) {
+          session.review = {
+            fen: drill.fen, target, move: drill.source === "line" && r.line_move_san ? r.line_move_san : r.best_san,
+            label: drill.motif_label || drill.line_name || "A position to revisit",
+            advice: drill.motif_advice || "Replay this position and check what your opponent can do next.",
+          };
+        }
         if (!r.correct && !session.requeued.includes(drill.id) && session.i < session.ids.length) session.requeued.push(drill.id);
         setSession(session);
       }
@@ -615,7 +644,7 @@ routes.drills = async (_, params) => {
         showMove: (m) => board.setArrows([{ uci: m, color: YOURS }]),
       }));
       document.getElementById("d-next").onclick = advance;
-      document.getElementById("d-next").focus();
+      document.getElementById("d-next").focus({ preventScroll: true });
       pollStatus();
     } catch (e) {
       fb.innerHTML = `<div class="feedback no">${esc(e.message)}</div>`;
@@ -625,6 +654,19 @@ routes.drills = async (_, params) => {
 
   next();
 };
+
+function revealCurrentMove(list) {
+  const move = list.querySelector(".cur");
+  if (!move) {
+    list.scrollTop = 0;
+    return;
+  }
+  const top = list.getBoundingClientRect().top + list.clientTop;
+  const bottom = top + list.clientHeight;
+  const bounds = move.getBoundingClientRect();
+  if (bounds.top < top) list.scrollTop += bounds.top - top;
+  else if (bounds.bottom > bottom) list.scrollTop += bounds.bottom - bottom;
+}
 
 // ------------------------------------------------------------------ play
 routes.play = async (_, params) => {
@@ -753,7 +795,7 @@ routes.play = async (_, params) => {
     board.setCheck(s.check);
     document.getElementById("p-eval").style.width = `${(s.sf_wp_white ?? s.pawn_wp_white) * 100}%`;
     markPly(ply);
-    document.querySelector(`#p-moves .mv[data-ply="${ply}"]`)?.scrollIntoView({ block: "nearest" });
+    revealCurrentMove(document.getElementById("p-moves"));
     document.getElementById("p-status").innerHTML = `Looking at an earlier move. <a href="#" id="p-live">Back to the game</a> <span class="small">(← → to step)</span>`;
     document.getElementById("p-live").onclick = (e) => { e.preventDefault(); goPly(state.moves.length); };
   }
@@ -768,6 +810,7 @@ routes.play = async (_, params) => {
     else if (e.key === "ArrowRight") goPly(cur + 1);
     else if (e.key === "Home") goPly(0);
     else if (e.key === "End") goPly(state.moves.length);
+    else if (e.key.toLowerCase() === "f") board.flip();
     else return;
     e.preventDefault();
   };
@@ -931,26 +974,166 @@ routes.games = async (_, params) => {
   bindGameRows();
 };
 
+routes.review = async ([id]) => {
+  const game = encodeURIComponent(decodeURIComponent(id));
+  const full = `<a href="#/game/${game}">Full game analysis</a>`;
+  $view.innerHTML = `<p>Finding key moments…</p>`;
+  const target = location.hash;
+  let review;
+  try { review = await api(`/api/review/${game}`); }
+  catch (error) {
+    if (location.hash === target) $view.innerHTML = `<p>${esc(error.message)}</p><a href="#/games">Games</a>`;
+    return;
+  }
+  if (location.hash !== target) return;
+  const { side, moments } = review;
+  if (!moments.length) {
+    $view.innerHTML = `<h1>No key moments yet</h1>${full}`;
+    return;
+  }
+  let index = 0;
+  const answers = [];
+  $view.innerHTML = `<div class="drill-head"><h1>Guided review</h1>${full}</div>
+    <div class="boardpage"><div id="review-board"></div><section id="review-panel" class="card" aria-live="polite"></section></div>`;
+  const panel = document.getElementById("review-panel");
+  const board = new Board(document.getElementById("review-board"), { orientation: side, onMove: reveal });
+  cleanup = () => board.destroy();
+  function ask() {
+    setTeacher(null);
+    const moment = moments[index];
+    board.set({ fen: moment.fen, legal: moment.legal, movable: side, last: null, arrows: [] });
+    panel.innerHTML = `<p class="dateline">Moment ${index + 1} of ${moments.length} · Move ${moment.number}</p>
+      <h2>${side === "w" ? "White" : "Black"} to move</h2><p>What was your plan? Check your opponent's strongest reply, then try a move on the board.</p>
+      <label for="review-plan">Your idea (optional)</label><textarea id="review-plan" rows="2" maxlength="400" placeholder="I wanted to…"></textarea>
+      <button>Compare moves</button>`;
+    panel.querySelector("button").onclick = () => reveal("");
+    window.scrollTo(0, 0);
+  }
+  async function reveal(uci) {
+    const moment = moments[index];
+    const plan = panel.querySelector("textarea").value.trim();
+    const best = moment.better[0], played = moment.played[0];
+    board.set({ legal: [], movable: null });
+    panel.innerHTML = "Checking your move…";
+    let verdict = "Moves to compare";
+    if (uci === best.uci) verdict = "You found the engine move";
+    else if (uci === played.uci) verdict = "You repeated your game move";
+    else if (uci) {
+      try {
+        const check = await post("/api/check-move", { fen: moment.fen, uci });
+        verdict = check.loss <= 0.03 ? "Your alternative works" : `Your move gives up ${pct(check.loss)} win chance`;
+        if (check.reply) verdict += `. Look at ${check.reply.san}`;
+      } catch { verdict = "Couldn't check your alternative"; }
+    }
+    if (!panel.isConnected) return;
+    answers.push({ moment, verdict, plan });
+    const line = (key, title) => `<div class="review-line"><span>${title}</span>${moment[key].map((step, offset) =>
+      `<button data-path="${key}" data-offset="${offset}">${san(step.san)}</button>`).join("")}</div>`;
+    panel.innerHTML = `<h2>${esc(verdict)}</h2>${plan ? `<p>Your plan: ${esc(plan)}</p>` : ""}
+      <p>In the game, ${san(played.san)} cost ${pct(moment.loss)} win chance.${moment.played[1] ? ` The opponent could answer ${san(moment.played[1].san)}.` : ""}</p>
+      ${line("played", "Game move + best replies")}${line("better", "Better continuation")}
+      <div class="row"><button id="review-reset">Compare arrows</button><a id="review-play">Play from here</a></div>
+      <div class="habit-note"><b>${esc(moment.label)}.</b> ${esc(moment.advice)}</div>
+      <button class="primary" id="review-next">${index + 1 === moments.length ? "See takeaway" : "Next moment"}</button>`;
+    function show(button) {
+      const step = button && moment[button.dataset.path][+button.dataset.offset];
+      const fen = step?.fen || moment.fen;
+      board.set({ fen, last: step?.uci || null, arrows: step ? [] : [{ uci: played.uci, color: BAD }, { uci: best.uci, color: BEST }] });
+      panel.querySelectorAll("[data-path]").forEach(item => item.classList.toggle("primary", item === button));
+      panel.querySelector("#review-play").href = `#/play?fen=${encodeURIComponent(fen)}&color=${side}`;
+      setTeacher(() => ({ label: `Review · Move ${moment.number}`, context: {
+        kind: "game", fen, user_color: side, played: step ? null : played.uci, note: moment.advice,
+      }, showMove: move => board.setArrows([{ uci: move, color: YOURS }]) }));
+    }
+    panel.querySelectorAll("[data-path]").forEach(button => button.onclick = () => show(button));
+    panel.querySelector("#review-reset").onclick = () => show(null);
+    show(null);
+    panel.querySelector("#review-next").onclick = () => {
+      if (++index < moments.length) return ask();
+      setTeacher(null);
+      const takeaway = answers.reduce((worst, item) => item.moment.loss > worst.moment.loss ? item : worst);
+      $view.innerHTML = `<h1>For your next game</h1><p class="lede">${esc(takeaway.moment.advice)}</p>
+        ${answers.map(({ moment, verdict, plan }) => `<section class="card"><h3>Move ${moment.number} · ${esc(moment.label)}</h3>
+          ${plan ? `<p>Your plan: ${esc(plan)}</p>` : ""}<p>${esc(verdict)}. Compare ${san(moment.better[0].san)} with ${san(moment.played[0].san)}.</p></section>`).join("")}
+        <div class="row">${full}<a href="#/home">Home</a></div>`;
+      window.scrollTo(0, 0);
+    };
+  }
+  ask();
+};
+
 // ------------------------------------------------------------------ single game review
 routes.game = async ([id]) => {
   const g = await api(`/api/games/${encodeURIComponent(decodeURIComponent(id))}`);
   const moves = g.moves_detail;
   let cur = moves.length; // number of moves applied
   const startFen = g.start_fen || START;
-  $view.innerHTML = `<div class="row" style="justify-content:space-between">
-      <div><h1>${esc(g.white)} – ${esc(g.black)} <span class="small">${esc(g.result)}</span></h1>
-      <p class="sub">${esc(g.time_class ? tcName(g.time_class)[0].toUpperCase() + tcName(g.time_class).slice(1) : "")} ${esc(g.time_control || "")} on ${esc(SITE[g.platform])}, ${date(g.played_at)}.${g.opening || g.eco ? ` ${esc(g.opening || g.eco)}.` : ""}
+  $view.innerHTML = `<div class="game-title"><h1>${esc(g.white)} – ${esc(g.black)} <span class="small">${esc(g.result)}</span></h1>
+      ${g.analysed === 1 ? `<a href="#/review/${encodeURIComponent(g.id)}">Guided review</a>` : ""}</div>
+    <div class="boardpage"><div class="game-stage"><div id="gboard"></div>
+      <div id="ggraph" title="Select a move on the evaluation timeline"></div>
+      <div class="move-controls"><button id="g-first" aria-label="First move" title="Start (Home)">«</button>
+        <button id="g-prev" aria-label="Previous move" title="Previous (←)">‹</button><output id="g-step"></output>
+        <button id="g-next" aria-label="Next move" title="Next (→)">›</button><button id="g-last" aria-label="Last move" title="End (End)">»</button>
+        <button id="g-more" aria-label="Game actions" aria-expanded="false" aria-controls="g-actions">⋯</button></div>
+      </div>
+      <div class="game-panel" data-tab="coach">
+      <div class="game-tabs">${["Coach", "Moves", "Engine"].map(name => `<button aria-pressed="${name === "Coach"}" data-section="${name.toLowerCase()}">${name}</button>`).join("")}</div>
+      <div id="g-actions" hidden><div class="row"><button id="g-flip">Flip (F)</button><button id="g-play">Play from here</button>
+        <button id="g-quiz">Quiz me on my mistakes</button><a href="#/analysis?game=${encodeURIComponent(g.id)}">Analysis board</a>
+        <button id="g-re" class="ghost">Re-analyse</button></div>
+        <p class="small">${esc(tcName(g.time_class))} ${esc(g.time_control)} · ${date(g.played_at)} · ${esc(g.opening || g.eco)}
         ${g.url ? ` <a href="${esc(g.url)}" target="_blank" rel="noopener">Open on ${esc(SITE[g.platform])}</a>` : ""}</p></div>
-      <div class="row"><button id="g-quiz" class="primary">Quiz me on my mistakes</button>
-        <a href="#/analysis?game=${encodeURIComponent(g.id)}"><button>Open in analysis board</button></a>
-        <button id="g-re" class="ghost">Re-analyse</button></div></div>
-    <div class="boardpage"><div><div id="gboard"></div>
-      <div class="row" style="margin-top:10px"><button id="g-first" aria-label="First move">First</button><button id="g-prev" aria-label="Previous move">Previous</button><button id="g-next" aria-label="Next move">Next</button><button id="g-last" aria-label="Last move">Last</button><button id="g-flip">Flip</button><button id="g-play">Play from here</button></div></div>
-      <div><div class="card"><div id="ggraph"></div><div id="ginfo" style="margin-top:10px"></div></div>
-      <div class="movelist" id="gmoves" style="margin-top:12px;max-height:380px"></div>
+      <div id="ginfo"></div><div id="engine-detail"></div>
+      <div class="movelist" id="gmoves"></div>
+      <div class="row"><button id="g-error">Next mistake</button><button id="g-expand" aria-pressed="false">Expand graph</button></div>
       ${g.analysed === 1 ? `<p class="small">Your accuracy was ${fx(g.accuracy)}, with <span class="c-inaccuracy">${g.n_inaccuracy} ?! inaccuracies</span>, <span class="c-mistake">${g.n_mistake} ? mistakes</span> and <span class="c-blunder">${g.n_blunder} ?? blunders</span>.</p>`
         : `<p class="small">${g.analysed === -1 ? "Analysis failed." : "Analysis pending: this page will show evaluations once the game is analysed."}</p>`}</div></div>`;
   const board = new Board(document.getElementById("gboard"), { orientation: g.user_color });
+  const panel = $view.querySelector(".game-panel");
+  const list = document.getElementById("gmoves");
+  const preview = document.createElement("div");
+  preview.className = "move-preview";
+  preview.hidden = true;
+  preview.setAttribute("aria-hidden", "true");
+  $view.querySelector(".game-stage").append(preview);
+  list.onpointerover = event => {
+    if (event.pointerType !== "mouse" || !matchMedia("(min-width: 1001px)").matches) return;
+    const cell = event.target.closest("[data-p]");
+    const index = Number(cell?.dataset.p);
+    const fen = moves[index]?.fen || (index === moves.length ? finalFen : null);
+    preview.hidden = !fen || index === cur;
+    if (!preview.hidden) preview.innerHTML = `${miniBoard(fen, board.orientation, [], moves[index - 1].uci)}<span>Preview · ${plyLabel(startFen, index - 1, moves[index - 1].san)}</span>`;
+  };
+  list.onpointerleave = list.onscroll = () => { preview.hidden = true; };
+  const more = document.getElementById("g-more");
+  const actions = document.getElementById("g-actions");
+  more.onclick = () => {
+    actions.hidden = !actions.hidden;
+    more.setAttribute("aria-expanded", String(!actions.hidden));
+    panel.scrollTop = 0;
+  };
+  panel.querySelectorAll("[data-section]").forEach(button => button.onclick = () => {
+    panel.dataset.tab = button.dataset.section;
+    panel.querySelectorAll("[data-section]").forEach(tab => tab.setAttribute("aria-pressed", String(tab === button)));
+    if (!actions.hidden) more.click();
+    panel.scrollTop = 0;
+    revealCurrentMove(list);
+  });
+  const expand = document.getElementById("g-expand");
+  expand.onclick = () => {
+    const expanded = document.getElementById("ggraph").classList.toggle("expanded");
+    expand.setAttribute("aria-pressed", String(expanded));
+    expand.textContent = expanded ? "Shrink graph" : "Expand graph";
+  };
+  const mistakes = moves.filter(move => move.by_user && ["mistake", "blunder"].includes(move.class));
+  const jump = document.getElementById("g-error");
+  jump.hidden = !mistakes.length;
+  jump.onclick = () => {
+    cur = (mistakes.find(move => move.ply >= cur) || mistakes[0]).ply + 1;
+    panel.querySelector('[data-section="coach"]').click();
+    show();
+  };
   let curFen = startFen;
   const gameTitle = `Your ${tcName(g.time_class) || ""} game as ${g.user_color === "w" ? "White" : "Black"}${g.user_score != null ? `, which you ${g.user_score === 1 ? "won" : g.user_score === 0 ? "lost" : "drew"}` : ""}${g.opening ? ` (${g.opening})` : ""}`;
   setTeacher(() => ({
@@ -964,20 +1147,31 @@ routes.game = async ([id]) => {
 
   let finalFen = null;
   async function show() {
+    preview.hidden = true;
     let fen;
-    if (cur < moves.length) fen = fenAt(cur);
+    if (!moves.length) fen = startFen;
+    else if (cur < moves.length) fen = fenAt(cur);
     else {
-      if (!finalFen) finalFen = (await post("/api/play", { start_fen: g.start_fen, moves: g.moves.split(" ") })).fen;
+      if (!finalFen) finalFen = (await post("/api/move", { fen: moves.at(-1).fen, uci: moves.at(-1).uci })).fen;
+      if (cur !== moves.length || !panel.isConnected) return;
       fen = finalFen;
     }
-    if (cur === 0 && !moves.length) fen = startFen;
     curFen = fen;
     const prev = cur > 0 ? moves[cur - 1] : null;
     const nextMv = cur < moves.length ? moves[cur] : null;
+    document.getElementById("g-step").innerHTML = prev ? plyLabel(startFen, cur - 1, prev.san) : "Start";
+    for (const name of ["g-first", "g-prev"]) document.getElementById(name).disabled = !cur;
+    for (const name of ["g-last", "g-next"]) document.getElementById(name).disabled = cur === moves.length;
+    document.getElementById("engine-detail").innerHTML = `<h2>${cur === moves.length ? "Final position" : "Current position"}</h2>
+      ${wp[cur] != null ? `<p>White’s winning chances: <b>${pct(wp[cur], 1)}</b></p>` : ""}
+      ${nextMv?.best_san ? `<p>Stockfish: ${san(nextMv.best_san)}</p>` : ""}
+      ${nextMv?.pawn_best_san ? `<p>Pawn's first choice: ${san(nextMv.pawn_best_san)}</p>` : ""}
+      ${prev?.pawn_best_san && prev.by_user ? `<p class="small">Before your last move, Pawn chose ${san(prev.pawn_best_san)}. ${prev.pawn_found ? "It matched Stockfish without searching." : "It missed Stockfish's choice, too."}</p>` : ""}`;
     const arrows = [];
     if (nextMv && nextMv.best && nextMv.best !== nextMv.uci) arrows.push({ uci: nextMv.best, color: BEST });
     board.set({ fen, legal: [], movable: null, last: prev ? prev.uci : null, arrows });
     document.getElementById("ggraph").innerHTML = evalGraph(wp, cur, marks);
+    if (matchMedia("(max-width: 1000px)").matches && actions.hidden) panel.scrollTop = 0;
     const graph = document.querySelector("#ggraph svg");
     if (graph) graph.onclick = (e) => { const r = graph.getBoundingClientRect(); cur = Math.round(((e.clientX - r.left) / r.width) * (wp.length - 1)); show(); };
     const info = document.getElementById("ginfo");
@@ -986,8 +1180,7 @@ routes.game = async ([id]) => {
       info.innerHTML = `<b>${who}: ${san(prev.san)}</b> <span class="c-${prev.class}">${prev.class}</span>
         ${prev.loss > 0.004 ? ` <span class="small">(−${pct(prev.loss, 1)} win chance)</span>` : ""}
         ${prev.best && prev.best !== prev.uci ? `<br>Better was ${san(prev.best_san)}` : ""}
-        ${prev.by_user && prev.pawn_best_san ? `<br><span class="small">Pawn's one-glance move was ${san(prev.pawn_best_san)}. ${prev.pawn_found ? "It finds the best move without calculating, so missing it is a pattern miss." : "It misses the best move too, so this one takes calculation."}</span>` : ""}
-        ${nextMv && nextMv.best ? `<br><span class="small">Green arrow: the best move in this position, ${san(nextMv.best_san)}.</span>` : ""}
+        ${arrows.length ? `<br><span class="small">Best continuation: ${san(nextMv.best_san)}</span>` : ""}
         ${prev.by_user && prev.motif_label ? `<div class="habit-note"><b>${esc(prev.motif_label)}.</b> ${esc(prev.motif_advice)}</div>` : ""}
         ${["inaccuracy", "mistake", "blunder"].includes(prev.class) ? `<div style="margin-top:8px"><button id="g-why" title="Ask the teacher to explain this move, checked with Stockfish">Why? Ask the teacher</button></div>` : ""}`;
       const why = document.getElementById("g-why");
@@ -1013,10 +1206,20 @@ routes.game = async ([id]) => {
     }
     ml.innerHTML = html;
     ml.querySelectorAll("[data-p]").forEach((s) => s.onclick = () => { cur = +s.dataset.p; show(); });
-    const c = ml.querySelector(".cur");
-    if (c) c.scrollIntoView({ block: "nearest" });
+    revealCurrentMove(ml);
   }
   const step = (d) => { cur = Math.max(0, Math.min(moves.length, cur + d)); show(); };
+  const controls = $view.querySelector(".move-controls");
+  let startX = null;
+  controls.ontouchstart = event => { startX = event.touches[0].clientX; };
+  controls.ontouchend = event => {
+    const distance = event.changedTouches[0].clientX - startX;
+    if (startX !== null && Math.abs(distance) > 50) {
+      event.preventDefault();
+      step(distance < 0 ? 1 : -1);
+    }
+    startX = null;
+  };
   document.getElementById("g-first").onclick = () => { cur = 0; show(); };
   document.getElementById("g-prev").onclick = () => step(-1);
   document.getElementById("g-next").onclick = () => step(1);
@@ -1032,17 +1235,19 @@ routes.game = async ([id]) => {
   };
   document.getElementById("g-re").onclick = async () => { await post(`/api/games/${encodeURIComponent(g.id)}/reanalyse`); toast("Queued for analysis."); };
   const key = (e) => {
-    if (e.target.tagName === "INPUT") return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, dialog, [contenteditable]")) return;
     if (e.key === "ArrowLeft") step(-1);
     else if (e.key === "ArrowRight") step(1);
+    else if (e.key.toLowerCase() === "f") board.flip();
     else if (e.key === "Home") { cur = 0; show(); }
     else if (e.key === "End") { cur = moves.length; show(); }
+    else return;
+    e.preventDefault();
   };
   window.addEventListener("keydown", key);
   cleanup = () => window.removeEventListener("keydown", key);
   // Start at the user's first mistake if there is one.
-  const first = moves.find((m) => m.by_user && (m.class === "mistake" || m.class === "blunder"));
-  cur = first ? first.ply : moves.length;
+  cur = mistakes.length ? mistakes[0].ply + 1 : moves.length;
   show();
 };
 
@@ -1206,61 +1411,81 @@ function trendCharts(t) {
   </div>`;
 }
 
-routes.home = async () => {
+routes.progress = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
-  const [t, h] = await Promise.all([api("/api/today"), api("/api/home")]);
-  if (!h.totals.games && !h.totals.exercises) { $view.innerHTML = needAccounts(); return; }
-  const s = t.streak;
-  const left = Math.max(0, t.goal - s.today);
-  const ids = t.session;
-  const parts = [];
-  const nNew = t.new_games.slice(0, 2).reduce((a, g) => a + Math.min(3, g.drill_ids.length), 0);
-  if (nNew) parts.push(`${nNew} from your latest games`);
-  if (t.lines_due) parts.push(`${Math.min(3, t.lines_due)} from your opening lines`);
-  if (t.habits[0]) parts.push(`the rest aimed at “${esc(t.habits.find((x) => x.motif !== "positional")?.label || t.habits[0].label)}”`);
-  const focus = t.habits.find((x) => x.motif !== "positional") || t.habits[0];
-  const active = h.year.filter((d) => d.ex || d.games || d.asks).length;
-  const streakText = s.days > 1 ? `${s.days} days in a row` : s.days === 1 ? (s.today ? "You trained today" : "You trained yesterday") : "No streak yet";
-  $view.innerHTML = `
-    <section class="home-top">
-      <div class="home-lead">
-        <p class="dateline">${esc(longDay(h.today))}. ${streakText}${s.today ? `, ${plural(s.today, "exercise")} so far today` : ""}.</p>
-        <h1>${left ? (ids.length ? `Today's session is ready: ${plural(ids.length, "position")}.` : "Nothing to practise yet.") : "You're done for today."}</h1>
-        <p class="lede">${left ? (ids.length ? `About ten minutes. ${parts.length ? parts.join(", ") + "." : ""}` : "Puzzles come from your own games once they're analysed.") : `${plural(s.today, "exercise")} today. More never hurts, but rest is fine too.`}</p>
-        <div class="row">
-          <button class="primary big" id="t-start" ${ids.length ? "" : "disabled"}>${left ? "Start the session" : "Another session"}</button>
-          ${t.due ? `<a href="#/drills"><button class="ghost">All ${t.due} due puzzles</button></a>` : ""}
-        </div>
-      </div>
-      ${focus ? `<aside class="focus"><span class="small">This week's focus</span><b>${esc(focus.label)}</b><p>${esc(focus.advice)}</p><a class="small" href="#/drills?motif=${focus.motif}">Practise it now</a></aside>` : ""}
-    </section>
-
+  const h = await api("/api/home");
+  const active = h.year.filter((day) => day.ex || day.games || day.asks).length;
+  $view.innerHTML = `<h1>Progress</h1>
     <section class="home-year">
       <div class="sec-head"><h2>Your year at the board</h2>
-        <span class="small">${plural(active, "day")} with training or games in the last year${h.totals.questions ? `, ${plural(h.totals.questions, "question")} to the teacher` : ""}.</span>
+        <span class="small">${plural(active, "active day")} in the last year · ${plural(h.totals.questions, "teacher question")}</span>
         <span class="yb-key small" aria-hidden="true">Less <i class="yb-sq lt l0"></i><i class="yb-sq dk l1"></i><i class="yb-sq lt l2"></i><i class="yb-sq dk l3"></i><i class="yb-sq lt l4"></i> More</span></div>
       ${yearBoard(h.year)}
     </section>
-
     <div class="home-cols">
       <section><h2>This week</h2>${weekLedger(h.week, h.last_week)}</section>
       <section class="home-feed"><h2>What you've been doing</h2>${feedList(h.feed, h.today)}</section>
     </div>
+    <section class="home-trends"><h2>Over the last six months</h2>${trendCharts(h.trends)}</section>`;
+};
 
+routes.home = async () => {
+  $view.innerHTML = `<div class="empty">Loading…</div>`;
+  const loading = $view.firstElementChild;
+  let t, h;
+  try {
+    [t, h] = await Promise.all([api("/api/today"), api("/api/home")]);
+  } catch {
+    if (!loading.isConnected) return;
+    loading.innerHTML = `<p role="alert">Couldn’t load your training summary.</p><button>Try again</button>`;
+    loading.querySelector("button").onclick = routes.home;
+    return;
+  }
+  if (!loading.isConnected) return;
+  if (!h.totals.games && !h.totals.exercises) { $view.innerHTML = needAccounts(); return; }
+  const s = t.streak;
+  const left = Math.max(0, t.goal - s.today);
+  const ids = t.session;
+  const { focus, preview } = t;
+  const line = h.feed.find(item => item.kind === "line" && item.id);
+  const turn = preview?.fen.split(" ")[1];
+  const streakText = s.days > 1 ? `${s.days} days in a row` : s.days === 1 ? (s.today ? "You trained today" : "You trained yesterday") : "No streak yet";
+  $view.innerHTML = `
+    <section class="home-top">
+      <div class="home-lead">
+        <p class="dateline">${esc(longDay(h.today))} · ${streakText}</p>
+        <h1>${left ? (ids.length ? "What would you play?" : "No positions due") : "Daily goal reached"}</h1>
+        <p class="lede">${left ? (ids.length ? `${plural(ids.length, "position")} · About ${plural(ids.length, "minute")}. Missed positions come back once at the end.` : "New positions appear as your games are analysed.") : `${s.today_correct} of ${s.today} exercises correct today. Your goal was ${t.goal}.`}</p>
+        <div class="row">
+          ${ids.length ? `<button class="${left ? "primary big" : "ghost"}" id="t-start">${left ? "Start today's session" : "Extra practice"}</button>` : ""}
+          <a href="#/progress">View progress</a>
+        </div>
+        ${line ? `<p class="resume">Continue learning<br><a href="#/line/${line.id}">${esc(line.name)}</a></p>` : ""}
+      </div>
+      ${preview ? `<figure class="lesson-board"><button id="preview-start" aria-label="Start practice from this position">${miniBoard(preview.fen, turn)}</button><figcaption>${left ? "First position" : "Optional practice"} · ${turn === "w" ? "White" : "Black"} to move</figcaption></figure>` : ""}
+    </section>
+    ${focus ? `<aside class="focus"><span class="small">Training focus · ${focus.affected} of your last ${plural(t.focus_games, "analysed game")}</span><b>${esc(focus.label)}</b><p>${esc(focus.advice)}</p><a href="#/drills?motif=${focus.motif}">Practise this theme</a></aside>` : ""}
+
+    <dl class="week-strip" aria-label="This week">
+      <div><dt>Games this week</dt><dd>${h.week.games}</dd></div>
+      <div><dt>Accuracy</dt><dd>${fx(h.week.accuracy)}${h.week.accuracy == null ? "" : "%"}</dd></div>
+      <div><dt>Blunders per game</dt><dd>${fx(h.week.blunders, 2)}</dd></div>
+      <div><dt>Clean opening runs</dt><dd>${h.week.lines ? `${h.week.lines_perfect} / ${h.week.lines}` : "–"}</dd></div>
+    </dl>
     <div class="grid cols-2 home-more">
       <section class="card"><h2>Review your latest games</h2>
         ${t.new_games.length ? t.new_games.map((g) => `<div class="newgame">
           <div><b>${g.game.user_score === 1 ? "Won" : g.game.user_score === 0 ? "Lost" : "Drew"}</b> against ${esc(opponent(g.game))}, ${ago(g.game.played_at)}<br>
           <span class="small">${plural(g.drill_ids.length, "key moment")} to find again${g.game.opening ? `, ${esc(openingName(g.game.opening))}` : ""}</span></div>
-          <div class="row"><button data-review="${esc(g.game_id)}">Review</button><a href="#/analysis?game=${encodeURIComponent(g.game_id)}"><button class="ghost">Analyse</button></a></div></div>`).join("")
+          <div class="row"><a href="#/review/${encodeURIComponent(g.game_id)}">Guided review</a><button data-review="${esc(g.game_id)}">Quiz</button></div></div>`).join("")
           : `<div class="empty small">Nothing new. Your games sync every few hours, and their key moments show up here.</div>`}
       </section>
-      <section class="card"><h2>Your habits</h2>${t.habits.length ? habitBars(t.habits) : `<div class="empty small">Waiting for analysis.</div>`}
+      <section class="card"><h2>All-time habits</h2>${t.habits.length ? habitBars(t.habits) : `<div class="empty small">Waiting for analysis.</div>`}
         ${t.timeouts ? `<p class="small">${t.timeouts} of your ${t.losses} losses were on time. Move faster in positions you know, and keep your time for the critical moments.</p>` : ""}</section>
-    </div>
-
-    <section class="home-trends"><h2>Over the last six months</h2>${trendCharts(h.trends)}</section>`;
-  document.getElementById("t-start").onclick = () => startSession("Today's session", ids);
+    </div>`;
+  $view.querySelectorAll("#t-start, #preview-start").forEach(button => {
+    button.onclick = () => startSession(left ? "Today's session" : "Extra practice", ids);
+  });
   $view.querySelectorAll("[data-review]").forEach((b) => (b.onclick = () => {
     const g = t.new_games.find((x) => x.game_id === b.dataset.review);
     startSession(`Review: your game against ${opponent(g.game)}`, g.drill_ids);
@@ -1270,15 +1495,49 @@ routes.home = async () => {
 // ------------------------------------------------------------------ teacher chats
 routes.chats = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
-  const rows = await api("/api/teacher/chats?limit=200");
+  const [rows, memory] = await Promise.all([api("/api/teacher/chats?limit=200"), api("/api/teacher/memory")]);
   const cost = rows.reduce((a, r) => a + (r.cost || 0), 0);
   $view.innerHTML = `<h1>Teacher chats</h1>
+    <details class="memory"><summary>Teacher memory · ${memory.enabled ? "On" : "Off"}</summary>
+      <p>These settings apply to everyone using this installation. When enabled, new chats and position changes send your notes and practice summary to the selected model. Existing chats keep their history.</p>
+      <label><input id="memory-on" type="checkbox" ${memory.enabled ? "checked" : ""}> Use my student profile</label>
+      <label for="memory-notes">Goals, concepts you've learned and questions to revisit</label>
+      <textarea id="memory-notes" rows="3" maxlength="1200" placeholder="I play the Italian. Help me spot when to play d4.">${esc(memory.notes)}</textarea>
+      <h3>Practice summary</h3><ul>${memory.practice.map(fact => `<li>${esc(fact)}</li>`).join("") || "No practice recorded yet."}</ul>
+      <label><input id="memory-questions" type="checkbox" ${memory.include_questions ? "checked" : ""}> Also share excerpts from my last four questions</label>
+      <ul id="question-preview">${memory.questions.map(question => `<li>${esc(question)}</li>`).join("")}</ul>
+      <div class="row"><button id="memory-save" class="primary">Save profile</button><button id="memory-clear">Clear notes and disable</button></div>
+    </details>
     <p class="sub">Every conversation with the teacher, newest first. Opening one puts its position on the analysis board with the chat beside it, so you can carry on.</p>
     ${rows.length ? `<p class="small">${plural(rows.length, "chat")}${cost ? `, $${cost.toFixed(3)} in total` : ""}.</p>
       <div class="chats">${rows.map((r) => `<a class="chat-row" href="#/analysis?fen=${encodeURIComponent(r.fen)}&chat=${encodeURIComponent(r.id)}">
         ${miniBoard(r.fen, r.fen.split(" ")[1])}
         <div><b>${esc(r.title)}</b><span class="small">${date(r.updated_at)}, ${clock(r.updated_at)}. ${esc((r.model || "").split("/").pop())}${r.cost ? `, $${r.cost.toFixed(4)}` : ""}</span></div></a>`).join("")}</div>`
       : `<div class="empty">No chats yet. Open a game or the analysis board and press “Ask the teacher”.</div>`}`;
+  const enabled = document.getElementById("memory-on");
+  const questions = document.getElementById("memory-questions");
+  const notes = document.getElementById("memory-notes");
+  const preview = document.getElementById("question-preview");
+  const update = () => {
+    questions.disabled = !enabled.checked;
+    preview.hidden = !enabled.checked || !questions.checked;
+  };
+  enabled.onchange = questions.onchange = update;
+  update();
+  async function saveProfile(clear) {
+    if (clear && !confirm("Clear your profile notes and turn off memory? Chats and practice records will remain.")) return;
+    try {
+      await post("/api/settings", {
+        teacher_memory: !clear && enabled.checked ? "on" : "off",
+        teacher_questions: !clear && enabled.checked && questions.checked ? "on" : "off",
+        teacher_notes: clear ? "" : notes.value.trim(),
+      });
+      toast(clear ? "Notes cleared and memory disabled." : "Profile saved.");
+      if (enabled.isConnected) routes.chats();
+    } catch (error) { toast(error.message); }
+  }
+  document.getElementById("memory-save").onclick = () => saveProfile(false);
+  document.getElementById("memory-clear").onclick = () => saveProfile(true);
 };
 
 // ------------------------------------------------------------------ saved
@@ -1340,6 +1599,86 @@ routes.saved = async () => {
   }));
 };
 
+routes.branches = async (_, params) => {
+  const side = params.side === "b" ? "b" : "w";
+  const path = params.path?.split(" ").filter(Boolean) || [];
+  const saved = params.saved === "1";
+  const link = (moves, color = side, only = saved, test = false) => `#/branches?${new URLSearchParams({
+    side: color, path: moves.join(" "), saved: only ? "1" : "0", test: test ? "1" : "0",
+  })}`;
+  const target = location.hash;
+  $view.innerHTML = `<p>Loading opening moves…</p>`;
+  let node;
+  try {
+    node = await api(`/api/branches?${new URLSearchParams({side, path: path.join(" "), saved_only: saved})}`);
+  } catch (error) {
+    if (location.hash === target) $view.innerHTML = `<p>${esc(error.message)}</p><a href="#/branches">Start over</a>`;
+    return;
+  }
+  if (location.hash !== target) return;
+  const mine = node.turn === side;
+  const test = params.test === "1" && mine && !node.over;
+  const book = node.options.filter(option => option.branches).sort((left, right) => (right.saved || 0) - (left.saved || 0));
+  const other = node.options.filter(option => !option.branches);
+  const choice = option => `<a class="branch" href="${link([...path, option.uci], side, saved, !mine && !option.branches)}">
+    <b>${san(option.san)}</b><span>${option.games ? plural(option.games, "game") : "Not played"}${mine && option.errors ? ` · ${plural(option.errors, "error")}` : ""}</span>
+    <span>${option.saved ? (option.runs ? `${option.perfect}/${option.runs} clean runs` : "Not trained") : option.branches ? plural(option.branches, "line") : mine ? "Explore" : "Try a reply"}</span></a>`;
+  const chapters = node.chapters.map(chapter => `<div class="branch-chapter">${esc(chapter.title)}<div class="row">
+    ${chapter.lesson ? `<a href="#/lesson/${chapter.lesson}?ch=${chapter.chapter}">Study chapter</a>` : ""}
+    ${chapter.line ? `<a href="#/line/${chapter.line.id}">Train · ${chapter.line.perfect}/${chapter.line.reps} clean</a>` : ""}</div></div>`);
+  const actions = `<div class="row"><a href="#/play?fen=${encodeURIComponent(node.fen)}&color=${side}">Play from here</a>
+    <a href="#/analysis?fen=${encodeURIComponent(node.fen)}">Analyse</a></div>`;
+  $view.innerHTML = `<div class="drill-head"><h1>Move tree</h1><div class="row">
+    <a href="${link([], side === "w" ? "b" : "w")}">Switch to ${side === "w" ? "Black" : "White"}</a>
+    <label><input id="branch-saved" type="checkbox" ${saved ? "checked" : ""}> Saved lines only</label></div></div>
+    <div class="boardpage"><div><div id="branch-board"></div><div class="row branch-path">
+      <a href="${link([])}">Start</a>${node.notation.map((move, index) => `<a href="${link(path.slice(0, index + 1))}">${lineText([move], index)}</a>`).join("")}
+      ${path.length ? `<a href="${link(path.slice(0, -1))}">Back</a>` : ""}</div></div>
+    <section class="card" id="branch-panel"><h2>${node.over ? "Game over" : test ? "Outside the line" : mine ? "Your move" : "Opponent replies"}</h2>
+      ${test ? `<p>What would you play as ${side === "w" ? "White" : "Black"}? Try a move on the board to check it with Stockfish.</p><a href="${link(path)}">Explore instead</a>` : `
+      ${node.notes.length ? `<div class="lesson-note">${node.notes.map(esc).join("<br>")}</div>` : ""}
+      ${book.length ? book.map(choice).join("") : `<p>${saved && !node.saved_count ? "No saved lines from the starting position for this colour." : "No more book moves here."}</p>`}
+      ${other.length ? `<h3>${mine ? "Other moves you played" : "Outside the line in your games"}</h3>${other.map(choice).join("")}` : ""}
+      ${chapters.length ? `<details ${chapters.length < 4 ? "open" : ""}><summary>${plural(chapters.length, "matching line")}</summary>${chapters.join("")}</details>` : ""}
+      ${actions}`}</section></div>`;
+  const panel = document.getElementById("branch-panel");
+  document.getElementById("branch-saved").onchange = () => { location.hash = link(path, side, !saved); };
+  const board = new Board(document.getElementById("branch-board"), { orientation: side, onMove: async uci => {
+    if (!test) {
+      location.hash = link([...path, uci], side, saved, !mine && !book.some(option => option.uci === uci));
+      return;
+    }
+    panel.innerHTML = "Checking your reply…";
+    try {
+      const result = await post("/api/check-move", { fen: node.fen, uci });
+      if (!panel.isConnected) return;
+      board.set({ fen: node.fen, legal: [], arrows: [{ uci, color: YOURS }], last: null });
+      if (result.best && result.best.uci !== uci) board.setArrows([{ uci, color: YOURS }, { uci: result.best.uci, color: BEST }]);
+      panel.innerHTML = `<h2>${result.loss <= 0.03 ? "Your reply works" : "Check their response"}</h2>
+        ${result.reply ? `<p>They can answer ${san(result.reply.san)}. Your move gives up ${pct(result.loss, 1)} win chance.</p>` : ""}
+        ${result.best ? `<p>Stockfish's choice: ${san(result.best.san)}.</p>` : ""}
+        ${result.reply_line?.length ? `<p class="small">After your move: ${result.reply_line.map(san).join(" ")}</p>` : ""}
+        <div class="row"><a href="${link([...path, uci])}">Continue your line</a><button>Try again</button></div>${actions}`;
+      panel.querySelector("button").onclick = () => route();
+      register();
+    } catch (error) {
+      if (panel.isConnected) {
+        panel.innerHTML = `<p>${esc(error.message)}</p><a href="${link(path)}">Explore this position</a>`;
+        board.set({ fen: node.fen, legal: node.legal, movable: node.turn, last: null });
+      }
+    }
+  }});
+  board.set({ fen: node.fen, legal: node.legal, movable: node.over ? null : node.turn, last: path.at(-1) });
+  board.setCheck(node.check);
+  function register() {
+    setTeacher(() => ({ label: "Move tree", context: { kind: "lesson", fen: node.fen, moves: path, user_color: side,
+      note: node.notes.join(" ") || "Explain the plan in this opening position." }, showMove: move => board.setArrows([{ uci: move, color: YOURS }]) }));
+  }
+  if (!test) register();
+  cleanup = () => board.destroy();
+  window.scrollTo(0, 0);
+};
+
 // ------------------------------------------------------------------ repertoire
 routes.repertoire = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
@@ -1347,14 +1686,15 @@ routes.repertoire = async () => {
   const allTags = sortTags([...lessons, ...r.leaks, ...r.lines].flatMap((x) => x.tags || []));
   const none = `<p class="small tag-none" hidden>Nothing here has all the selected tags.</p>`;
   $view.innerHTML = `<div id="rep-root"><h1>Your repertoire</h1>
-    <p class="sub">Opening lessons to build a repertoire, the opening positions you keep getting wrong, and the lines you saved from the analysis board. Each line trains move by move.</p>
-    ${tagBar(allTags)}
-    <div class="card"><h2>Opening lessons</h2>
+    <p class="sub">Explore your lines as <a href="#/branches?side=w">White</a> or <a href="#/branches?side=b">Black</a>. Try a reply when your opponent leaves the book.</p>
+    <details class="rep-filter"><summary>Filter by tag</summary>${tagBar(allTags)}</details>
+    ${lessons.some(item => item.added) ? `<div class="active-lessons">${lessonCards(lessons.filter(item => item.added))}</div>` : ""}
+    <details class="library" ${lessons.some(item => item.added) ? "" : "open"}><summary>Opening library · ${lessons.filter(item => !item.added).length} more lessons</summary>
       <div class="grid cols-2 lessons">
-        <div data-tag-group><h3>As White</h3>${lessonCards(lessons.filter((l) => l.side === "w"))}${none}</div>
-        <div data-tag-group><h3>As Black</h3>${lessonCards(lessons.filter((l) => l.side === "b"))}${none}</div>
+        <div data-tag-group><h3>As White</h3>${lessonCards(lessons.filter((l) => !l.added && l.side === "w"))}${none}</div>
+        <div data-tag-group><h3>As Black</h3>${lessonCards(lessons.filter((l) => !l.added && l.side === "b"))}${none}</div>
       </div>
-    </div>
+    </details>
     <div class="card" style="margin-top:28px" data-tag-group><h2>Opening habits to fix</h2>${none}
       ${r.leaks.length ? `<div class="rep">${r.leaks.map((l) => `<div class="rep-item" ${tagData(l.tags)}>
         ${miniBoard(l.fen, l.side, [{ uci: l.best, color: BEST }])}
@@ -1446,6 +1786,10 @@ function useTagFilter(root, storeKey) {
       if (none) none.hidden = !sel.size || [...g.querySelectorAll("[data-tags]")].some((el) => !el.hidden);
     });
     root.querySelectorAll(".tag-clear").forEach((b) => (b.hidden = !sel.size));
+    if (sel.size && root.id === "rep-root") {
+      root.querySelector(".library").open = true;
+      root.querySelector(".rep-filter").open = true;
+    }
     root.querySelectorAll(".tag-count").forEach((c) => (c.textContent = sel.size ? `${shown} of ${total} shown` : ""));
   };
   root.addEventListener("click", (e) => {
@@ -1468,23 +1812,32 @@ const pathMove = (x) => { const m = /^(\d+\.(?:\.\.)?)(.+)$/.exec(x); return m ?
 function lessonCards(list) {
   return list.map((l) => `<div class="lesson-card" ${tagData(l.tags)}>
     <div class="lesson-head"><img class="fig" src="/static/pieces/${l.side}K.svg" alt=""> <b>${esc(l.title)}</b></div>
+    ${l.added ? `<progress max="${l.chapters}" value="${l.trained}" aria-label="Chapters practised"></progress><span class="small">${l.trained} of ${l.chapters} chapters practised</span>` : ""}
     ${tagChips(l.tags)}
     <p>${esc(l.summary)}</p>
     <p class="small">${l.reached ? `In your games: ${l.reached} game${l.reached === 1 ? "" : "s"}, ${pct(l.score)} score${l.left_book ? `; you left the book ${times(l.left_book)}` : ""}.` : "You haven't played into it yet."}
       ${l.chapters} chapters${l.added ? `, ${l.added} in your repertoire` : ""}.</p>
     <a href="#/lesson/${l.id}"><button class="${l.added ? "" : "primary"}">${l.added ? "Continue" : "Open lesson"}</button></a>
+    <a href="#/branches?side=${l.side}&path=${encodeURIComponent(l.entry)}">Move tree</a>
   </div>`).join("");
 }
 
 routes.lesson = async ([id], params) => {
-  $view.innerHTML = `<div class="empty">Loading…</div>`;
-  const L = await api(`/api/lessons/${id}`);
+  const endpoint = `/api/lessons/${id}/branches`;
+  const target = location.hash;
+  const [L, repertoire] = await Promise.all([api(`/api/lessons/${id}`), api(endpoint)]);
+  if (target !== location.hash) return;
   const side = L.side;
   const y = L.yours;
-  let ci = Math.min(+(params.ch || 0), L.chapters.length - 1);
-  let pos = 0; // number of moves shown
+  let ci = Math.max(0, Math.min(Number.parseInt(params.ch) || 0, L.chapters.length - 1));
+  let pos = Math.max(0, Math.min(Number.parseInt(params.pos) || 0, L.chapters[ci].plies.length));
+  const palette = ["#78ab8b", "#779ed6", "#d6a257", "#b08cd1", "#d48178", "#54afba", "#c98eac", "#a4ae58"];
+  const local = L.variations.filter(line => line.lesson === id);
+  const color = line => palette[L.variations.indexOf(line) % palette.length];
+  let previous = null;
+  let free = null;
   $view.innerHTML = `<p class="small"><a href="#/repertoire">Openings</a> › Lessons</p>
-    <h1>${esc(L.title)}</h1><div id="ls-tags">${tagChips(L.tags)}</div><p class="sub">${esc(L.summary)}</p>
+    <h1>${esc(L.title)}</h1><details class="lesson-guide"><summary>Key ideas and your game history</summary><div id="ls-tags">${tagChips(L.tags)}</div><p class="sub">${esc(L.summary)}</p>
     <div class="grid cols-2" style="margin-bottom:30px">
       <div class="card"><h2>Key ideas</h2><ul class="ideas">${L.ideas.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>
       <div class="card"><h2>In your games</h2>
@@ -1494,17 +1847,53 @@ routes.lesson = async ([id], params) => {
             <div class="small">After ${d.path.map(pathMove).join(" ")} you played <b>${moveNo(d.label)}${san(d.played)}</b> ${times(d.count)}${d.score != null ? ` (${pct(d.score)} score)` : ""}. The lesson plays <b>${moveNo(d.label)}${san(d.book)}</b>.</div></div>`).join("")}</div>`
           : `<p class="small">None of your games went into these lines yet. Learn them now and you'll be ready.</p>`}
       </div>
-    </div>
-    <div class="boardpage"><div id="lsboard"></div><div class="card">
-      <div class="chapters" id="ls-chs">${L.chapters.map((c, k) => `<button data-ch="${k}" class="chap">${k + 1}. ${esc(c.title)}${c.line ? ` <span class="tag">in repertoire</span>` : ""}</button>`).join("")}</div>
+    </div></details>
+    <div class="boardpage"><div><div class="ls-stage"><div id="ls-eval" data-side="${side}" role="img"><i></i><span></span></div><div id="lsboard"></div></div>
+      <div class="row lesson-step"><button id="ls-first" aria-label="First move">«</button><button id="ls-prev">‹ Back</button><button id="ls-next" class="primary">Next move ›</button><button id="ls-last" aria-label="Last move">»</button></div>
+    </div><div class="card">
+      <div id="ls-fork" hidden></div><div id="ls-study">
+      <details id="ls-picker"><summary id="ls-current"></summary>
+      <div class="chapters" id="ls-chs">${L.chapters.map((c, k) => `<button data-ch="${k}" style="--line:${color(local[k])}" class="chap">${k + 1}. ${esc(c.title)}${c.line ? ` <span class="tag">in repertoire</span>` : ""}</button>`).join("")}</div></details>
+      <div id="ls-free" hidden></div><div id="ls-regular">
       <div id="ls-stats" class="small"></div>
       <div class="rep-line" id="ls-moves"></div>
       <div class="lesson-note" id="ls-note"></div>
-      <div class="row" style="margin-top:10px"><button id="ls-first">«</button><button id="ls-prev">‹ Back</button><button id="ls-next" class="primary">Next move ›</button><button id="ls-last">»</button></div>
+      <div id="ls-options"></div>
       <div class="row" style="margin-top:16px" id="ls-actions"></div>
+      </div><button id="ls-practice">Branch practice</button>
+      <div id="ls-personal"></div></div>
     </div></div>`;
   const board = new Board(document.getElementById("lsboard"), { orientation: side });
-  setTeacher(() => {
+  const rail = document.getElementById("ls-eval");
+  const scores = new Map();
+  let scoreTimer, wanted, evaluating = false;
+  function evaluate(fen) {
+    wanted = fen;
+    clearTimeout(scoreTimer);
+    rail.style.visibility = fen ? "visible" : "hidden";
+    if (!fen) return;
+    const result = scores.get(fen) || repertoire.scores?.[fen.split(" ").slice(0, 4).join(" ")];
+    const label = result ? `Stockfish · ${result.score} from White’s perspective` : "Evaluating…";
+    rail.title = label;
+    rail.setAttribute("aria-label", label);
+    rail.querySelector("span").textContent = result?.score || "…";
+    rail.querySelector("i").style.height = `${(result?.white ?? 0.5) * 100}%`;
+    if (!result && !evaluating) scoreTimer = setTimeout(async () => {
+      evaluating = true;
+      try { scores.set(fen, await post("/api/lesson-score", {fen})); }
+      catch {
+        if (wanted === fen) {
+          rail.querySelector("span").textContent = "–";
+          rail.title = "Stockfish unavailable";
+          rail.setAttribute("aria-label", rail.title);
+        }
+      } finally {
+        evaluating = false;
+        if (rail.isConnected && wanted && (wanted !== fen || scores.has(fen))) evaluate(wanted);
+      }
+    }, 100);
+  }
+  const lessonTeacher = () => {
     const ch = L.chapters[ci];
     const plies = ch.plies;
     const cur = pos ? plies[pos - 1] : null;
@@ -1521,7 +1910,7 @@ routes.lesson = async ([id], params) => {
       label: cur ? `After ${moveNo(cur.label)}${san(cur.san)}` : "Starting position",
       showMove: (uci) => board.setArrows([{ uci, color: YOURS }]),
     };
-  });
+  };
   document.getElementById("ls-tags").onclick = (e) => {
     const b = e.target.closest("[data-tag]");
     if (!b) return;
@@ -1529,11 +1918,320 @@ routes.lesson = async ([id], params) => {
     location.hash = "#/repertoire";
   };
 
+  const fork = document.getElementById("ls-fork");
+  const study = document.getElementById("ls-study");
+  const freePanel = document.getElementById("ls-free");
+  const regular = document.getElementById("ls-regular");
+  const optionsPanel = document.getElementById("ls-options");
+  const controls = $view.querySelector(".lesson-step");
+  let busy = false;
+  const button = (text, action, primary = false, parent = fork) => {
+    const element = document.createElement("button");
+    element.textContent = text;
+    if (primary) element.className = "primary";
+    element.onclick = () => run(action);
+    parent.append(element);
+  };
+  async function run(action) {
+    if (busy) return;
+    busy = true;
+    fork.inert = true;
+    study.inert = true;
+    controls.inert = true;
+    try { await action(); }
+    catch (error) { toast(error.message); if (fork.isConnected) show(); }
+    finally { busy = false; fork.inert = study.inert = controls.inert = false; }
+  }
+  function display(node, move, title, note) {
+    study.hidden = true;
+    controls.style.display = "none";
+    fork.hidden = false;
+    fork.innerHTML = "";
+    button("‹ Return to lesson", show);
+    fork.insertAdjacentHTML("beforeend", `<h2>${esc(title)}</h2><div class="rep-line">${lineText(node.notation)}</div>`);
+    board.onMove = move ? uci => run(() => move(uci)) : null;
+    board.set({fen: node.fen, legal: node.legal, movable: move && !node.over ? node.turn : null, last: node.path.at(-1), arrows: []});
+    board.setCheck(node.check);
+    evaluate(note ? node.fen : null);
+    setTeacher(note ? () => ({label: title, context: {kind: "lesson", title: L.title, user_color: side,
+      fen: node.fen, moves: node.path, note}, showMove: uci => board.setArrows([{uci, color: YOURS}])}) : null);
+  }
+  async function advance(node, uci) {
+    board.movable = null;
+    const next = await post("/api/move", {fen: node.fen, uci});
+    return {...next, path: [...node.path, uci], notation: [...node.notation, next.san]};
+  }
+  async function save(node, prefer = false) {
+    Object.assign(repertoire, await post(endpoint, {moves: node.path, prefer}));
+    toast(prefer ? "Preferred reply saved" : "Branch saved for practice");
+  }
+  function matching(path) {
+    return [local[ci], ...local.filter(line => line !== local[ci]), ...L.variations.filter(line => line.lesson !== id)]
+      .filter(line => path.every((move, index) => line.moves[index] === move));
+  }
+  function choose(line, depth) {
+    if (line.lesson !== id) {
+      history.replaceState(null, "", `#/lesson/${id}?ch=${ci}&pos=${pos}`);
+      location.hash = `#/lesson/${line.lesson}?ch=${line.chapter}&pos=${depth}&from=${id}:${ci}:${pos}`;
+      return;
+    }
+    if (line.chapter !== ci) previous = {ci, pos};
+    ci = line.chapter;
+    pos = depth;
+    show();
+  }
+  function follow(root, uci, original) {
+    const path = [...root.path, uci];
+    const [line] = matching(path);
+    if (line) return choose(line, path.length);
+    return advance(root, uci).then(next => explore(root, [next], original));
+  }
+  function replyList(panel, node, play) {
+    const arrows = [];
+    const add = (uci, name, title, reason, tint, selected = false) => {
+      if (arrows.some(arrow => arrow.uci === uci)) return;
+      const used = value => arrows.some(arrow => arrow.color === value);
+      const shade = tint && !used(tint) ? tint : palette.find(value => !used(value)) || YOURS;
+      const arrow = {uci, color: shade, opacity: 0.76};
+      arrows.push(arrow);
+      const option = document.createElement("button");
+      option.className = "ls-choice";
+      option.dataset.move = uci;
+      option.style.setProperty("--line", shade);
+      option.setAttribute("aria-pressed", String(selected));
+      option.innerHTML = `<b>${lineText([name], node.path.length)}</b><span>${esc(title)}${selected ? " · Current" : ""}
+        ${reason ? `<small>${esc(reason)}</small>` : ""}</span>`;
+      option.onclick = () => run(() => play(uci));
+      option.onmouseenter = option.onfocus = () => board.setArrows([arrow]);
+      option.onmouseleave = option.onblur = () => { if (option.isConnected && fork.hidden) board.setArrows(arrows); };
+      panel.insertBefore(option, panel.querySelector("[data-engine-replies]"));
+    };
+    const more = () => {
+      const trigger = document.createElement("button");
+      trigger.dataset.engineReplies = "";
+      trigger.textContent = "Show Stockfish alternatives";
+      trigger.onclick = async () => {
+        trigger.disabled = true;
+        trigger.textContent = "Checking replies…";
+        try {
+          const result = await post("/api/hint", {fen: node.fen, depth: 12});
+          if (!trigger.isConnected || !fork.hidden || board.fen !== node.fen) return;
+          const before = arrows.length;
+          for (const move of result.best) {
+            if (move.loss <= 0.03) add(move.uci, move.san, "Stockfish", move.line.slice(0, 5).join(" "));
+          }
+          board.setArrows(arrows);
+          if (before === arrows.length) trigger.textContent = "No other close replies found";
+          else trigger.remove();
+        } catch (error) {
+          toast(error.message);
+          trigger.textContent = "Retry Stockfish";
+          trigger.disabled = false;
+        }
+      };
+      panel.append(trigger);
+    };
+    return {arrows, add, more};
+  }
+  function explore(root, stack, original = null) {
+    if (!fork.isConnected) return;
+    if (!stack.length) return show();
+    const node = stack.at(-1);
+    free = {root, stack, original};
+    regular.hidden = true;
+    freePanel.hidden = false;
+    freePanel.innerHTML = `<div class="rep-line">${lineText(node.notation)}</div><p class="lesson-note"><b>Personal variation</b><br>${node.over ? `Game over: ${esc(node.result)}` : node.turn === side ? "Play your response." : "Play the opponent’s reply on the board."}</p>`;
+    const action = (label, fn, primary) => button(label, fn, primary, freePanel);
+    const known = repertoire.nodes[node.epd];
+    const comparison = original && stack.length ? `Compare ${stack[0].san} with the lesson move ${original} after ${root.notation.join(" ") || "the initial position"}.` : "";
+    const play = async uci => {
+      const [line] = matching([...node.path, uci]);
+      if (line) return choose(line, node.path.length + 1);
+      explore(root, [...stack, await advance(node, uci)], original);
+    };
+    board.onMove = uci => run(() => play(uci));
+    board.set({fen: node.fen, legal: node.legal, movable: node.over ? null : node.turn, last: node.path.at(-1), arrows: []});
+    board.setCheck(node.check);
+    evaluate(node.fen);
+    setTeacher(() => ({label: "Personal variation", context: {kind:"lesson", title:L.title, user_color:side,
+      fen:node.fen, moves:node.path, note:comparison}, showMove: uci => board.setArrows([{uci, color:YOURS}])}));
+    document.getElementById("ls-next").disabled = true;
+    document.getElementById("ls-last").disabled = true;
+    const history = known?.history || [];
+    const options = new Map(Object.entries(known?.choices || {}));
+    const replies = replyList(freePanel, node, play);
+    for (const item of history) options.set(item.uci, item.san);
+    for (const [uci, name] of options) {
+      if (node.turn === side) {
+        replies.add(uci, name, "Repertoire reply", known.review?.preferred === uci ? "Preferred" : "");
+        continue;
+      }
+      const count = history.find(item => item.uci === uci)?.games;
+      action(`${name}${count ? ` · ${plural(count, "game")}` : ""}${!known.choices[uci] ? " · Gap" : ""}`, () => play(uci));
+    }
+    if (node.turn === side && !node.over) {
+      board.setArrows(replies.arrows);
+      replies.more();
+    }
+    action("Resume chapter", show);
+    if (node.turn !== side) action("Save branch", async () => { await save(node); library(); }, true);
+    if (!node.over && node.turn !== side) action("Stockfish reply", async () => {
+      const previous = stack.at(-2) || root;
+      const result = await post("/api/check-move", {fen: previous.fen, uci: node.path.at(-1)});
+      if (result.reply) action(`Play ${result.reply.san}`, () => play(result.reply.uci), true);
+    });
+    action("Ask teacher", () => openTeacher({question: `${comparison} What changed, what is threatened, and does my original plan still work?`}));
+  }
+  function practice(real) {
+    const cards = Object.values(repertoire.nodes).filter(node => node.review && node.path.length);
+    const pool = cards.filter(node => !real || node.games);
+    const due = pool.filter(node => !(node.review.due > Date.now()/1000));
+    const queue = due.length ? due : pool;
+    const total = Math.min(10, queue.length);
+    if (!total) return toast("No replies to practise yet");
+    let score = 0;
+    let number = 0;
+    function next() {
+      number++;
+      const weights = queue.map(node => real ? node.games : 1);
+      let draw = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
+      const [node] = queue.splice(weights.findIndex(weight => (draw -= weight) < 0), 1);
+      const title = `${real ? "Real-game" : "Branch"} practice · ${number}/${total}`;
+      display(node, async uci => {
+        const after = await advance(node, uci);
+        const result = await post(`/api/lessons/${id}/answer`, {fen: node.fen, uci});
+        if (!fork.isConnected) return;
+        node.review = result.review;
+        if (result.correct) score++;
+        const preferred = node.choices[node.review.preferred];
+        const answers = Object.values(node.choices).join(", ");
+        const note = `I played ${after.san}. ${result.grade}. Repertoire: ${answers}.`;
+        display(after, null, title, note);
+        fork.insertAdjacentHTML("beforeend", `<p class="lesson-note">${san(after.san)} · ${result.grade}<br>Repertoire: ${esc(answers)}${preferred ? ` · Preferred: ${san(preferred)}` : ""}${result.engine?.reply ? `<br>Strongest reply: ${san(result.engine.reply.san)}` : ""}</p>
+          <p class="small">${score}/${number} sound · ${node.review.streak} in a row here · Review ${date(node.review.due)}</p>`);
+        button(number < total ? "Next position" : "Finish", number < total ? next : show, true);
+        if (result.correct && node.review.preferred !== uci) button("Prefer my move", () => save(after, true));
+        button("Ask teacher", () => openTeacher({question: `${note} Compare the plans and show why my move works or fails.`}));
+      }, title);
+      fork.insertAdjacentHTML("beforeend", `<p class="lesson-note">${side === "w" ? "White" : "Black"} to move. How do you respond to ${san(node.notation.at(-1))}?</p>`);
+    }
+    next();
+  }
+  function library() {
+    const parent = document.getElementById("ls-personal");
+    parent.innerHTML = "";
+    const gaps = [];
+    const nodes = Object.values(repertoire.nodes);
+    const cards = nodes.filter(node => node.review && node.path.length);
+    for (const node of nodes) for (const item of node.history || []) {
+      if (!node.choices[item.uci] && !matching([...node.path, item.uci]).length) gaps.push({node, item});
+    }
+    const due = cards.filter(node => !(node.review.due > Date.now()/1000)).length;
+    parent.innerHTML = `<p class="small">${cards.length} decisions · ${due} due or new</p>`;
+    if (cards.some(node => node.games)) button("Real-game practice", () => practice(true), false, parent);
+    if (repertoire.personal.length) parent.insertAdjacentHTML("beforeend", "<h3>My branches</h3>");
+    for (const path of repertoire.personal) {
+      const start = nodes.find(node => !node.path.length);
+      button(path.notation.join(" "), () => {
+        const stack = [];
+        for (const [index, uci] of path.moves.entries()) {
+          const epd = (stack.at(-1) || start).children[uci];
+          stack.push({...repertoire.nodes[epd] || path.end, epd, san: path.notation[index],
+            path: path.moves.slice(0,index+1), notation: path.notation.slice(0,index+1)});
+        }
+        explore(start, stack);
+      }, false, parent);
+      button("Remove", async () => {
+        if (!confirm("Remove this branch from practice?")) return;
+        Object.assign(repertoire, await api(endpoint, {method:"DELETE", body:{moves:path.moves}}));
+        library();
+      }, false, parent);
+    }
+    if (gaps.length) parent.insertAdjacentHTML("beforeend", "<h3>Uncovered replies in your games</h3>");
+    for (const {node, item} of gaps.sort((left,right) => right.item.games - left.item.games).slice(0,5)) {
+      button(`${node.notation.slice(-3).join(" ")} → ${item.san} · ${plural(item.games, "game")}`,
+        () => follow(node, item.uci, Object.values(node.choices)[0]), false, parent);
+    }
+  }
+  document.getElementById("ls-practice").onclick = () => practice(false);
+  function variations(plies) {
+    const active = local[ci];
+    const depth = pos;
+    const ply = plies[depth];
+    const back = () => { pos = depth - 1; show(); };
+    if (!ply) {
+      board.onMove = null;
+      optionsPanel.innerHTML = `<h3>End of this variation</h3>`;
+      button("Review last move", back, false, optionsPanel);
+      return [];
+    }
+    const root = {...repertoire.nodes[ply.epd], fen: ply.fen,
+      path: active.moves.slice(0, depth), notation: active.notation.slice(0, depth)};
+    const play = uci => follow(root, uci, ply.san);
+    board.onMove = uci => run(() => play(uci));
+    const choices = new Map();
+    for (const line of matching(root.path)) {
+      const move = line.moves[depth];
+      if (move && !choices.has(move)) choices.set(move, line);
+    }
+    const mine = root.turn === side;
+    const replies = replyList(optionsPanel, root, play);
+    const label = root.turn === "w" ? "White" : "Black";
+    optionsPanel.innerHTML = `<h3>${mine ? (depth ? "Your replies" : "Your first move") : `What if ${label} plays…`}</h3>`;
+    for (const [uci, line] of choices) {
+      const selected = line === active;
+      const continuations = matching([...root.path, uci]);
+      const next = line.notation[depth + 1];
+      const shared = continuations.find(other => other.lesson === line.lesson && other.notes[depth]);
+      const reason = shared?.notes[depth] || (next && line.notes[depth + 1] ? `${next}: ${line.notes[depth + 1]}` : "");
+      const title = continuations.length > 1 && choices.size > 1 ? line.opening : line.title;
+      replies.add(uci, line.notation[depth], title, reason || (next ? `Continue with ${next}.` : ""), color(line), selected);
+    }
+    if (mine) {
+      for (const [uci, name] of Object.entries(root.choices)) {
+        replies.add(uci, name, "Repertoire reply", root.review?.preferred === uci ? "Preferred" : "");
+      }
+      replies.more();
+      if (depth) button("Change opponent’s move", back, false, optionsPanel);
+    } else optionsPanel.insertAdjacentHTML("beforeend", `<p class="small">Or play a different move on the board.</p>`);
+    for (const item of root.history || []) {
+      if (!choices.has(item.uci)) button(`${item.san} · ${plural(item.games, "game")}`, () => follow(root, item.uci, plies[depth].san), false, optionsPanel);
+    }
+    if (previous) button("‹ Previous variation", () => {
+      ({ci, pos} = previous);
+      previous = null;
+      show();
+    }, false, optionsPanel);
+    else if (params.from) {
+      const [source, chapter, ply] = params.from.split(":");
+      const origin = L.variations.find(line => line.lesson === source && line.chapter === +chapter);
+      if (origin) button(`‹ Back to ${origin.opening}`, () => {
+        location.hash = `#/lesson/${origin.lesson}?ch=${origin.chapter}&pos=${Number(ply) || 0}`;
+      }, false, optionsPanel);
+    }
+    return replies.arrows;
+  }
   function show() {
+    if (!study.isConnected) return;
+    free = null;
+    regular.hidden = false;
+    freePanel.hidden = true;
+    document.getElementById("ls-picker").open = false;
+    document.getElementById("ls-next").disabled = document.getElementById("ls-last").disabled = pos === L.chapters[ci].plies.length;
     const ch = L.chapters[ci];
     const plies = ch.plies;
     const fen = pos < plies.length ? plies[pos].fen : ch.final_fen;
-    board.set({ fen, legal: [], movable: null, last: pos ? plies[pos - 1].uci : null, arrows: [] });
+    if (!fork.hidden || !document.getElementById("ls-personal").hasChildNodes()) library();
+    fork.hidden = true;
+    study.hidden = false;
+    controls.style.display = "";
+    study.style.setProperty("--line", color(local[ci]));
+    document.getElementById("ls-current").textContent = ch.title;
+    setTeacher(lessonTeacher);
+    board.set({ fen, legal: plies[pos]?.legal || [], movable: plies[pos]?.turn || null,
+      last: pos ? plies[pos - 1].uci : null, arrows: variations(plies) });
+    board.setCheck(pos > 0 && /[+#]$/.test(plies[pos - 1].san));
+    evaluate(fen);
     document.querySelectorAll("#ls-chs .chap").forEach((b) => b.classList.toggle("on", +b.dataset.ch === ci));
     document.getElementById("ls-moves").innerHTML = plies.map((p, k) => {
       const num = p.turn === "w" ? `<span class="no">${p.label.split(".")[0]}.</span>` : k === 0 ? `<span class="no">${p.label.split(".")[0]}…</span>` : "";
@@ -1556,12 +2254,24 @@ routes.lesson = async ([id], params) => {
     if (all) all.onclick = async () => { await post(`/api/lessons/${id}/add`, {}); toast("All chapters added: they're now in your daily session."); routes.lesson([id], { ch: ci }); };
     document.querySelectorAll("#ls-moves [data-pos]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); pos = +a.dataset.pos; show(); }));
   }
-  const step = (d) => { pos = Math.max(0, Math.min(L.chapters[ci].plies.length, pos + d)); show(); };
+  const step = (delta) => {
+    if (!fork.hidden || busy) return;
+    if (free) {
+      if (delta < 0) explore(free.root, free.stack.slice(0, -1), free.original);
+      return;
+    }
+    pos = Math.max(0, Math.min(L.chapters[ci].plies.length, pos + delta));
+    show();
+  };
   document.getElementById("ls-next").onclick = () => step(1);
   document.getElementById("ls-prev").onclick = () => step(-1);
   document.getElementById("ls-first").onclick = () => { pos = 0; show(); };
   document.getElementById("ls-last").onclick = () => { pos = L.chapters[ci].plies.length; show(); };
-  document.querySelectorAll("#ls-chs .chap").forEach((b) => (b.onclick = () => { ci = +b.dataset.ch; pos = 0; show(); }));
+  document.querySelectorAll("#ls-chs .chap").forEach(element => element.onclick = () => {
+    const line = local[+element.dataset.ch];
+    const split = line.moves.findIndex((move, index) => move !== local[ci].moves[index]);
+    choose(line, split < 0 ? pos : Math.min(pos, split + 1));
+  });
   $view.querySelectorAll("[data-dev]").forEach((el) => (el.onclick = () => {
     const d = y.deviations[+el.dataset.dev];
     ci = d.chapter;
@@ -1575,7 +2285,7 @@ routes.lesson = async ([id], params) => {
     else if (e.key === "ArrowLeft") step(-1);
   };
   window.addEventListener("keydown", key);
-  cleanup = () => window.removeEventListener("keydown", key);
+  cleanup = () => { clearTimeout(scoreTimer); board.destroy(); window.removeEventListener("keydown", key); };
   show();
 };
 

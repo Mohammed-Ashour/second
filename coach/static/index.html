@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#181825">
 <title>Pawn Coach</title>
 <link rel="icon" href="/static/pieces/wN.svg">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/workspace.css">
 <script>
   // Apply the saved theme before the first paint, so the page never flashes the wrong colours. See THEMES in app.js.
   (function () {
@@ -18,7 +19,8 @@
 </head>
 <body>
 <aside class="side">
-  <a class="brand" href="#/home"><img src="/static/pieces/wN.svg" alt=""><b>Pawn Coach</b></a>
+  <div class="rail-head"><a class="brand" href="#/home" aria-label="Pawn Coach"><img src="/static/pieces/wN.svg" alt=""><b>Pawn Coach</b></a>
+    <button id="collapse" title="Toggle sidebar" aria-label="Toggle sidebar">‹</button></div>
   <nav>
     <a href="#/home" data-route="home">Home</a>
     <span class="nav-group">Train</span>
@@ -33,12 +35,22 @@
     <span class="nav-group">Review</span>
     <a href="#/games" data-route="games">Games</a>
     <a href="#/insights" data-route="insights">Patterns</a>
+    <a href="#/progress" data-route="progress">Progress</a>
     <span class="nav-group"></span>
     <a href="#/settings" data-route="settings">Settings</a>
   </nav>
   <div class="status" id="status"></div>
 </aside>
+<div id="bottom-nav" role="navigation" aria-label="Main"></div>
+<dialog id="destinations"></dialog>
 <main>
+  <header id="tools">
+    <a class="mobile-brand" href="#/home"><img src="/static/pieces/wN.svg" width="25" alt="">Pawn Coach</a>
+    <button id="save-btn" hidden title="Save this position, with a note">☆ Save</button>
+    <button id="teacher-btn" hidden title="Ask the teacher (T)">Ask the teacher</button>
+    <button id="zen" title="Focus mode (Z)" aria-pressed="false">Focus</button>
+    <a id="preferences" href="#/settings" aria-label="Settings"></a>
+  </header>
   <div class="filters" id="filters">
     <span>Showing</span>
     <select data-f="color" aria-label="Colour"><option value="">games with either colour</option><option value="w">games as White</option><option value="b">games as Black</option></select>
@@ -49,8 +61,6 @@
   <div class="tabs" id="tabs" hidden></div>
   <div id="view"></div>
 </main>
-<div class="float-btns"><button id="save-btn" class="save-btn" hidden title="Save this position, with a note">★ Save</button>
-<button id="teacher-btn" class="teacher-btn" hidden title="Ask the teacher about this position">Ask the teacher</button></div>
 <div id="toast" class="toast" hidden></div>
 <script type="module" src="/static/app.js"></script>
 </body>

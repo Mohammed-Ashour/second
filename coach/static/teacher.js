@@ -23,6 +23,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   el.id = "teacher";
   el.setAttribute("aria-label", "Teacher");
   el.innerHTML = `
+    <button id="tc-grip" aria-label="Expand or shrink teacher panel" aria-expanded="false"></button>
     <div class="tc-head">
       <b>Teacher</b>
       <select id="tc-model" title="Which model answers. You can switch in the middle of a chat."></select>
@@ -43,6 +44,31 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
     <div class="tc-foot small" id="tc-foot"></div>`;
   document.body.appendChild(el);
   const $ = (id) => el.querySelector(`#${id}`);
+  const grip = $("tc-grip");
+  let startingY = 0, startingHeight = 0, dragged = false;
+  function resizeSheet(height) {
+    const fraction = Math.max(35, Math.min(95, height));
+    el.style.setProperty("--sheet-height", `${fraction}dvh`);
+    grip.setAttribute("aria-expanded", String(fraction > 70));
+  }
+  grip.onpointerdown = event => {
+    startingY = event.clientY;
+    startingHeight = el.getBoundingClientRect().height;
+    dragged = false;
+    grip.setPointerCapture(event.pointerId);
+  };
+  grip.onpointermove = event => {
+    if (!grip.hasPointerCapture(event.pointerId)) return;
+    const delta = startingY - event.clientY;
+    if (Math.abs(delta) > 4) dragged = true;
+    if (dragged) resizeSheet(100 * (startingHeight + delta) / window.innerHeight);
+  };
+  grip.onclick = event => {
+    if (!dragged || !event.detail) resizeSheet(grip.getAttribute("aria-expanded") === "true" ? 55 : 92);
+  };
+  window.addEventListener("keydown", event => {
+    if (event.key === "Escape" && el.classList.contains("open") && !document.querySelector("dialog[open]")) close();
+  });
 
   let status = null;
   const answers = new Map(); // answer element id -> { content, fen, q }
@@ -416,13 +442,13 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
       newChat();
       send(question);
     }).catch((e) => toast(e.message));
-    setTimeout(() => $("tc-q").focus(), 50);
+    if (matchMedia("(min-width: 1001px)").matches) $("tc-q").focus({ preventScroll: true });
   }
   function close() {
     el.classList.remove("open");
     document.body.classList.remove("teacher-open");
     clearInterval(timer);
-    document.getElementById("teacher-btn")?.focus();
+    document.getElementById("teacher-btn")?.focus({ preventScroll: true });
   }
   quick();
   return { open, close, refreshAbout, isOpen: () => el.classList.contains("open") };

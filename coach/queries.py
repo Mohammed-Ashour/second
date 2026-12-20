@@ -68,7 +68,7 @@ def position_info(epd: str) -> dict | None:
 # ------------------------------------------------------------------------------ dashboard
 
 
-def dashboard(color=None, tc=None, days=None, platform=None) -> dict:
+def dashboard(color: str | None = None, tc: str | None = None, days: int | None = None, platform: str | None = None) -> dict:
     w, a = where(color, tc, days, platform)
     k = db.one(
         f"""SELECT COUNT(*) AS games, AVG(user_score) AS score, AVG(accuracy) AS accuracy,
@@ -128,7 +128,10 @@ def dashboard(color=None, tc=None, days=None, platform=None) -> dict:
 # ------------------------------------------------------------------------------ games
 
 
-def games(color=None, tc=None, days=None, platform=None, opening=None, result=None, limit=50, offset=0) -> dict:
+def games(
+    color: str | None = None, tc: str | None = None, days: int | None = None, platform: str | None = None,
+    opening: str | None = None, result: str | None = None, limit: int = 50, offset: int = 0,
+) -> dict:
     w, a = where(color, tc, days, platform)
     if opening:
         w += " AND COALESCE(g.opening, g.eco, 'Unknown') = ?"
@@ -136,7 +139,7 @@ def games(color=None, tc=None, days=None, platform=None, opening=None, result=No
     if result in ("win", "draw", "loss"):
         w += " AND g.user_score = ?"
         a.append({"win": 1.0, "draw": 0.5, "loss": 0.0}[result])
-    total = db.one(f"SELECT COUNT(*) AS n FROM games g WHERE {w}", a)["n"]
+    total = db.required(f"SELECT COUNT(*) AS n FROM games g WHERE {w}", a)["n"]
     rows = db.rows(
         f"""SELECT id, platform, url, played_at, white, black, white_elo, black_elo, user_color, result, user_score,
                time_class, time_control, opening, eco, ply_count, analysed, accuracy, n_inaccuracy, n_mistake, n_blunder,
@@ -185,7 +188,9 @@ def game_detail(game_id: str) -> dict | None:
 # ------------------------------------------------------------------------------ openings
 
 
-def tree(epd: str, color=None, tc=None, days=None, platform=None) -> dict:
+def tree(
+    epd: str, color: str | None = None, tc: str | None = None, days: int | None = None, platform: str | None = None,
+) -> dict:
     w, a = where(color, tc, days, platform)
     moves = db.rows(
         f"""SELECT m.uci, m.san, MAX(m.by_user) AS by_user, COUNT(*) AS games, AVG(g.user_score) AS score,
@@ -205,7 +210,9 @@ def tree(epd: str, color=None, tc=None, days=None, platform=None) -> dict:
     return {"epd": epd, "fen": fen_of(epd), "reached": reached, "moves": moves, "position": info}
 
 
-def openings(color=None, tc=None, days=None, platform=None) -> list[dict]:
+def openings(
+    color: str | None = None, tc: str | None = None, days: int | None = None, platform: str | None = None,
+) -> list[dict]:
     w, a = where(color, tc, days, platform)
     rows = db.rows(
         f"""SELECT COALESCE(opening, eco, 'Unknown') AS opening, MIN(eco) AS eco, user_color, COUNT(*) AS games,
@@ -243,7 +250,8 @@ def openings(color=None, tc=None, days=None, platform=None) -> list[dict]:
 
 
 def repeated_mistakes(
-    color=None, tc=None, days=None, platform=None, max_ply: int | None = None, min_missed=1, limit=100
+    color: str | None = None, tc: str | None = None, days: int | None = None, platform: str | None = None,
+    max_ply: int | None = None, min_missed: int = 1, limit: int = 100,
 ) -> list[dict]:
     """Positions you keep reaching and keep getting wrong."""
     w, a = where(color, tc, days, platform)

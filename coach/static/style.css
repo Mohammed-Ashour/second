@@ -327,16 +327,6 @@ td.r, th.r { text-align: right; }
 .tagbar .tag-clear { padding: 2px 10px; }
 
 /* teacher: a chat panel on the right that follows the board */
-.float-btns { position: fixed; right: 22px; bottom: 22px; z-index: 40; display: flex; gap: 8px; }
-body.teacher-open .float-btns { right: 462px; }
-@media (max-width: 1199px) { body.teacher-open .float-btns { display: none; } }
-.save-btn { padding: 10px 16px; font: 600 15px/1 "Barlow", sans-serif; background: var(--sheet-2); color: var(--ink); border: 1px solid var(--rule-2);
-  border-radius: 999px; box-shadow: 0 6px 18px var(--board-shadow); cursor: pointer; }
-.save-btn:hover { background: var(--sheet-2); border-color: var(--accent); }
-.teacher-btn { padding: 10px 18px; font: 600 15px/1 "Barlow", sans-serif;
-  background: var(--accent-soft-hi); color: var(--accent-hi); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 999px; box-shadow: 0 6px 18px var(--board-shadow); cursor: pointer; }
-.teacher-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 30%, var(--sheet)); }
-body.teacher-open .teacher-btn { display: none; }
 .tc-save { padding: 0 6px; font-size: 12.5px; }
 #teacher { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); z-index: 50; display: none; flex-direction: column;
   background: var(--sheet); border-left: 1px solid var(--rule); box-shadow: -10px 0 30px var(--board-shadow); }
@@ -384,7 +374,7 @@ body.teacher-open .boardpage { grid-template-columns: minmax(260px, 1fr) minmax(
 /* nav groups and the Insights tabs */
 .nav-group { display: block; padding: 18px 12px 5px; font: italic 400 14px/1 var(--serif); color: var(--muted); }
 @media (max-width: 900px) { .nav-group { display: none; } }
-.tabs { display: flex; gap: 4px; margin: 0 0 24px; border-bottom: 1px solid var(--rule); }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 24px; border-bottom: 1px solid var(--rule); }
 .tabs a { padding: 7px 14px; text-decoration: none; color: var(--muted); font: 500 16px/1.3 var(--serif); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs a:hover { color: var(--ink); }
 .tabs a.on { color: var(--ink); border-bottom-color: var(--accent); }
@@ -432,14 +422,51 @@ body.teacher-open .boardpage { grid-template-columns: minmax(260px, 1fr) minmax(
 .mat-lead { color: var(--ink); }
 
 /* ---------------------------------------------------------------- Home */
-.home-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 330px); gap: 48px; align-items: end; margin: 6px 0 52px; }
+.home-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 330px); gap: 48px; align-items: center; margin: 6px 0 32px; }
+.lesson-board { margin: 0 auto; width: min(100%, 330px); }
+.lesson-board button { display: block; width: 100%; padding: 0; border: 0; background: none; }
+.lesson-board button:hover .board { box-shadow: 0 0 0 3px var(--accent); }
+.lesson-board figcaption { margin-top: 12px; text-align: center; color: var(--ink-2); font-size: 14px; }
+.resume { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--muted); }
+.resume a { display: inline-block; margin-top: 4px; font: 500 18px/1.4 var(--serif); }
+.drill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
+.drill-head h1 { margin: 0; font-size: clamp(26px, 3vw, 36px); }
+#d-toggle { font-size: 14px; }
+#d-options select { max-width: 100%; }
+#dboard, #review-board, #branch-board { width: min(100%, 560px, max(260px, 100svh - 200px)); justify-self: center; }
+#review-plan, #memory-notes { display: block; width: 100%; margin: 8px 0 16px; resize: vertical; }
+.review-line { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.review-line > span { flex-basis: 100%; color: var(--ink-2); }
+.review-line button { padding: 6px 10px; }
+.memory, .rep-filter { margin: 0 0 22px; border-bottom: 1px solid var(--rule); padding-bottom: 16px; }
+.memory label { display: block; margin-top: 16px; }
+.memory ul { padding-left: 20px; color: var(--ink-2); overflow-wrap: anywhere; }
+summary { cursor: pointer; color: var(--link); }
+summary:hover { text-decoration: underline; }
+.rep-filter .tagbar > span:first-child { display: none; }
+.branch-path { margin-top: 12px; }
+.branch { display: grid; grid-template-columns: minmax(60px, auto) 1fr auto; gap: 10px; align-items: baseline; padding: 12px 4px; border-bottom: 1px solid var(--rule); text-decoration: none; }
+.branch:hover { background: var(--sheet); }
+.branch span { color: var(--ink-2); font-size: 14px; }
+.branch-chapter { margin: 12px 0; overflow-wrap: anywhere; }
+#branch-panel > :is(details, h3, .row) { margin-top: 18px; }
+#branch-panel h2, #review-panel h2 { margin-top: 0; }
+@media (max-width: 1000px) {
+  body:is([data-page="drills"], [data-page="review"], [data-page="branches"]) .boardpage { gap: 15px; grid-template-columns: minmax(0, 1fr); }
+  .tabs a { padding-inline: 8px; }
+  #dside { width: min(100%, 560px); justify-self: center; }
+  #dside h3, #dside p { margin: 0 0 8px; }
+  #d-actions button { padding: 7px 9px; font-size: 14px; }
+  .drill-head { margin-bottom: 12px; }
+  .lesson-board { max-width: 250px; }
+}
 .dateline { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
 .home-lead h1 { font-size: 48px; line-height: 1.06; max-width: 20ch; margin-bottom: 14px; }
 .lede { font: 400 19px/1.55 var(--serif); color: var(--ink-2); margin: 0 0 22px; max-width: 58ch; }
 .focus { background: var(--sheet); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 16px 18px; }
 .focus b { display: block; font: 500 24px/1.2 var(--serif); margin: 4px 0 8px; }
 .focus p { font: 400 15.5px/1.5 var(--serif); color: var(--ink-2); margin: 0 0 10px; }
-.home-top .focus { align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+.home-top + .focus { margin-bottom: 32px; }
 
 .sec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 14px; }
 .sec-head h2 { margin: 0; }
