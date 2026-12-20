@@ -3,23 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#181825">
-<title>Pawn Coach</title>
-<link rel="icon" href="/static/pieces/wN.svg">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#141210">
+<title>Second</title>
+<meta name="description" content="Your personal chess second: it studies your games and drills the positions you keep getting wrong.">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/workspace.css">
 <script>
   // Apply the saved theme before the first paint, so the page never flashes the wrong colours. See THEMES in app.js.
   (function () {
-    var p = localStorage.getItem("theme") || "mocha";
-    document.documentElement.dataset.theme = p === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "latte" : "mocha") : p;
+    var p = localStorage.getItem("theme") || "study";
+    document.documentElement.dataset.theme = p === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "study-light" : "study") : p;
   })();
 </script>
 </head>
 <body>
 <aside class="side">
-  <div class="rail-head"><a class="brand" href="#/home" aria-label="Pawn Coach"><img src="/static/pieces/wN.svg" alt=""><b>Pawn Coach</b></a>
+  <div class="rail-head"><a class="brand" href="#/home" aria-label="Second, home"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><mask id="mark-cut-rail"><rect width="32" height="32" fill="#fff"/><path d="M9 7h3.2v2.6h2.2V7h3.2v2.6h2.2V7H23v6.4l-1.9 1.5v8l2.2 2.3h.9V29H7.6v-3.8h.9l2.2-2.3v-8L9 13.4z" stroke="#000" stroke-width="2.8" stroke-linejoin="round"/></mask>
+  <g mask="url(#mark-cut-rail)">
+    <path d="M16 16L16.00 1.00A15 15 0 0 1 30.49 12.12Z" fill="currentColor" opacity=".3"/>
+    <path d="M16 16L29.91 12.27" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+  <path d="M9 7h3.2v2.6h2.2V7h3.2v2.6h2.2V7H23v6.4l-1.9 1.5v8l2.2 2.3h.9V29H7.6v-3.8h.9l2.2-2.3v-8L9 13.4z" fill="currentColor"/></svg><b>Second</b></a>
     <button id="collapse" title="Toggle sidebar" aria-label="Toggle sidebar">‹</button></div>
   <nav>
     <a href="#/home" data-route="home">Home</a>
@@ -45,7 +53,12 @@
 <dialog id="destinations"></dialog>
 <main>
   <header id="tools">
-    <a class="mobile-brand" href="#/home"><img src="/static/pieces/wN.svg" width="25" alt="">Pawn Coach</a>
+    <a class="mobile-brand" href="#/home" aria-label="Second, home"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><mask id="mark-cut-top"><rect width="32" height="32" fill="#fff"/><path d="M9 7h3.2v2.6h2.2V7h3.2v2.6h2.2V7H23v6.4l-1.9 1.5v8l2.2 2.3h.9V29H7.6v-3.8h.9l2.2-2.3v-8L9 13.4z" stroke="#000" stroke-width="2.8" stroke-linejoin="round"/></mask>
+  <g mask="url(#mark-cut-top)">
+    <path d="M16 16L16.00 1.00A15 15 0 0 1 30.49 12.12Z" fill="currentColor" opacity=".3"/>
+    <path d="M16 16L29.91 12.27" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+  <path d="M9 7h3.2v2.6h2.2V7h3.2v2.6h2.2V7H23v6.4l-1.9 1.5v8l2.2 2.3h.9V29H7.6v-3.8h.9l2.2-2.3v-8L9 13.4z" fill="currentColor"/></svg>Second</a>
     <button id="save-btn" hidden title="Save this position, with a note">☆ Save</button>
     <button id="teacher-btn" hidden title="Ask the teacher (T)">Ask the teacher</button>
     <button id="zen" title="Focus mode (Z)" aria-pressed="false">Focus</button>

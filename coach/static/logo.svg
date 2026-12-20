@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Second">
+  <!-- Second: a rook with a clock's second hand sweeping behind it. Original artwork, CC0. -->
+  <mask id="second-cut"><rect width="32" height="32" fill="#fff"/><path d="M9 7h3.2v2.6h2.2V7h3.2v2.6h2.2V7H23v6.4l-1.9 1.5v8l2.2 2.3h.9V29H7.6v-3.8h.9l2.2-2.3v-8L9 13.4z" stroke="#000" stroke-width="2.8" stroke-linejoin="round"/></mask>
+  <g mask="url(#second-cut)">
+    <path d="M16 16L16.00 1.00A15 15 0 0 1 30.49 12.12Z" fill="currentColor" opacity=".3"/>
+    <path d="M16 16L29.91 12.27" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+  <path d="M9 7h3.2v2.6h2.2V7h3.2v2.6h2.2V7H23v6.4l-1.9 1.5v8l2.2 2.3h.9V29H7.6v-3.8h.9l2.2-2.3v-8L9 13.4z" fill="currentColor"/>
+</svg>
