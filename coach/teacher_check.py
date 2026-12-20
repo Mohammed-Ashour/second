@@ -245,7 +245,7 @@ def correction_prompt(lines: list[Line]) -> str:
         else:
             items.append(f'- "{ln.text}": couldn\'t be placed: {ln.error}.')
     return (
-        "[Automatic check by Pawn Coach. This message comes from the app, not from the player.]\n"
+        "[Automatic check by Second. This message comes from the app, not from the player.]\n"
         "I replayed every line in your last answer on the board and checked it with Stockfish:\n"
         + "\n".join(items)
         + "\n\nRewrite your answer for the player so that every move and every claim agrees with these results. "
