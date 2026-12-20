@@ -407,6 +407,123 @@ def cmd_service(args: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------ backup / restore
+
+
+def _set_data_dir(args: argparse.Namespace) -> None:
+    if getattr(args, "data_dir", None):
+        os.environ["SECOND_DATA_DIR"] = str(Path(args.data_dir).expanduser().resolve())
+
+
+def backup(dest: Path | None = None) -> Path:
+    """A consistent copy of the database (SQLite online backup, safe while the server runs) plus the teacher's
+    session folder, as second-backup-YYYY-MM-DD.tar.gz in dest (a directory, default the current one) or at dest."""
+    import sqlite3
+    import tempfile
+    from datetime import date
+
+    db_file = paths.db_path()
+    if not db_file.is_file():
+        raise FileNotFoundError(f"No database at {db_file}")
+    name = f"second-backup-{date.today().isoformat()}.tar.gz"
+    if dest is None:
+        out = Path.cwd() / name
+    elif dest.is_dir() or str(dest).endswith(os.sep):
+        out = dest / name
+    else:
+        out = dest
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "coach.db"
+        src = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+        dst = sqlite3.connect(copy)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        partial = out.with_name(out.name + ".partial")
+        with tarfile.open(partial, "w:gz") as tar:
+            tar.add(copy, arcname="coach.db")
+            teacher = db_file.parent / "teacher"
+            if teacher.is_dir():
+                tar.add(teacher, arcname="teacher")
+        partial.replace(out)
+    return out
+
+
+def _backup_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
+    """Only coach.db and teacher/..., plain files and directories, no absolute paths or '..'."""
+    members = []
+    for m in tar.getmembers():
+        parts = Path(m.name).parts
+        if m.name.startswith(("/", "\\")) or ".." in parts or not parts:
+            raise ValueError(f"Unsafe path in backup: {m.name}")
+        if not (m.isfile() or m.isdir()):
+            raise ValueError(f"Unsupported entry in backup: {m.name}")
+        if parts[0] not in ("coach.db", "teacher") or (parts[0] == "coach.db" and len(parts) > 1):
+            raise ValueError(f"Not a Second backup (unexpected {m.name})")
+        members.append(m)
+    if not any(m.name == "coach.db" and m.isfile() for m in members):
+        raise ValueError("Not a Second backup (no coach.db inside)")
+    return members
+
+
+def restore(archive: Path, force: bool = False) -> Path:
+    """Unpack a backup into the data dir. Refuses to replace an existing database unless force; then the old
+    database (and teacher folder) are kept next to it as *.bak-<timestamp>."""
+    db_file = paths.db_path()
+    with tarfile.open(archive, "r:gz") as tar:
+        members = _backup_members(tar)
+        if db_file.exists():
+            if not force:
+                raise FileExistsError(f"A database already exists at {db_file}. Use --force to replace it.")
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            db_file.replace(db_file.with_name(f"{db_file.name}.bak-{stamp}"))
+            for suffix in ("-wal", "-shm"):
+                side = db_file.with_name(db_file.name + suffix)
+                if side.exists():
+                    side.replace(db_file.with_name(f"{db_file.name}{suffix}.bak-{stamp}"))
+            teacher = db_file.parent / "teacher"
+            if teacher.exists() and any(m.name.startswith("teacher") for m in members):
+                teacher.replace(db_file.parent / f"teacher.bak-{stamp}")
+        db_file.parent.mkdir(parents=True, exist_ok=True)
+        for m in members:
+            target = db_file if m.name == "coach.db" else db_file.parent / m.name
+            if m.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            src = tar.extractfile(m)
+            if src is None:
+                continue
+            with src, open(target, "wb") as f:
+                shutil.copyfileobj(src, f)
+    return db_file
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    _set_data_dir(args)
+    try:
+        out = backup(Path(args.path).expanduser() if args.path else None)
+    except (OSError, ValueError) as e:
+        print(f"Backup failed: {e}")
+        return 1
+    print(f"Backed up {paths.db_path()} to {out}")
+    return 0
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    _set_data_dir(args)
+    try:
+        db_file = restore(Path(args.file).expanduser(), force=args.force)
+    except (OSError, ValueError, tarfile.TarError) as e:
+        print(f"Restore failed: {e}")
+        return 1
+    print(f"Restored {args.file} into {db_file.parent}. Restart Second if it is running.")
+    return 0
+
+
 # ------------------------------------------------------------------------------ argparse
 
 
@@ -439,6 +556,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     doc = sub.add_parser("doctor", help="check the install")
     doc.set_defaults(func=cmd_doctor)
+
+    bk = sub.add_parser("backup", help="save the database and teacher sessions to a .tar.gz")
+    bk.add_argument("path", nargs="?", help="file or directory (default: ./second-backup-YYYY-MM-DD.tar.gz)")
+    bk.add_argument("--data-dir", help="data dir to back up (default: $SECOND_DATA_DIR or the platform data dir)")
+    bk.set_defaults(func=cmd_backup)
+
+    rs = sub.add_parser("restore", help="restore a backup made with `second backup`")
+    rs.add_argument("file", help="the .tar.gz to restore")
+    rs.add_argument("--force", action="store_true", help="replace an existing database (kept as coach.db.bak-<time>)")
+    rs.add_argument("--data-dir", help="data dir to restore into (default: $SECOND_DATA_DIR or the platform data dir)")
+    rs.set_defaults(func=cmd_restore)
 
     svc = sub.add_parser("service", help="run Second in the background at login (systemd / launchd)")
     svc.add_argument("action", choices=["install", "uninstall"])
