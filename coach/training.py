@@ -613,6 +613,33 @@ def create_line(body: LineIn) -> int:
     return lid
 
 
+def extend_line(line_id: int, moves: list[str]) -> bool:
+    """Grow a training line to a longer move list that starts with its current moves (a repertoire chapter that
+    was extended by a merge). Drills are keyed by position, so the progress on the shared moves is kept and only
+    the new positions get drills. Returns False if the line is gone or the new moves don't extend it."""
+    line = db.one("SELECT * FROM lines WHERE id = ?", (line_id,))
+    if not line:
+        return False
+    old = (line["moves"] or "").split()
+    if len(moves) <= len(old) or moves[: len(old)] != old:
+        return False
+    plies = _line_plies(line["start_fen"], moves)
+    c = db.connect()
+    now = int(time.time())
+    c.execute("UPDATE lines SET moves = ? WHERE id = ?", (" ".join(moves), line_id))
+    for p in plies[len(old):]:
+        if p["turn"] != line["side"] or p["epd"] == chess.Board().epd():
+            continue
+        c.execute(
+            """INSERT INTO drills(epd, fen, played, best, loss, ply, kind, source, line_move, box, due_at, created_at)
+               VALUES (?, ?, '', ?, 0, ?, 'line', 'line', ?, 0, ?, ?)
+               ON CONFLICT(epd) DO UPDATE SET line_move = excluded.line_move""",
+            (p["epd"], p["fen"], p["uci"], p["ply"], p["uci"], now, now),
+        )
+    c.commit()
+    return True
+
+
 @router.post("/lines")
 def post_line(body: LineIn) -> dict[str, int]:
     return {"id": create_line(body)}

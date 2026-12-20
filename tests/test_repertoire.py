@@ -981,3 +981,64 @@ def test_restore_skips_symlinks_in_teacher(tmp_path: Path, monkeypatch: pytest.M
     assert (out.parent / "teacher" / "s.jsonl").read_text() == "hello"
     assert not (out.parent / "teacher" / "link").exists()  # symlink skipped, not extracted
     assert "Skipping teacher/link (a link)" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------ coordinator follow-ups
+def _row(sql: str, args: tuple = ()) -> dict:
+    row = db.one(sql, args)
+    assert row is not None, sql
+    return dict(row)
+
+
+def test_merge_extending_a_chapter_extends_its_training_line(client: TestClient) -> None:
+    rep = _create(client, [["e4", "e5", "Nf3"]], training=True)
+    rid, lid = rep["id"], rep["lesson_id"]
+    line = _row("SELECT id, moves FROM lines WHERE lesson = ?", (f"{lid}:0",))
+    assert line["moves"] == "e2e4 e7e5 g1f3"
+    nf3 = _row("SELECT epd, box FROM drills WHERE line_move = 'g1f3'")
+    db.connect().execute("UPDATE drills SET box = 3 WHERE epd = ?", (nf3["epd"],))
+    db.connect().commit()
+    chapters = [{"moves": ["e4", "e5", "Nf3", "Nc6", "Bc4"]}]
+    r = client.post(f"/api/repertoires/{rid}/merge", json={"chapters": chapters}).json()
+    assert r["extended"] == 1
+    after = _row("SELECT id, moves FROM lines WHERE lesson = ?", (f"{lid}:0",))
+    assert after["id"] == line["id"] and after["moves"] == "e2e4 e7e5 g1f3 b8c6 f1c4"
+    assert _row("SELECT box FROM drills WHERE epd = ?", (nf3["epd"],))["box"] == 3  # progress kept
+    assert _row("SELECT 1 AS ok FROM drills WHERE line_move = 'f1c4'")  # the new move is trained
+
+
+def test_restore_failure_leaves_current_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import tarfile
+
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("SECOND_DATA_DIR", str(data))
+    monkeypatch.setenv("SECOND_PORT", "0")
+    monkeypatch.delenv("SECOND_DB", raising=False)
+    monkeypatch.delenv("COACH_DB", raising=False)
+    (data / "coach.db").write_bytes(b"current")
+    bad = tmp_path / "bad.tar.gz"
+    with tarfile.open(bad, "w:gz") as tar:
+        tar.add(tmp_path / "data" / "coach.db", arcname="teacher/x.jsonl")  # no coach.db inside
+    with pytest.raises(ValueError):
+        cli.restore(bad, force=True)
+    assert (data / "coach.db").read_bytes() == b"current"
+    assert not list(data.glob("*.bak-*")) and not list(data.glob("*.tmp-*"))
+
+
+def test_throttle_sleeps_outside_its_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    t = repertoire.Throttle(gap=1.0)
+    seen: list[bool] = []
+    monkeypatch.setattr(repertoire.time, "sleep", lambda s: seen.append(t.lock.locked()))
+    t.wait()
+    t.wait()
+    t.wait()
+    assert seen and not any(seen)  # nobody sleeps while holding the lock
+    assert t.last - repertoire.time.monotonic() > 1.0  # the third caller got a slot two gaps out
+
+
+def test_opening_build_stops_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_explorer(monkeypatch)
+    monkeypatch.setattr(repertoire, "OPENING_DEADLINE", -1.0)
+    out = repertoire.build_from_opening("b", eco_pgn="1. e4 c6", max_plies=8)
+    assert any("Stopped early" in w for w in out["warnings"])

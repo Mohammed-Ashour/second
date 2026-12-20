@@ -526,8 +526,9 @@ def _backup_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
 
 
 def restore(archive: Path, force: bool = False) -> Path:
-    """Unpack a backup into the data dir. Refuses while Second is running, and writes the database and the
-    teacher folder atomically (temp file/dir + rename), so a restore can't corrupt a live database."""
+    """Unpack a backup into the data dir. Refuses while Second is running. Everything is extracted to temp
+    files first and only then swapped in, so a failed restore leaves the current data untouched; replaced
+    files are kept as *.bak-<timestamp>."""
     db_file = paths.db_path()
     live = _live_pid()
     if live is not None:
@@ -535,55 +536,55 @@ def restore(archive: Path, force: bool = False) -> Path:
     port = int(os.environ.get("SECOND_PORT", "8765"))
     if _port_open(port):
         print(f"Hint: port {port} is in use but no live Second pid file was found.", file=sys.stderr)
-    with tarfile.open(archive, "r:gz") as tar:
-        members = _backup_members(tar)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        if db_file.exists() and not force:
-            raise FileExistsError(f"A database already exists at {db_file}. Use --force to replace it.")
+    if db_file.exists() and not force:
+        raise FileExistsError(f"A database already exists at {db_file}. Use --force to replace it.")
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    db_tmp = db_file.with_name(f"{db_file.name}.tmp-{stamp}")
+    teacher = db_file.parent / "teacher"
+    teacher_tmp = db_file.parent / f"teacher.tmp-{stamp}"
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            members = _backup_members(tar)
+            has_teacher = any(m.name == "teacher" or m.name.startswith("teacher/") for m in members)
+            for m in members:
+                if m.name == "coach.db":
+                    target = db_tmp
+                elif has_teacher:
+                    target = teacher_tmp / Path(m.name).relative_to("teacher")
+                else:  # pragma: no cover - _backup_members only allows coach.db and teacher/
+                    continue
+                if m.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                src = tar.extractfile(m)
+                if src is None:
+                    continue
+                with src, open(target, "wb") as f:
+                    shutil.copyfileobj(src, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+        if not db_tmp.exists():
+            raise ValueError("Not a Second backup (no coach.db inside)")
+        # Everything is on disk; now swap. Old files are kept, and a stale WAL/-shm is never applied to the
+        # restored database, even when coach.db itself was missing.
         if db_file.exists():
             db_file.replace(db_file.with_name(f"{db_file.name}.bak-{stamp}"))
-        # A stale WAL/-shm must never be applied to the restored file, even when coach.db itself is missing.
         for suffix in ("-wal", "-shm"):
             side = db_file.with_name(db_file.name + suffix)
             if side.exists():
                 side.replace(db_file.with_name(f"{db_file.name}{suffix}.bak-{stamp}"))
-        db_file.parent.mkdir(parents=True, exist_ok=True)
-        teacher = db_file.parent / "teacher"
-        has_teacher = any(m.name.startswith("teacher") for m in members)
-        if teacher.exists() and has_teacher:
-            teacher.replace(db_file.parent / f"teacher.bak-{stamp}")
-        teacher_tmp = db_file.parent / f"teacher.tmp-{stamp}" if has_teacher else None
-        if teacher_tmp is not None:
-            teacher_tmp.mkdir(parents=True, exist_ok=True)
-        for m in members:
-            if m.name == "coach.db":
-                continue  # written atomically below
-            if teacher_tmp is None:  # pragma: no cover - has_teacher guarantees teacher members
-                continue
-            target = teacher_tmp / Path(m.name).relative_to("teacher")
-            if m.isdir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            src = tar.extractfile(m)
-            if src is None:
-                continue
-            with src, open(target, "wb") as f:
-                shutil.copyfileobj(src, f)
-        for m in members:
-            if m.name != "coach.db":
-                continue
-            db_tmp = db_file.with_name(f"{db_file.name}.tmp-{stamp}")
-            src = tar.extractfile(m)
-            if src is None:
-                continue
-            with src, open(db_tmp, "wb") as f:
-                shutil.copyfileobj(src, f)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(db_tmp, db_file)
-        if teacher_tmp is not None:
-            os.replace(teacher_tmp, teacher)
+        os.replace(db_tmp, db_file)
+        if has_teacher:
+            if teacher.exists():
+                teacher.replace(db_file.parent / f"teacher.bak-{stamp}")
+            if teacher_tmp.exists():
+                teacher_tmp.replace(teacher)
+    finally:
+        db_tmp.unlink(missing_ok=True)
+        if teacher_tmp.exists():
+            shutil.rmtree(teacher_tmp, ignore_errors=True)
     return db_file
 
 

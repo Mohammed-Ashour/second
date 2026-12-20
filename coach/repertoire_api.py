@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 
+import chess
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
@@ -194,6 +195,7 @@ def merge(rid: int, body: MergeIn) -> dict:
     c = db.connect()
     new_idx: list[int] = []
     extended = 0
+    grown: dict[int, list[str]] = {}  # chapter index -> its new, longer moves
     c.execute("BEGIN IMMEDIATE")
     try:
         row = c.execute("SELECT COALESCE(MAX(ord), -1) + 1 AS top FROM rep_chapters WHERE rep_id = ?", (rid,)).fetchone()
@@ -204,6 +206,7 @@ def merge(rid: int, body: MergeIn) -> dict:
                 notes = {**ch["notes"], **old["notes"]}  # keep your existing notes where both have one
                 c.execute("UPDATE rep_chapters SET moves = ?, notes = ? WHERE rep_id = ? AND ord = ?",
                           (" ".join(ch["moves"]), json.dumps(notes), rid, ch["extends"]))
+                grown[ch["extends"]] = list(ch["moves"])
                 extended += 1
             elif ch["status"] == "new":
                 c.execute("INSERT INTO rep_chapters(rep_id, ord, title, moves, notes) VALUES (?, ?, ?, ?, ?)",
@@ -216,6 +219,19 @@ def merge(rid: int, body: MergeIn) -> dict:
         c.rollback()
         raise
     lessons.invalidate()
+    if grown:
+        # Training lines added from an extended chapter follow it to the longer line, keeping their progress.
+        from coach.training import extend_line
+
+        for idx, sans in grown.items():
+            board = chess.Board()
+            ucis = []
+            for san in sans:  # chapters keep SAN; training lines keep UCI
+                mv = board.parse_san(san)
+                ucis.append(mv.uci())
+                board.push(mv)
+            for ln in db.rows("SELECT id FROM lines WHERE lesson = ?", (f"u{rid}:{idx}",)):
+                extend_line(ln["id"], ucis)
     out: dict = {"added": len(new_idx), "extended": extended, "skipped": sum(ch["status"] == "duplicate" for ch in marked)}
     if body.add_to_training and new_idx:
         from coach.training import LessonAdd, lesson_add

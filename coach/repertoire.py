@@ -737,11 +737,15 @@ class Throttle:
         self.last = 0.0
 
     def wait(self) -> None:
+        """Reserve the next free slot under the lock, then sleep outside it, so one caller's wait never
+        holds up the others (they each get their own later slot instead of queueing on the lock)."""
         with self.lock:
-            delay = self.last + self.gap - time.monotonic()
-            if delay > 0:
-                time.sleep(delay)
-            self.last = time.monotonic()
+            now = time.monotonic()
+            slot = max(now, self.last + self.gap)
+            self.last = slot
+        delay = slot - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
 
 
 SEARCH_THROTTLE = Throttle()
@@ -885,13 +889,19 @@ def search_openings(q: str, limit: int = 20) -> list[dict]:
             for _, _, _, name, eco, pgn, sans in scored[:limit]]
 
 
-def _explorer(ucis: list[str], token: str | None, budget: list[int]) -> dict:
-    """Masters explorer for the position after ucis (cached; one request per second; spends the budget)."""
+OPENING_DEADLINE = 75.0  # seconds one opening build may spend asking Lichess, so a preview never hangs
+
+
+def _explorer(ucis: list[str], token: str | None, budget: list[int], deadline: float | None = None) -> dict:
+    """Masters explorer for the position after ucis (cached; one request per second; spends the budget and
+    stops once the deadline, a time.monotonic() value, has passed)."""
     key = ("masters", ",".join(ucis))
     if key in _explorer_cache:
         return _explorer_cache[key]
     if budget[0] <= 0:
         raise Unavailable("budget")
+    if deadline is not None and time.monotonic() >= deadline:
+        raise Unavailable("deadline")
     budget[0] -= 1
     EXPLORER_THROTTLE.wait()
     data = _get_json("https://explorer.lichess.ovh/masters", {"play": ",".join(ucis)}, 10.0, token)
@@ -939,6 +949,7 @@ def build_from_opening(side: str, eco_pgn: str = "", name: str = "", max_plies: 
     mine = 0 if side == "w" else 1
     warnings: list[str] = []
     left = [budget]
+    deadline = time.monotonic() + OPENING_DEADLINE
     failed = []
     leaves: list[tuple[list[str], dict[str, str]]] = []
 
@@ -948,7 +959,7 @@ def build_from_opening(side: str, eco_pgn: str = "", name: str = "", max_plies: 
             leaves.append((path, notes))
             return []
         try:
-            data = _explorer(path, token, left)
+            data = _explorer(path, token, left, deadline)
         except Unavailable as e:
             failed.append(str(e))
             leaves.append((path, notes))
@@ -996,9 +1007,9 @@ def build_from_opening(side: str, eco_pgn: str = "", name: str = "", max_plies: 
             next_queue.extend(expand(path, notes))
         queue = next_queue
     if failed:
-        if "budget" in failed:
+        if "budget" in failed or "deadline" in failed:
             warnings.append("Stopped early to keep the number of requests to Lichess small; some lines are shorter.")
-        if any(f != "budget" for f in failed):
+        if any(f not in ("budget", "deadline") for f in failed):
             warnings.append("The Lichess masters explorer couldn't be reached for some positions, so some lines "
                             "stop early (just the opening's main moves if none could be fetched).")
     chapters = []
