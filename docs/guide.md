@@ -102,6 +102,64 @@ needed **calculation**. Patterns shows how your mistakes split, and drills can b
    you've answered, **Ask the teacher** opens a chat about the position on the board: why a move is good or
    bad, what the plan is, what to remember. See [The teacher](teacher.md).
 
+## Your own repertoires
+
+Use **Add repertoire** on the Openings page to turn lines you already have into lessons you can study and
+drill, alongside the built-in ones. Pick a source with the tabs:
+
+- **Search.** Type an opening's name, an ECO code or its moves. Matching openings appear as you type.
+  Pick one, choose the side and depth (5, 7, 9 or 12 moves), then **Preview**. Second builds the lines from
+  what masters play in the Lichess masters database: at your turns it takes the most-played move, and at
+  your opponent's turns it keeps every reply played in at least 15% of games, up to three, stopping at the
+  chosen depth. If the explorer can't be reached or the request budget runs out, the preview warns and some
+  lines stop early.
+
+  Press Enter in the same box to search public Lichess studies too. Each result has **Open on Lichess** and
+  **Import**, and **More studies** loads the next page.
+
+- **Lichess study.** Paste a study link or its 8-character id. Every chapter of the study is read. Public
+  and unlisted studies work without a Lichess token; private studies need a Lichess token in Settings.
+
+- **PGN.** Paste a PGN, choose `.pgn` files, or drop them on the box. Several files are joined into one
+  repertoire. Variations become chapters, and comments become notes. Only standard chess from the standard
+  starting position is supported; other games are skipped and named in a warning.
+
+- **From my games.** Build a repertoire from games you have already played as White or Black: your
+  most-played move at your turns (played at least 3 times), and every opponent reply you faced in at least
+  15% of the games that reached that position (and at least 3 times). You need at least 3 games as that
+  side, and can choose a depth of 6 to 20 moves. Notes show your record from each position and Stockfish's
+  preferred move where the position has been analysed.
+
+Lichess study search uses the same endpoint the Lichess website uses, not a documented API, so it can change
+or fail. If it fails, paste the study link in the **Lichess study** tab instead.
+
+Imports are capped at 300 lines and 60 moves per side (120 plies), and a PGN or study can be up to 2 MB.
+Longer lines are cut, duplicate lines are dropped, and a line that is a prefix of a longer one is folded into
+it so its notes are kept. Warnings in the preview list anything that was skipped or cut.
+
+The preview suggests a title you can edit, shows the side you play and lists the chapters with their notes.
+Your side is read from the PGN's headers and your account usernames. When it can't tell, it guesses White
+and marks it **Guessed from the moves. Check it**; use **I play Black instead** (or White) to switch. If you
+have more than one move in the same position, the **More than one move** section lists the moves and which
+chapters they come from. That's fine for variety, but you'll be quizzed on all of them. You can add a
+summary and style tags, and **Add all chapters to daily training** (on by default) saves the chapters into
+your repertoire and the spaced-repetition queue.
+
+To add lines to an existing repertoire, choose it under **Save as** before previewing. The import is read as
+that repertoire's side. Each chapter is marked **New**, **Extends yours** or **Already have**: new lines are
+appended, a line that continues one of yours replaces it, and lines you already have are skipped. Your
+existing notes on an extended chapter are kept. The training checkbox becomes **Add the new chapters to
+daily training**, and conflicts also count positions from the repertoire you are adding to.
+
+**Share** on one of your repertoire cards, or on any lesson page including built-in lessons, offers
+**Download .pgn** and **Copy PGN to clipboard**. The export keeps the title, side, tags and notes, with one
+game per chapter, so a friend can import it with **Add repertoire → PGN** as a new repertoire or into one of
+theirs.
+
+On your own repertoire cards, **Rename** changes the title. **Delete** asks you to confirm (**Delete for
+good**, with **Keep it** to cancel). It removes the repertoire, the training lines added from it and their
+drills, and branches you saved under it. Lines you had saved yourself before adding a chapter stay, just
+unlinked from the repertoire.
 
 ## Adding your accounts
 

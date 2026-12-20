@@ -78,6 +78,8 @@ uv run second --open
 ```bash
 second service install   # systemd user service on Linux, launchd agent on macOS
 second doctor            # checks Python, Stockfish, the model weights, pi and your data folder
+second backup            # database and teacher chats, to move to a new machine
+second restore <file>    # restore a backup on the new machine
 ```
 
 Second has no login, so keep it on localhost or your own private network. [Self-hosting](docs/self-hosting.md)
@@ -135,6 +137,9 @@ copyable commands and a **Test connection** button. A typical answer costs well 
 slip, weakened your king, and more. The one that costs you most becomes your **training focus**.
 There are also board-vision drills, saved positions with notes, ChessUp and over-the-board PGN import,
 and a mobile layout.
+
+**Bring your own repertoire.** Search Lichess openings and studies, import PGN files, build lines from
+your own games, and share a repertoire as PGN with friends. See [Your own repertoires](docs/guide.md#your-own-repertoires).
 
 <p align="center">
   <img src="docs/screenshots/home-light.webp" alt="Study Light theme" width="66%">

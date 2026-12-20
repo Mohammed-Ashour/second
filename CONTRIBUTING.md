@@ -35,6 +35,10 @@ The first request for a line builds its legal moves or notation. Bounded in-memo
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
 | `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
+| `coach/repertoire.py` | Imported repertoires: opening search, PGN and Lichess study parsing, masters lines, building from your games, merge, export |
+| `coach/repertoire_api.py` | Repertoire API: previews, saving, merging, listing, rename, delete, PGN export |
+| `coach/static/repertoire.js` | Add repertoire panel, search, preview, repertoire card actions, share menu |
+| `coach/data/openings.tsv` | Opening names and ECO codes (CC0, from lichess-org/chess-openings) |
 | `coach/activity.py` | Home and Progress: year board, weekly totals, activity feed and trends (`/api/home`) |
 | `coach/training.py` | Today's session, habits, lines, lessons, analysis board, blunder check API |
 | `coach/saved.py` | Saved positions and turning them into drills |
@@ -50,3 +54,11 @@ The first request for a line builds its legal moves or notation. Bounded in-memo
 | `install.sh` | The one-line installer |
 | `docs/brand/` | Logo, README banners and the social preview image |
 
+### Adding a built-in lesson
+
+Built-in lessons live in `coach/lessons.py` today as entries in `LESSONS`. Each chapter is a line of SAN
+moves from the standard starting position, ending on your side's move, with notes keyed by move label. The
+tests in `tests/test_core.py` check that every line is legal, every note matches a move, each line ends on
+your move and the tags are valid style tags. Any lesson, built-in or your own, can be exported as PGN from
+`/api/lessons/<id>/pgn` (add `?download=1` for a download), with one game per chapter carrying its title,
+side, tags and notes.
