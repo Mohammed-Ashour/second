@@ -7,6 +7,8 @@ reply). It's all cheap python-chess work on top of the stored analysis; no extra
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import chess
 
 VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 100}
@@ -100,7 +102,7 @@ def _balance(board: chess.Board, color: chess.Color) -> int:
     return total
 
 
-def _swing(board: chess.Board, color: chess.Color, line: list[str], plies: int = 4) -> int:
+def _swing(board: chess.Board, color: chess.Color, line: Sequence[str], plies: int = 4) -> int:
     """Change in `color`'s material balance over the first `plies` moves of `line` from `board`."""
     start = _balance(board, color)
     b = board.copy(stack=False)

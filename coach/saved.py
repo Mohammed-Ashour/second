@@ -17,12 +17,6 @@ from coach import db
 router = APIRouter(prefix="/api/saved")
 
 
-def _app():
-    from coach import app  # late import: app imports this module
-
-    return app
-
-
 class SavedIn(BaseModel):
     title: str = ""
     fen: str
@@ -35,7 +29,7 @@ class SavedIn(BaseModel):
 
 
 @router.post("")
-def save(body: SavedIn):
+def save(body: SavedIn) -> dict:
     try:
         b = chess.Board(body.fen)
     except ValueError as e:
@@ -66,7 +60,7 @@ def save(body: SavedIn):
 
 
 @router.get("")
-def saved():
+def saved() -> list[dict]:
     rows = db.rows(
         """SELECT s.*, d.box AS drill_box, d.due_at AS drill_due FROM saved s LEFT JOIN drills d ON d.id = s.drill_id
            ORDER BY s.created_at DESC"""
@@ -82,7 +76,7 @@ class SavedEdit(BaseModel):
 
 
 @router.patch("/{sid}")
-def edit(sid: int, body: SavedEdit):
+def edit(sid: int, body: SavedEdit) -> dict[str, bool]:
     if not db.one("SELECT id FROM saved WHERE id = ?", (sid,)):
         raise HTTPException(404)
     c = db.connect()
@@ -95,7 +89,7 @@ def edit(sid: int, body: SavedEdit):
 
 
 @router.delete("/{sid}")
-def delete(sid: int):
+def delete(sid: int) -> dict[str, bool]:
     c = db.connect()
     c.execute("DELETE FROM saved WHERE id = ?", (sid,))
     c.commit()
@@ -103,7 +97,7 @@ def delete(sid: int):
 
 
 @router.post("/{sid}/drill")
-def make_drill(sid: int):
+def make_drill(sid: int) -> dict:
     """Turn a saved position into a drill: find Stockfish's best move here."""
     s = db.one("SELECT * FROM saved WHERE id = ?", (sid,))
     if not s:
@@ -116,7 +110,8 @@ def make_drill(sid: int):
         drill_id = existing["id"]
         db.connect().execute("UPDATE drills SET suspended = 0 WHERE id = ?", (drill_id,))
     else:
-        app = _app()
+        from coach import app
+
         try:
             with app._interactive_lock:
                 info = app._interactive._engine().analyse(b, chess.engine.Limit(depth=18, time=4.0))

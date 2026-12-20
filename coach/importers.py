@@ -6,7 +6,7 @@ import io
 import json
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 import chess
 import chess.pgn
@@ -98,6 +98,8 @@ def add_account(platform: str, username: str) -> int:
         "INSERT INTO accounts(platform, username, profile_url, added_at) VALUES (?, ?, ?, ?)",
         (platform, username, profile_url(platform, username), int(time.time())),
     )
+    if cur.lastrowid is None:
+        raise RuntimeError("Account insert returned no id")
     c.commit()
     return cur.lastrowid
 
@@ -115,7 +117,7 @@ def _score(result: str, color: str) -> float | None:
     return None
 
 
-def _san_to_uci(start_fen: str | None, sans: list[str]) -> list[str]:
+def _san_to_uci(start_fen: str | None, sans: Sequence[str]) -> list[str]:
     b = chess.Board(start_fen or START_FEN)
     out = []
     for s in sans:
@@ -128,7 +130,7 @@ def _san_to_uci(start_fen: str | None, sans: list[str]) -> list[str]:
     return out
 
 
-def index_moves(game_id: str, start_fen: str | None, ucis: list[str], user_color: str):
+def index_moves(game_id: str, start_fen: str | None, ucis: list[str], user_color: str) -> None:
     """Write un-analysed move rows so the opening tree works before engine analysis finishes."""
     b = chess.Board(start_fen or START_FEN)
     user_white = user_color == "w"
@@ -224,8 +226,8 @@ def _lichess_row(account: dict, g: dict) -> dict | None:
     }
 
 
-def _range(account_id: int):
-    r = db.one("SELECT MIN(played_at) AS lo, MAX(played_at) AS hi FROM games WHERE account_id = ?", (account_id,))
+def _range(account_id: int) -> tuple[int | None, int | None]:
+    r = db.required("SELECT MIN(played_at) AS lo, MAX(played_at) AS hi FROM games WHERE account_id = ?", (account_id,))
     return r["lo"], r["hi"]
 
 
@@ -250,7 +252,7 @@ def import_lichess(account: dict, max_games: int | None, progress: Callable[[str
 # ------------------------------------------------------------------------------ chess.com
 
 
-def _cc_get(c: httpx.Client, url: str):
+def _cc_get(c: httpx.Client, url: str) -> dict | None:
     for attempt in range(4):
         r = c.get(url)
         if r.status_code == 429:

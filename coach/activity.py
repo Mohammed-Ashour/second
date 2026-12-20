@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter
@@ -37,7 +38,7 @@ def _ts(d: date) -> int:
     return int(datetime.combine(d, datetime.min.time()).timestamp())
 
 
-def _per_day(sql: str, args=()) -> dict[str, int]:
+def _per_day(sql: str, args: Sequence[object] = ()) -> dict[str, int]:
     return {r["d"]: r["n"] for r in db.rows(sql, args)}
 
 
@@ -64,7 +65,7 @@ def _year(today: date) -> list[dict]:
 def _window(a: date, b: date) -> dict:
     """Totals for the days a..b inclusive."""
     t0, t1 = _ts(a), _ts(b + timedelta(days=1))
-    act = db.one(
+    act = db.required(
         "SELECT COALESCE(SUM(exercises), 0) AS ex, COALESCE(SUM(correct), 0) AS ok FROM activity WHERE day BETWEEN ? AND ?",
         (a.isoformat(), b.isoformat()),
     )
@@ -75,16 +76,16 @@ def _window(a: date, b: date) -> dict:
             (t0, t1),
         )
     }
-    g = db.one(
+    g = db.required(
         """SELECT COUNT(*) AS n, COALESCE(SUM(user_score = 1), 0) AS won, COALESCE(SUM(user_score = 0.5), 0) AS drawn,
                   COALESCE(SUM(user_score = 0), 0) AS lost, AVG(CASE WHEN analysed = 1 THEN accuracy END) AS accuracy,
                   AVG(CASE WHEN analysed = 1 THEN n_blunder END) AS blunders
            FROM games WHERE played_at >= ? AND played_at < ?""",
         (t0, t1),
     )
-    v = db.one("SELECT COUNT(*) AS n FROM vision WHERE at >= ? AND at < ?", (t0, t1))
-    q = db.one("SELECT COUNT(*) AS n FROM teacher_messages WHERE role = 'user' AND created_at >= ? AND created_at < ?", (t0, t1))
-    days = db.one("SELECT COUNT(*) AS n FROM activity WHERE exercises > 0 AND day BETWEEN ? AND ?", (a.isoformat(), b.isoformat()))
+    v = db.required("SELECT COUNT(*) AS n FROM vision WHERE at >= ? AND at < ?", (t0, t1))
+    q = db.required("SELECT COUNT(*) AS n FROM teacher_messages WHERE role = 'user' AND created_at >= ? AND created_at < ?", (t0, t1))
+    days = db.required("SELECT COUNT(*) AS n FROM activity WHERE exercises > 0 AND day BETWEEN ? AND ?", (a.isoformat(), b.isoformat()))
     pz, ln = ev.get("puzzle", {}), ev.get("line", {})
     return {
         "days": days["n"],
@@ -117,12 +118,13 @@ def _feed() -> list[dict]:
     pz = db.rows("SELECT at, ok, detail FROM events WHERE kind = 'puzzle' ORDER BY at DESC LIMIT 400")
     sit: list[dict] = []
 
-    def flush():
+    def flush() -> None:
         if not sit:
             return
         motifs = Counter(json.loads(e["detail"] or "{}").get("motif") for e in sit)
         motifs.pop(None, None)
         top = motifs.most_common(1)
+        label, _ = MOTIFS.get(top[0][0] if top else None, (None, None))
         items.append(
             {
                 "kind": "puzzles",
@@ -130,7 +132,7 @@ def _feed() -> list[dict]:
                 "since": sit[-1]["at"],
                 "n": len(sit),
                 "ok": sum(e["ok"] or 0 for e in sit),
-                "motif": MOTIFS[top[0][0]]["label"] if top and top[0][0] in MOTIFS else None,
+                "motif": label,
             }
         )
         sit.clear()
@@ -228,11 +230,11 @@ def _trends(today: date) -> dict:
 
 
 @router.get("/home")
-def home():
+def home() -> dict:
     today = date.today()
     monday = today - timedelta(days=today.weekday())
     last_monday = monday - timedelta(days=7)
-    totals = db.one(
+    totals = db.required(
         """SELECT (SELECT COUNT(*) FROM games) AS games, (SELECT COALESCE(SUM(exercises), 0) FROM activity) AS exercises,
                   (SELECT COUNT(*) FROM activity WHERE exercises > 0) AS days,
                   (SELECT COUNT(*) FROM teacher_messages WHERE role = 'user') AS questions,

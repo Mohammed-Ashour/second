@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import chess
 import pytest
 
@@ -7,7 +9,7 @@ from coach.pawn_engine import PawnEngine
 
 
 @pytest.fixture(scope="module")
-def engine():
+def engine() -> PawnEngine:
     return PawnEngine()
 
 
@@ -20,21 +22,21 @@ def engine():
         ("chess.com/players/Some-One", "chesscom", "Some-One"),
     ],
 )
-def test_parse_links(text, platform, user):
+def test_parse_links(text: str, platform: str, user: str) -> None:
     assert parse_account(text) == [(platform, user)]
 
 
-def test_regexes_reject_other_sites():
+def test_regexes_reject_other_sites() -> None:
     assert not LICHESS_RE.search("https://example.com/@/x")
     assert not CHESSCOM_RE.search("https://example.com/member/x")
 
 
-def test_bad_handle():
+def test_bad_handle() -> None:
     with pytest.raises(AccountError):
         parse_account("not a handle!!", "lichess")
 
 
-def test_classify_and_accuracy():
+def test_classify_and_accuracy() -> None:
     assert classify(0.0, True) == "best"
     assert classify(0.06, False) == "inaccuracy"
     assert classify(0.12, False) == "mistake"
@@ -42,19 +44,19 @@ def test_classify_and_accuracy():
     assert move_accuracy(0) > 99 and move_accuracy(0.3) < 30
 
 
-def test_pawn_finds_mate_in_one(engine):
+def test_pawn_finds_mate_in_one(engine: PawnEngine) -> None:
     b = chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 2 4")
     for level in ("strong", "max"):
         assert engine.choose(b, level).uci() == "f3f7"
 
 
-def test_pawn_plays_legal_moves_all_levels(engine):
+def test_pawn_plays_legal_moves_all_levels(engine: PawnEngine) -> None:
     b = chess.Board()
     for level in ("beginner", "casual", "club", "strong", "max"):
         assert engine.choose(b, level) in b.legal_moves
 
 
-def test_underpromotion_avoids_stalemate(engine):
+def test_underpromotion_avoids_stalemate(engine: PawnEngine) -> None:
     # Queening on b8 stalemates the black king on a6? Use a known position: K on a8 trapped.
     b = chess.Board("k7/2P5/1K6/8/8/8/8/8 w - - 0 1")
     m = PawnEngine._fix_promotion(b, chess.Move.from_uci("c7c8q"))
@@ -87,7 +89,7 @@ CHESSUP_PGN = """[Event "ChessUp Game"]
 """
 
 
-def test_pgn_import_chessup(tmp_path, monkeypatch):
+def test_pgn_import_chessup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from coach import db
     from coach.pgn_import import import_pgn
 
@@ -106,7 +108,7 @@ def test_pgn_import_chessup(tmp_path, monkeypatch):
     assert import_pgn(CHESSUP_PGN, "chessup", color="w")["added"] == 1
 
 
-def test_motifs():
+def test_motifs() -> None:
     import chess
 
     from coach.motifs import classify_error
@@ -143,7 +145,7 @@ def test_motifs():
     assert classify_error(b, "e1e2", quiet, later) == "deep_tactic"
 
 
-def test_lines_and_streak(tmp_path, monkeypatch):
+def test_lines_and_streak(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from coach import db
     from coach.training import LineIn, create_line, record_activity, streak
 
@@ -160,7 +162,36 @@ def test_lines_and_streak(tmp_path, monkeypatch):
     assert s["days"] == 1 and s["today"] == 3
 
 
-def test_lessons_are_valid():
+def test_training_focus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from coach import db, training
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "focus.db")
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    assert training.today()["focus"] is None
+    conn = db.connect()
+    conn.executemany(
+        "INSERT INTO games(id, platform, played_at, user_color, moves, ply_count, analysed) "
+        "VALUES (?, 'pgn', ?, 'w', 'e2e4', 1, 1)",
+        [(str(index), index) for index in range(31)],
+    )
+    conn.executemany(
+        "INSERT INTO moves(game_id, ply, epd, uci, san, by_user, class, motif) "
+        "VALUES (?, ?, 'start', 'e2e4', 'e4', 1, ?, ?)",
+        [(str(index), 0, 'blunder', 'hung_piece') for index in range(2)]
+        + [('2', 0, 'mistake', 'missed_mate'), ('3', 0, 'mistake', 'missed_mate')],
+    )
+    conn.commit()
+
+    result = training.today()
+
+    assert result["focus_games"] == 30
+    assert result["focus"]["motif"] == "missed_mate"
+    assert result["focus"]["affected"] == 2
+    assert result["preview"] is None
+
+
+def test_lessons_are_valid() -> None:
     from coach.lessons import LESSONS, chapter_plies
 
     assert {x["side"] for x in LESSONS} == {"w", "b"}
@@ -172,7 +203,7 @@ def test_lessons_are_valid():
             assert plies[-1]["turn"] == lesson["side"], (lesson["id"], i, "a line should end on your own move")
 
 
-def test_vision_scores(tmp_path, monkeypatch):
+def test_vision_scores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from coach import db
     from coach.training import VisionIn, vision_result, vision_stats
 
@@ -185,7 +216,7 @@ def test_vision_scores(tmp_path, monkeypatch):
     assert st["find"]["best"]["b"] == 15 and st["find"]["runs"] == 2
 
 
-def test_other_lesson_book_move_is_not_a_deviation():
+def test_other_lesson_book_move_is_not_a_deviation() -> None:
     from coach.lessons import LESSON_BY_ID
     from coach.training import _lesson_deviations
 
@@ -197,7 +228,7 @@ def test_other_lesson_book_move_is_not_a_deviation():
     assert _lesson_deviations(LESSON_BY_ID["sicilian-dragon"], [dragon])["reached"] == 1
 
 
-def test_tags():
+def test_tags() -> None:
     from coach.lessons import LESSONS
     from coach.tags import STYLE_TAGS, move_tags
     from coach.training import _tags
@@ -211,7 +242,7 @@ def test_tags():
     assert "vs 1...c5" in by_id["e4-others"] and "1.e4" in by_id["e4-others"]
 
 
-def test_teacher_board_facts_and_move_checks():
+def test_teacher_board_facts_and_move_checks() -> None:
     import chess
 
     from coach.teacher import _attack_map, _material
@@ -245,7 +276,7 @@ def test_teacher_board_facts_and_move_checks():
     assert "Qh4 is illegal there" in prompt and "couldn't be placed" in prompt
 
 
-def test_saved_positions_and_drill_backlog(tmp_path, monkeypatch):
+def test_saved_positions_and_drill_backlog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import chess
 
     from coach import db
@@ -278,7 +309,7 @@ def test_saved_positions_and_drill_backlog(tmp_path, monkeypatch):
     assert len(db.rows(f"SELECT id FROM drills WHERE {db.active_drills()}")) == 2
 
 
-def test_teacher_tool_start_and_diagrams(tmp_path, monkeypatch):
+def test_teacher_tool_start_and_diagrams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
     from coach import db, teacher
@@ -298,6 +329,7 @@ def test_teacher_tool_start_and_diagrams(tmp_path, monkeypatch):
     )
     db.connect().commit()
     chat = db.one("SELECT fen, known, context FROM teacher_chats WHERE id = 'c1'")
+    assert chat is not None
     # back=2: the position before 2.Nf3, so 2.Bc4 is legal from there but not from the current board.
     start = teacher._tool_start(chat, teacher.ToolIn(chat="c1", back=2))
     assert start.fullmove_number == 2 and start.turn == chess.WHITE and start.piece_at(chess.G1)

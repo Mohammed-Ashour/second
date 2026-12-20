@@ -32,7 +32,8 @@ comfortably on a laptop or a small VPS.
 
 | Page | What you get |
 |---|---|
-| **Home** | Today's ten-minute session (key moments from games you haven't reviewed, due positions from your opening lines, then puzzles aimed at your worst habit) and this week's focus. Below it: your year at the board (one square per day you trained or played), this week against last week, a feed of what you've been doing (puzzles, line runs, board vision, games, lessons, saved positions, teacher questions), games to review, your habits, and six months of rating, accuracy and exercises |
+| **Home** | Preview the first position of today's session, resume a recent opening line, practise a recurring weakness or review a recent game. The session recap separates first attempts from retries and shows a missed position to explore. |
+| **Review › Progress** | Training calendar, weekly comparison, activity history and six months of rating, accuracy and exercises. |
 | **Train › Puzzles** | Your mistakes as puzzles on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct. Mistakes from your last 30 games, repeated ones and your lines stay in the queue; older one-off mistakes are archived, with a switch to include them |
 | **Train › Openings** | **My repertoire:** opening lessons for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you. Colour-coded tags to filter by. **Explorer:** every position you reached in *your* games, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct, and a report per opening |
 | **Train › Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
@@ -40,9 +41,13 @@ comfortably on a laptop or a small VPS.
 | **Study › Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
 | **Study › Saved** | Positions you kept with **★ Save** (on any board page, or a teacher answer), with your notes, and your saved analyses. Any saved position can become a puzzle |
 | **Study › Teacher chats** | Every conversation with the teacher. Opening one puts its position on the analysis board with the chat beside it, so you can carry on |
-| **Review › Games** | Every game, with a review page: evaluation graph, move classifications, best-move arrows and Pawn's one-glance move |
+| **Review › Games** | Guided review picks up to three of your costliest decisions. Try a move before seeing the answer, step through both continuations and play from any position. Full game analysis keeps the evaluation graph and move list. |
 | **Review › Patterns** | **Overview:** the position that costs you most often, your record, accuracy and rating by month, where in the game your errors happen, pattern vs calculation misses, top openings and recent games. **Repeated mistakes:** positions you reached more than once and got wrong, with the move(s) you keep playing and the better move |
 | **Ask the teacher** | On any board page: a chat about the position, answered by a language model through [pi](https://github.com/earendil-works/pi), with Stockfish checking every line. On the Openings page it gets your lessons, opening results, habits and lines instead, for questions about what to play. See [The teacher](#the-teacher) |
+
+On desktop, collapse the sidebar or drag the divider beside a board. Double-click the divider to reset it. Press **Z** for focus mode and **T** to ask the teacher when available. In a game, use **← / →** to step, **F** to flip and **Home / End** for the first or last position. In Analysis, **↑ / ↓** switch between sibling variations.
+
+On mobile, use the bottom navigation. In full game analysis, swipe across the move controls, switch between Coach, Moves and Engine, or tap **⋯** for game actions. Drag the teacher sheet by its handle or tap it to change height.
 
 Every board supports **right-click drawing** as on Lichess: drag with the right button for an arrow,
 right-click a square for a circle; hold Shift for red, Alt or Ctrl for blue, both for yellow. A left click clears them.
@@ -72,15 +77,14 @@ needed **calculation**. Patterns shows how your mistakes split, and drills can b
    | Strategic error | None of the above: a long-term concession |
 
    The rules are checked in that order, and the first that fits wins. Patterns shows how your errors split,
-   and the top tactical one becomes *this week's focus*, with the habit that fixes it. In a game review, the
+   while Home ranks non-positional errors across your last 30 analysed games. The error affecting the most games becomes your training focus, with ties broken by blunders and then total occurrences. In a game review, the
    label is shown under the move, and **Why? Ask the teacher** gets a full explanation of that move,
    checked with Stockfish. The analysis board has the same button for any move, graded or not.
-2. **Review each game while it's fresh.** New games' key moments go first in the daily session, as "find
-   the better move" puzzles. From any game page, **Quiz me on my mistakes** does the same on demand.
+2. **Review each game while it's fresh.** Guided review hides the evaluation until you try a move or choose Compare moves. Your plan stays on the page for the recap. Exploring a line doesn't grade a drill. Use **Quiz me on my mistakes** for scored practice.
 3. **Practise your worst habit.** The rest of the session is drills tagged with your top habits, with
    repeated positions and pattern misses first. A missed position comes back once at the end of the session,
    then on the spaced-repetition schedule.
-4. **Fix the openings you keep getting wrong.** The Openings page turns repeated opening mistakes into
+4. **Fix the openings you keep getting wrong.** Under Openings › Move tree, follow the board or select a move. The tree combines lessons and saved lines from the starting position. Game counts come from positions reached as the selected colour, including transpositions. Clean runs count completed line exercises without a mistake. Select an opponent reply outside the displayed book to practise your response with Stockfish. The Openings page turns repeated opening mistakes into
    lines from move one to the better move. Lines you build on the analysis board work the same way, and
    their positions join the daily session when due.
 5. **Learn a repertoire.** Fifteen opening lessons, four for White and eleven for Black, each with chapters of
@@ -110,6 +114,10 @@ needed **calculation**. Patterns shows how your mistakes split, and drills can b
    in the Sicilian, doesn't count as leaving the book. **Practise this chapter** adds it to your repertoire, so it
    trains move by move, explanations included, and joins the daily session. Every line is checked by the
    tests for legality and was checked with Stockfish at depth 18: no move for your side gives up more than 4%.
+   **Explore variations.** Follow a coloured arrow or select its matching move to see the plan. For example, after `1.e4 e5 2.Nf3 Nc6 3.Bc4`, compare `3...Bc5` with `3...Nf6`. The lesson follows named variations on both sides, even when a reply leads to a different opening. On your turn, **Show Stockfish alternatives** adds other close replies. Play off book and save a personal branch after your response.
+
+   **Branch practice** quizzes individual positions and shares progress across move orders. **Real-game practice** weights known replies by how often you faced them. Arrows and evaluation stay hidden until you answer. Exploring a variation does not schedule a review or replace a daily drill.
+
 6. **See the board.** Board vision drills train you to know every square by name and colour from either
    side, and to see knight and bishop moves without counting. Each run counts toward your streak.
 7. **Build the habit at the board.** In Play, turn on the blunder check to stop and look for your opponent's
@@ -143,8 +151,8 @@ The teacher is a language model that explains positions, with Stockfish supplyin
 - **Check every line with Stockfish** (a checkbox in the panel, on by default): when an answer has an
   illegal line or one that can't be placed, the app sends the check results back to the model and shows
   the corrected answer instead. That answer is slower and costs about twice as much.
-- **What leaves your machine:** the position, the moves and your question, sent to the model provider
-  you chose. No usernames or player names. Settings has a daily answer limit as a spending guard. A
+- **Teacher memory** is off by default. In Study › Teacher chats, preview the profile and edit your goals. When enabled, new chats and position changes include notes, recent error counts, practice misses and up to five saved line names with training results. A separate switch adds up to 150 characters from each of the last four questions. This is shared across the installation. Clearing notes and disabling memory does not erase chats, practice data or earlier model sessions.
+- **What leaves your machine:** the position, the moves, your question, relevant lesson or repertoire context and any enabled profile data go to the selected model provider. Avoid including private details in notes, questions and line names. Settings has a daily answer limit as a spending guard. A
   typical answer costs well under a cent with DeepSeek V4.1 Flash.
 
 Language models still make mistakes in their explanations, even with the facts in front of them. Treat
@@ -183,7 +191,7 @@ framework is needed.
 git clone git@github.com:Mohammed-Ashour/pawn-coach.git
 cd pawn-coach
 ./scripts/setup_stockfish.sh   # downloads the official Stockfish 19 build into ./bin, no root needed
-uv run coach                   # open http://127.0.0.1:8765
+uv run --locked --no-dev coach # open http://127.0.0.1:8765
 ```
 
 If you already have Stockfish installed, skip the script. The app finds `stockfish` on your
@@ -308,11 +316,29 @@ win bar all use Stockfish.
 
 ## Development
 
+Run the same checks as CI from the project root. Install `uv` and Node.js (for JavaScript syntax checks). The tests use temporary databases and do not require a Stockfish binary, teacher credentials or a chess account.
+
 ```bash
-uv run pytest                                      # tests
-uv run ruff check coach                            # lint
-COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
+sh scripts/check.sh
 ```
+
+For individual checks:
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ty check --error-on-warning
+uv run --locked pytest -q
+COACH_DB="$(mktemp -d)/coach.db" uv run --locked coach --port 8799
+```
+
+Ruff requires function annotations in the application and tests. `ty` checks Python types, including optional database results and engine scores. The development tools are in the `dev` group. Commit `uv.lock` with dependency changes.
+
+### Opening performance
+
+The first request for a line builds its legal moves or notation. Bounded in-memory caches reuse those calculations until eviction or a restart. Reviews, game counts and due dates are read from SQLite on each request. Lesson pages load existing Stockfish scores at depth 12 or higher alongside the branches; new scores are saved in the same `positions` table as game analysis. A shallower search cannot replace a deeper result. No cache service or warm-up job is needed.
+
+### Source map
 
 | Path | Contents |
 |---|---|
@@ -323,7 +349,7 @@ COACH_DB=/tmp/test.db uv run coach --port 8799     # throwaway database
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
 | `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
-| `coach/activity.py` | The Home dashboard: year board, weekly totals, activity feed and trends (`/api/home`) |
+| `coach/activity.py` | Home and Progress: year board, weekly totals, activity feed and trends (`/api/home`) |
 | `coach/training.py` | Today's session, habits, lines, lessons, analysis board, blunder check API |
 | `coach/saved.py` | Saved positions and turning them into drills |
 | `coach/teacher.py`, `coach/teacher_ext.ts`, `coach/teacher_check.py` | The teacher: position context, pi runs, the Stockfish tool, checking answers |

@@ -36,6 +36,9 @@ LESSONS: list[dict] = [
                     "1.e4": "Take the centre and open lines for your queen and light-squared bishop.",
                     "2.Nf3": "Develop with a threat: the knight attacks e5.",
                     "3.Bc4": "The Italian bishop: it points at f7.",
+                    "1...e5": "Black matches your centre. Nf3 attacks e5 and prepares to bring the bishop to c4.",
+                    "2...Nc6": "The knight defends e5. Bc4 now puts pressure on f7.",
+                    "3...Bc5": "The bishop eyes f2 but leaves e4 alone. You have time for c3 to prepare d4.",
                     "4.c3": "Prepares d4 and gives the bishop a retreat to c2 or b3.",
                     "5.d3": "The quiet version: protect e4 first. You can still play d4 later.",
                     "6.O-O": "King safety first. Now the rook can come to e1.",
@@ -49,7 +52,7 @@ LESSONS: list[dict] = [
                 "title": "Two Knights: 3...Nf6",
                 "moves": "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O Re1 d6 c3 Na5 Bb5 a6 Ba4 b5 Bc2",
                 "notes": {
-                    "3...Nf6": "Black counterattacks e4 instead of copying you.",
+                    "3...Nf6": "The knight attacks e4. Play d3 to protect it before you spend a tempo on c3.",
                     "4.d3": "Protect e4 calmly. 4.Ng5 is the sharp try, but it gives Black easy play if you don't know it well.",
                     "7.c3": "Same plan as the main line: c3, then d4 when you're ready.",
                     "8.Bb5": "When ...Na5 hits your bishop, keep it: Bb5 then Ba4 and Bc2.",
@@ -71,6 +74,7 @@ LESSONS: list[dict] = [
                 "title": "Black plays 2...Nf6 (Petrov)",
                 "moves": "e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3 Bd6 O-O O-O c4",
                 "notes": {
+                    "2...Nf6": "Black attacks e4 instead of defending e5. Take on e5 before developing your bishop.",
                     "3.Nxe5": "Take the pawn. Black must not take back straight away.",
                     "3...d6": "Correct. If 3...Nxe4?? 4.Qe2! and after 4...Nf6?? 5.Nc6+ wins the queen with a discovered attack.",
                     "4.Nf3": "Retreat; the knight can't stay on e5.",
@@ -107,6 +111,8 @@ LESSONS: list[dict] = [
                 "title": "French: 1...e6, the Advance",
                 "moves": "e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 a3",
                 "notes": {
+                    "1...e6": "Black prepares ...d5. Take space with d4, then meet ...d5 with e5 to close the centre.",
+                    "2.d4": "The two pawns control the centre. When Black challenges e4 with ...d5, advance it to e5.",
                     "3.e5": "Gain space and take f6 away from Black's knight.",
                     "4.c3": "Black attacks d4 with ...c5; c3 holds it with a pawn.",
                     "5.Nf3": "Another defender of d4 and e5.",
@@ -117,6 +123,7 @@ LESSONS: list[dict] = [
                 "title": "Caro-Kann: 1...c6, the Advance",
                 "moves": "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3",
                 "notes": {
+                    "1...c6": "Black prepares ...d5 while keeping the c8 bishop free. Play d4 and expect ...Bf5 after you advance e5.",
                     "3.e5": "Space, like against the French. Black's bishop gets out first, but your centre is stable.",
                     "4.Nf3": "Develop and castle quickly; no need to chase the bishop yet.",
                     "5.Be2": "Calm and safe. Castling comes next.",
@@ -218,6 +225,7 @@ LESSONS: list[dict] = [
                 "moves": "d4 d5 Nf3 Nf6 e3 e6 Bd3 c5 c3 Nc6 Nbd2 Bd6 O-O O-O dxc5 Bxc5 e4 Qc7 Qe2",
                 "notes": {
                     "1.d4": "The Colle starts like any queen's pawn opening.",
+                    "1...d5": "Black controls e4 with a pawn. Develop Nf3 and build up to the e4 break with e3 and Bd3.",
                     "3.e3": "The Colle move: solid, opens the f1 bishop. The c1 bishop stays home for now.",
                     "4.Bd3": "The bishop's best square: it aims at h7.",
                     "5.c3": "Answer ...c5 with c3 so d4 stays protected by a pawn.",
@@ -252,6 +260,7 @@ LESSONS: list[dict] = [
                 "title": "Against a King's Indian setup",
                 "moves": "d4 Nf6 Nf3 g6 e3 Bg7 Bd3 O-O O-O d6 c3 Nbd7 Nbd2 e5 e4",
                 "notes": {
+                    "1...Nf6": "Black keeps the d-pawn flexible. Play Nf3 and watch for ...g6 instead of assuming ...d5.",
                     "2...g6": "Black fianchettoes: the d3 bishop has less to aim at, so plan for the centre.",
                     "4.Bd3": "Same setup. It still supports e4.",
                     "6.c3": "A solid centre that blunts the g7 bishop.",
@@ -278,6 +287,7 @@ LESSONS: list[dict] = [
                 "title": "Italian: 3.Bc4 Bc5 with the slow c3 and d3",
                 "moves": "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3 Ba7",
                 "notes": {
+                    "1.e4": "White opens the bishop’s diagonal and controls d5. Answer with ...e5 to contest d4.",
                     "2...Nc6": "Develop and protect e5.",
                     "3...Bc5": "Mirror White: the bishop aims at f2.",
                     "4...Nf6": "Develop and hit e4.",
@@ -360,6 +370,7 @@ LESSONS: list[dict] = [
                 "title": "Queen's Gambit Declined: 2.c4",
                 "moves": "d4 Nf6 c4 e6 Nc3 d5 Bg5 Be7 e3 O-O Nf3 h6 Bh4 b6",
                 "notes": {
+                    "1.d4": "White controls e5. Develop ...Nf6 to stop an immediate e4 and keep your central pawns flexible.",
                     "2...e6": "Prepares ...d5 and opens the f8 bishop.",
                     "3...d5": "The classical centre.",
                     "4...Be7": "Unpins the knight; you're ready to castle.",
@@ -384,6 +395,7 @@ LESSONS: list[dict] = [
                 "title": "2.Nf3 and 3.c4",
                 "moves": "d4 Nf6 Nf3 e6 c4 d5 Nc3 Be7 Bf4 O-O e3 c5",
                 "notes": {
+                    "3.c4": "White wants to expand with Nc3 and e4. Occupy d5 now, supported by your e6 pawn.",
                     "2...e6": "Same setup, whatever White's move order.",
                     "4...Be7": "Develop and castle.",
                     "5...O-O": "King safety first.",
@@ -454,6 +466,7 @@ LESSONS: list[dict] = [
                 "title": "Classical: 4.Nf3",
                 "moves": "e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O O-O c6 a4 Nbd7",
                 "notes": {
+                    "4.Nf3": "White reinforces d4 rather than pushing f4. Finish the fianchetto with ...Bg7 and castle.",
                     "2...Nf6": "Develop and attack e4, so White's pawn on e4 needs protecting.",
                     "3...g6": "The fianchetto: the bishop on g7 aims at d4 and the long diagonal.",
                     "5...O-O": "Castle before playing in the centre.",
@@ -548,6 +561,7 @@ LESSONS: list[dict] = [
                 "title": "Smith-Morra Gambit: 2.d4 cxd4 3.c3",
                 "moves": "e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O Nf6 Qe2 Be7 Rd1 e5",
                 "notes": {
+                    "2.d4": "Exchange your c-pawn for a central pawn. If White offers c3 next, expect quick development in return.",
                     "3...dxc3": "Take the pawn. White gets quick development for it, so the rest is about developing safely.",
                     "4...Nc6": "Develop and cover d4 and e5.",
                     "5...d6": "Close the d-file before White's rook gets there.",
@@ -929,6 +943,7 @@ LESSONS: list[dict] = [
                 "title": "Against the Colle: 2.Nf3 and e3",
                 "moves": "d4 d5 Nf3 Nf6 e3 Bf5 Bd3 e6 Bxf5 exf5 c4 c6 Nc3 Be7 O-O dxc4 Nd2 O-O Nxc4 Nbd7",
                 "notes": {
+                    "2.Nf3": "White delays c4. Develop ...Nf6 and look for ...Bf5 before ...e6 shuts in your bishop.",
                     "3...Bf5": "Same setup. Against the Colle it takes away the d3 bishop's job.",
                     "4...e6": "Now ...e6, with the bishop already out.",
                     "5...exf5": "Doubled pawns, but they control e4, the square White needs for the e4 break.",
@@ -1073,3 +1088,19 @@ def final_fen(lesson_id: str, idx: int) -> str:
 
 
 LESSON_BY_ID = {x["id"]: x for x in LESSONS}
+
+
+@cache
+def variation_catalog(side: str) -> list[dict]:
+    catalog = []
+    for lesson in LESSONS:
+        if lesson["side"] != side:
+            continue
+        for index, chapter in enumerate(lesson["chapters"]):
+            plies = chapter_plies(lesson["id"], index)
+            catalog.append({
+                "lesson": lesson["id"], "opening": lesson["title"], "chapter": index, "title": chapter["title"],
+                "moves": [ply["uci"] for ply in plies], "notation": [ply["san"] for ply in plies],
+                "notes": [ply["note"] for ply in plies],
+            })
+    return catalog
