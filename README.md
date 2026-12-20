@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/Mohammed-Ashour/second/actions/workflows/checks.yml"><img src="https://github.com/Mohammed-Ashour/second/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
-  <img src="https://img.shields.io/badge/python-3.11%2B-e0a458?labelColor=231f1b" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/python-3.13%2B-e0a458?labelColor=231f1b" alt="Python 3.13+">
   <img src="https://img.shields.io/badge/engine-Stockfish%2019-e0a458?labelColor=231f1b" alt="Stockfish 19">
   <img src="https://img.shields.io/badge/self--hosted-yes-e0a458?labelColor=231f1b" alt="Self-hosted">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e0a458?labelColor=231f1b" alt="MIT"></a>
@@ -82,8 +82,8 @@ second backup            # database and teacher chats, to move to a new machine
 second restore <file>    # restore a backup on the new machine
 ```
 
-Second has no login, so keep it on localhost or your own private network. [Self-hosting](docs/self-hosting.md)
-covers sharing it with your phone over Tailscale, the settings and resource use.
+Second has no login, so keep it on localhost or your own private network. [Use Second from your phone and other devices](docs/remote-access.md)
+covers reaching it over Tailscale; [self-hosting](docs/self-hosting.md) covers the settings and resource use.
 </details>
 
 ## Connect the teacher
@@ -180,6 +180,7 @@ to the model provider you picked. Details are in [The teacher](docs/teacher.md#w
 | [Guide](docs/guide.md) | Every page, how training works, error labels, opening lessons, PGN import |
 | [The teacher](docs/teacher.md) | Setup, providers, how answers are checked, memory, cost |
 | [Self-hosting](docs/self-hosting.md) | Running as a service, Docker, Tailscale, settings, resource use |
+| [Remote access](docs/remote-access.md) | Use Second from your phone over Tailscale |
 | [Contributing](CONTRIBUTING.md) | Development setup, checks, source map |
 | [Architecture](ARCHITECTURE.md) | How the pieces fit together |
 

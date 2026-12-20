@@ -54,11 +54,11 @@ else
     command -v uv >/dev/null 2>&1 || die "uv was installed but isn't on PATH; open a new terminal and re-run this script"
 fi
 
-# 2. Second itself (an isolated tool environment with Python 3.12)
+# 2. Second itself (an isolated tool environment with Python 3.13)
 SOURCE="git+https://github.com/$REPO"
 [ -n "$REF" ] && SOURCE="$SOURCE@$REF"
 step "Installing Second from $SOURCE"
-uv tool install --python 3.12 --force --reinstall "$SOURCE" || die "uv tool install failed"
+uv tool install --python 3.13 --force --reinstall "$SOURCE" || die "uv tool install failed"
 
 SECOND=$(command -v second 2>/dev/null || true)
 [ -n "$SECOND" ] || SECOND="$BIN_DIR/second"
