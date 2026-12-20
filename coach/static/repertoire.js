@@ -19,6 +19,28 @@ let X = null; // helpers from app.js: api, post, esc, san, toast, tagColor, tagL
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Recognise a pasted Lichess URL: a study, opening or game link. Returns null when the text isn't a URL,
+// or { type: "url" } for a URL we can't import.
+function parseLichessUrl(text) {
+  const t = (text || "").trim();
+  if (!t) return null;
+  let m;
+  if ((m = t.match(/^https:\/\/(?:www\.)?lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?\/?$/))) {
+    return { type: "study", url: t };
+  }
+  if ((m = t.match(/^https:\/\/(?:www\.)?lichess\.org\/opening\/([^/?#]+)(?:\/([^?#]*))?\/?$/))) {
+    const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+    const name = dec(m[1]).replace(/_/g, " ").trim();
+    const moves = m[2] ? dec(m[2]).replace(/_/g, " ").trim().split(/\s+/).filter(Boolean) : [];
+    return { type: "opening", name, moves };
+  }
+  if ((m = t.match(/^https:\/\/(?:www\.)?lichess\.org\/([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:\/(white|black))?(?:#\d+)?\/?$/))) {
+    return { type: "game", url: t, side: m[2] || null };
+  }
+  if (/^https?:\/\//i.test(t) || /^www\./i.test(t)) return { type: "url" };
+  return null;
+}
+
 export function mountRepertoire(ctx) {
   X = ctx;
   const root = ctx.root;
@@ -30,6 +52,7 @@ export function mountRepertoire(ctx) {
     source: "search", text: "", url: "", side: "auto", gameSide: "w", depth: "12", dest: "new",
     q: "", openings: [], openingsAll: false, opening: null, openingSide: "w", openingDepth: "7",
     studies: [], studyPage: 1, studyNext: null, studyErr: "", studyBusy: false, studyQ: "",
+    studyOrder: "popular", studyOrderQ: "", urlAction: null, openingHighlight: null, openingHighlightIndex: -1,
     preview: null, request: null, busy: false, styles: new Set(),
   };
   const target = () => own.find((r) => String(r.rep_id) === String(state.dest));
@@ -96,10 +119,12 @@ export function mountRepertoire(ctx) {
         ${s === "search" ? `
           <label class="rep-label" for="rep-q">Search openings and Lichess studies</label>
           <input id="rep-q" type="search" autocomplete="off" placeholder="Caro-Kann, London System, Najdorf…" value="${esc(state.q)}" aria-describedby="rep-q-help">
-          <p class="small" id="rep-q-help">Openings appear as you type. Press Enter to search Lichess studies too.</p>
+          <p class="small" id="rep-q-help">Openings appear as you type. Press Enter to search Lichess studies too, or paste a study, game or opening link.</p>
           <div id="rep-opening-pick"></div>
           <section class="rep-res" aria-labelledby="rep-res-op"><h3 id="rep-res-op">Openings <span class="small">Built from master games on Lichess</span></h3><div id="rep-openings" aria-live="polite"></div></section>
-          <section class="rep-res" aria-labelledby="rep-res-st"><h3 id="rep-res-st">Lichess studies</h3><div id="rep-studies" aria-live="polite"></div></section>`
+          <section class="rep-res" aria-labelledby="rep-res-st"><h3 id="rep-res-st">Lichess studies <label class="small rep-order">Sort by<select id="rep-order" aria-label="Sort studies">${[
+            ["popular", "Most liked"], ["relevance", "Relevance"], ["hot", "Trending"], ["newest", "Newest"], ["updated", "Recently updated"],
+          ].map(([v, l]) => `<option value="${v}"${state.studyOrder === v ? " selected" : ""}>${l}</option>`).join("")}</select></label></h3><div id="rep-studies" aria-live="polite"></div></section>`
         : s === "pgn" ? `
           <label class="rep-label" for="rep-pgn">Paste a PGN, or drop .pgn files on the box</label>
           <div class="drop" id="rep-drop">
@@ -108,9 +133,9 @@ export function mountRepertoire(ctx) {
           </div>
           <p class="small">Exports from ChessBase, Chessable, Lichess or your own prep. Variations become chapters, comments become notes. A file a friend shared from Second imports here too.</p>`
         : s === "lichess" ? `
-          <label class="rep-label" for="rep-url">Lichess study link</label>
-          <input id="rep-url" type="url" inputmode="url" autocomplete="off" placeholder="https://lichess.org/study/…" value="${esc(state.url)}">
-          <p class="small">Every chapter of the study is read. Private studies need a Lichess token in <a href="#/settings">Settings</a>; public and unlisted ones work without.</p>`
+          <label class="rep-label" for="rep-url">Lichess link</label>
+          <input id="rep-url" type="url" inputmode="url" autocomplete="off" placeholder="https://lichess.org/…" value="${esc(state.url)}">
+          <p class="small">Paste a study, game or opening link. A study imports every chapter (private studies need a Lichess token in <a href="#/settings">Settings</a>); a game imports its opening; an opening link opens it in the Search tab.</p>`
         : `
           ${sideDepth("gameSide", "depth", [6, 8, 10, 12, 16, 20])}
           <p class="small">Builds a repertoire from the moves you actually play, and the replies you actually face.</p>`}
@@ -157,13 +182,51 @@ export function mountRepertoire(ctx) {
     const q = panel.querySelector("#rep-q");
     q.oninput = () => {
       state.q = q.value;
+      const u = parseLichessUrl(state.q);
       clearTimeout(opTimer); clearTimeout(stTimer);
+      state.urlAction = null;
+      state.openingHighlight = null;
+      state.openingHighlightIndex = -1;
+      if (u) {
+        state.openings = [];
+        state.studies = [];
+        state.studyErr = "";
+        state.studyNext = null;
+        state.studyQ = "";
+        state.studyBusy = false;
+        if (u.type === "opening") {
+          state.q = u.name;
+          q.value = u.name;
+          state.openingHighlight = u.moves;
+          searchOpenings();
+          renderStudies();
+        } else {
+          state.urlAction = u;
+          renderOpenings();
+          renderStudies();
+        }
+        return;
+      }
       opTimer = setTimeout(searchOpenings, 150);
       stTimer = setTimeout(() => searchStudies(1), 600);
+      renderOpeningPick();
+      renderOpenings();
+      renderStudies();
     };
     q.onkeydown = (e) => {
-      if (e.key === "Enter") { e.preventDefault(); clearTimeout(stTimer); searchStudies(1); }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        clearTimeout(stTimer);
+        const u = state.urlAction;
+        if (u && (u.type === "study" || u.type === "game")) {
+          panel.querySelector("[data-import-url]")?.click();
+        } else {
+          searchStudies(1);
+        }
+      }
     };
+    const order = panel.querySelector("#rep-order");
+    if (order) order.onchange = () => { state.studyOrder = order.value; searchStudies(1); };
     renderOpeningPick();
     renderOpenings();
     renderStudies();
@@ -179,25 +242,38 @@ export function mountRepertoire(ctx) {
       state.openings = list;
       state.openingsAll = false;
       state.openingsErr = "";
+      // a pasted opening link names a specific line: prefer (and highlight) the opening whose moves match it.
+      const hl = state.openingHighlight || [];
+      let hit = -1;
+      if (hl.length) {
+        list.forEach((o, i) => {
+          if (o.moves.length <= hl.length && o.moves.every((m, j) => hl[j] === m)) {
+            if (hit === -1 || o.moves.length > list[hit].moves.length) hit = i;
+          }
+        });
+        if (hit > 0) { const [x] = list.splice(hit, 1); list.unshift(x); state.openings = list; hit = 0; }
+      }
+      state.openingHighlightIndex = hit;
     } catch (e) { if (seq === opSeq) { state.openings = []; state.openingsErr = e.message; } }
     renderOpenings();
   }
 
   async function searchStudies(page) {
     const q = state.q.trim();
-    if (!q) { state.studies = []; state.studyErr = ""; state.studyNext = null; state.studyQ = ""; renderStudies(); return; }
-    if (page === 1 && q === state.studyQ && !state.studyErr) return; // already showing these
+    if (!q) { state.studies = []; state.studyErr = ""; state.studyNext = null; state.studyQ = ""; state.studyOrderQ = ""; renderStudies(); return; }
+    if (page === 1 && q === state.studyQ && state.studyOrder === state.studyOrderQ && !state.studyErr) return; // already showing these
     const seq = ++stSeq;
     state.studyBusy = true;
     state.studyErr = "";
     renderStudies();
     try {
-      const r = await X.api(`/api/repertoires/search/lichess?${new URLSearchParams({ q, page })}`);
+      const r = await X.api(`/api/repertoires/search/lichess?${new URLSearchParams({ q, page, order: state.studyOrder })}`);
       if (seq !== stSeq) return;
       state.studies = page === 1 ? r.results : [...state.studies, ...r.results];
       state.studyPage = r.page;
       state.studyNext = r.next_page;
       state.studyQ = q;
+      state.studyOrderQ = state.studyOrder;
     } catch (e) {
       if (seq !== stSeq) return;
       state.studyErr = e.message;
@@ -215,7 +291,7 @@ export function mountRepertoire(ctx) {
     box.innerHTML = !state.q.trim() ? `<p class="small">Type an opening's name, an ECO code like B12, or its moves.</p>`
       : state.openingsErr ? `<p class="small c-blunder">${esc(state.openingsErr)}</p>`
       : !state.openings.length ? `<p class="small">No opening by that name.</p>`
-      : `<ul class="rep-openings">${list.map((o, i) => `<li><button type="button" class="rep-op${state.opening && state.opening.pgn === o.pgn ? " on" : ""}" data-op="${i}"
+      : `<ul class="rep-openings">${list.map((o, i) => `<li><button type="button" class="rep-op${state.opening && state.opening.pgn === o.pgn ? " on" : ""}${state.openingHighlightIndex === i ? " hl" : ""}" data-op="${i}"
           aria-pressed="${!!(state.opening && state.opening.pgn === o.pgn)}"><span class="rep-eco">${esc(o.eco)}</span><b>${esc(o.name)}</b><span class="rep-op-moves">${movesText(o.moves, o.side_hint, true)}</span></button></li>`).join("")}</ul>
         ${state.openings.length > OPENINGS_SHOWN && !state.openingsAll ? `<button type="button" class="ghost" data-op-more>Show all ${state.openings.length}</button>` : ""}`;
     box.querySelectorAll("[data-op]").forEach((b) => (b.onclick = () => {
@@ -249,6 +325,24 @@ export function mountRepertoire(ctx) {
     const box = panel.querySelector("#rep-studies");
     if (!box) return;
     const { esc } = X;
+    if (state.urlAction) {
+      const u = state.urlAction;
+      if (u.type === "url") {
+        box.innerHTML = `<div class="rep-quiet"><p>Only lichess.org study, opening and game links can be imported.</p></div>`;
+        return;
+      }
+      const title = u.type === "study" ? "Lichess study link" : "Import this game's opening";
+      box.innerHTML = `<ul class="rep-studies"><li class="rep-study">
+          <div class="rep-study-main"><b>${esc(title)}</b><div class="small">${esc(u.url)}</div></div>
+          <div class="rep-study-act"><a href="${esc(u.url)}" target="_blank" rel="noopener">Open on Lichess ↗</a>
+            <button type="button" class="primary" data-import-url>Import</button></div></li></ul>`;
+      box.querySelector("[data-import-url]").onclick = () => {
+        const direct = u.type === "study" ? { source: "lichess", url: u.url, side: "auto" }
+          : { source: "lichess_game", url: u.url, side: "auto" };
+        preview(null, direct, box.querySelector("[data-import-url]"));
+      };
+      return;
+    }
     if (state.studyErr) {
       box.innerHTML = `<div class="rep-quiet"><p>${esc(state.studyErr)}</p><button type="button" data-to-url>Use a study link</button></div>`;
       box.querySelector("[data-to-url]").onclick = () => { keep(); state.source = "lichess"; renderForm(); panel.querySelector("#rep-url").focus(); };
@@ -306,9 +400,24 @@ export function mountRepertoire(ctx) {
         body.text = state.text;
         body.side = state.side;
       } else if (s === "lichess") {
-        if (!/lichess\.org\/study\//.test(state.url)) { showError("That isn't a Lichess study link. It should start with https://lichess.org/study/"); panel.querySelector("#rep-url")?.focus(); return; }
-        body.url = state.url.trim();
-        body.side = state.side;
+        const u = parseLichessUrl(state.url);
+        if (!u || u.type === "url") {
+          showError("Only lichess.org study, opening and game links can be imported.");
+          panel.querySelector("#rep-url")?.focus(); return;
+        }
+        if (u.type === "opening") {
+          state.urlAction = null;
+          state.openingHighlight = u.moves;
+          state.openingHighlightIndex = -1;
+          state.openings = [];
+          state.openingsAll = false;
+          state.q = u.name;
+          state.source = "search";
+          renderForm();
+          return;
+        }
+        if (u.type === "game") { body = { source: "lichess_game", url: u.url, side: "auto" }; }
+        else { body.url = u.url; body.side = state.side; }
       } else if (s === "search") {
         body = { source: "opening", eco_pgn: state.opening.pgn, name: state.opening.name, side: state.openingSide, max_plies: Number(state.openingDepth) * 2 };
       } else {
@@ -322,7 +431,11 @@ export function mountRepertoire(ctx) {
     const label = btn?.innerHTML;
     state.busy = true;
     showError("");
-    if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spin" aria-hidden="true"></span>Reading…`; }
+    if (btn) {
+      btn.disabled = true;
+      const msg = body.source === "opening" ? "Asking Lichess for master games… this can take up to a minute" : "Reading…";
+      btn.innerHTML = `<span class="spin" aria-hidden="true"></span>${msg}`;
+    }
     panel.setAttribute("aria-busy", "true");
     try {
       const before = sideOverride && state.preview;
@@ -433,7 +546,7 @@ export function mountRepertoire(ctx) {
       const r = await X.post("/api/repertoires", {
         title, side: p.side, summary: p.summary || "", ideas: p.ideas || [], tags: [...moveTags, ...X.styleTags.filter((t) => state.styles.has(t))],
         chapters, source: req.source,
-        source_ref: req.source === "lichess" ? req.url : req.source === "games" ? `${req.side} ${req.max_plies}` : req.source === "opening" ? req.eco_pgn : "",
+        source_ref: req.source === "lichess" ? req.url : req.source === "lichess_game" ? req.url : req.source === "games" ? `${req.side} ${req.max_plies}` : req.source === "opening" ? req.eco_pgn : "",
         add_to_training: train,
       });
       X.toast(`Saved “${title}”.`);
