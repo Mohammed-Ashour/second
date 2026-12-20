@@ -1,4 +1,4 @@
-import { Board, miniBoard } from "./board.js";
+import { Board, miniBoard, DRAW } from "./board.js";
 import { updateWorkspace } from "./workspace.js";
 import { evalGraph, lineChart, stackedBars, wdl } from "./charts.js";
 
@@ -21,7 +21,7 @@ const figImg = (p) => `<img class="fig" src="/static/pieces/${FIG[p]}.svg" alt="
 // Figurine algebraic notation, as in chess books: Nf3 -> [knight]f3.
 const san = (s) => (s == null || s === "" ? "" : `<span class="san">${esc(s).replace(/^([KQRBN])/, (_, p) => figImg(p)).replace(/=([QRBN])/, (_, p) => `=${figImg(p)}`)}</span>`);
 const times = (n) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
-const BEST = "#40a02b", YOURS = "#1e66f5", BAD = "#d20f39"; // Catppuccin Latte: strong enough on the light board
+const { g: BEST, b: YOURS, r: BAD } = DRAW;
 const SITE = { lichess: "Lichess", chesscom: "Chess.com", chessup: "ChessUp", pgn: "PGN", local: "vs Pawn" };
 const TC = { otb: "over the board", local: "vs Pawn" };
 const tcName = (t) => TC[t] || t || "";
@@ -30,9 +30,14 @@ const CLASS_SYM = { inaccuracy: "?!", mistake: "?", blunder: "??" };
 async function api(path, opts = {}) {
   const init = { headers: { "Content-Type": "application/json" }, ...opts };
   if (opts.body && typeof opts.body !== "string") init.body = JSON.stringify(opts.body);
-  const r = await fetch(path, init);
+  let r;
+  try { r = await fetch(path, init); } catch { throw new Error("Can't reach Second. Is it running? Reload the page in a moment."); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || `${r.status} ${r.statusText}`);
+  if (!r.ok) {
+    if (data.detail) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail));
+    if (r.status >= 502 && r.status <= 504) throw new Error("Second isn't responding right now (it may be restarting). Reload the page in a moment.");
+    throw new Error(`${r.status} ${r.statusText}`.trim());
+  }
   return data;
 }
 const post = (path, body = {}) => api(path, { method: "POST", body });
@@ -49,7 +54,7 @@ function toast(msg, ms = 3500) {
 // Colours live in style.css (:root[data-theme=...]); index.html applies the saved one before the first paint.
 const THEMES = [
   { id: "study", name: "Study", note: "Warm ink on dark paper, a walnut board. The default.", sw: ["#1a1714", "#efe6d8", "#e0a458", "#d6c39d", "#8a6e4b"] },
-  { id: "study-light", name: "Study Light", note: "The same study by daylight: cream paper and dark ink.", sw: ["#f6f1e7", "#2a231c", "#a9651c", "#ead9b6", "#b38f63"] },
+  { id: "study-light", name: "Study Light", note: "The same study by daylight: cream paper and dark ink.", sw: ["#f6f1e7", "#2a231c", "#8d5114", "#ead9b6", "#b38f63"] },
   { id: "mocha", name: "Mocha", note: "Cool and dark, with a lavender-grey board.", sw: ["#1e1e2e", "#cdd6f4", "#b4befe", "#adb4d0", "#6d7499"] },
   { id: "frappe", name: "Frappé", note: "A softer dark: less contrast between page and text.", sw: ["#303446", "#c6d0f5", "#babbf1", "#a9b0cd", "#707798"] },
   { id: "everforest", name: "Everforest", note: "Warm greens and sand, with less blue light. Good late at night.", sw: ["#2d353b", "#d3c6aa", "#a7c080", "#c4b998", "#7d8f6d"] },
@@ -340,20 +345,23 @@ function resultTag(g) {
 
 function gameTable(rows, compact = false) {
   if (!rows.length) return `<div class="empty">No games.</div>`;
-  return `<table><tr><th>Date</th><th>Opponent</th><th>Result</th>${compact ? "" : "<th>Opening</th><th>Speed</th>"}<th class="r">Acc.</th><th class="r">Err.</th></tr>
+  return `<table class="game-list"><tr><th>Date</th><th>Opponent</th><th>Result</th>${compact ? "" : "<th>Opening</th><th>Speed</th>"}<th class="r">Acc.</th><th class="r">Err.</th></tr>
     ${rows.map((g) => {
       const [on, oe] = g.user_color === "w" ? [g.black, g.black_elo] : [g.white, g.white_elo];
       const opp = oe ? `${on} (${oe})` : on || "?";
       const errs = g.analysed === 1 ? `<span class="c-mistake">${g.n_mistake}</span>/<span class="c-blunder">${g.n_blunder}</span>` : g.analysed === -1 ? "failed" : "…";
-      return `<tr class="click" data-href="#/${g.analysed === 1 && (g.n_mistake || g.n_blunder) ? "review" : "game"}/${encodeURIComponent(g.id)}"><td class="small">${date(g.played_at)}</td>
-        <td><img class="fig" src="/static/pieces/${g.user_color === "w" ? "bK" : "wK"}.svg" alt="${g.user_color === "w" ? "Black" : "White"}" title="Opponent had ${g.user_color === "w" ? "Black" : "White"}"> ${esc(opp)}</td><td>${resultTag(g)}</td>
+      const href = `#/${g.analysed === 1 && (g.n_mistake || g.n_blunder) ? "review" : "game"}/${encodeURIComponent(g.id)}`;
+      return `<tr class="click" data-href="${href}"><td class="small">${date(g.played_at)}</td>
+        <td><img class="fig" src="/static/pieces/${g.user_color === "w" ? "bK" : "wK"}.svg" alt="${g.user_color === "w" ? "Black" : "White"}" title="Opponent had ${g.user_color === "w" ? "Black" : "White"}"> <a href="${href}">${esc(opp)}</a></td><td>${resultTag(g)}</td>
         ${compact ? "" : `<td>${esc(g.opening || g.eco || "")}</td><td class="small">${esc(SITE[g.platform])}, ${esc(tcName(g.time_class))}</td>`}
         <td class="r">${fx(g.accuracy)}</td><td class="r">${errs}</td></tr>`;
     }).join("")}</table>`;
 }
 
 function bindGameRows() {
-  $view.querySelectorAll("tr[data-href]").forEach((tr) => tr.addEventListener("click", () => (location.hash = tr.dataset.href)));
+  $view.querySelectorAll("tr[data-href]").forEach((tr) => tr.addEventListener("click", (e) => {
+    if (!e.target.closest("a")) location.hash = tr.dataset.href;
+  }));
 }
 
 // ------------------------------------------------------------------ openings explorer
@@ -1515,7 +1523,7 @@ routes.chats = async () => {
       <div class="chats">${rows.map((r) => `<a class="chat-row" href="#/analysis?fen=${encodeURIComponent(r.fen)}&chat=${encodeURIComponent(r.id)}">
         ${miniBoard(r.fen, r.fen.split(" ")[1])}
         <div><b>${esc(r.title)}</b><span class="small">${date(r.updated_at)}, ${clock(r.updated_at)}. ${esc((r.model || "").split("/").pop())}${r.cost ? `, $${r.cost.toFixed(4)}` : ""}</span></div></a>`).join("")}</div>`
-      : `<div class="empty">No chats yet. Open a game or the analysis board and press “Ask the teacher”.</div>`}`;
+      : `<div class="empty">No chats yet. Open <a href="#/games">a game</a> or the <a href="#/analysis">analysis board</a> and press “Ask the teacher”.</div>`}`;
   const enabled = document.getElementById("memory-on");
   const questions = document.getElementById("memory-questions");
   const notes = document.getElementById("memory-notes");
@@ -1566,14 +1574,14 @@ routes.saved = async () => {
             <button class="ghost" data-del="${r.id}">Delete</button>
           </div>
         </div></div>`).join("")}</div>`
-        : `<div class="empty small">Nothing saved yet. Open a game, a lesson or the analysis board and press ★ Save.</div>`}
+        : `<div class="empty small">Open <a href="#/games">a game</a>, <a href="#/repertoire">a lesson</a> or the <a href="#/analysis">analysis board</a> and press ★ Save.</div>`}
     </div>
     <div class="card" style="margin-top:28px"><h2>Analyses</h2>
       ${ans.length ? `<table><tr><th>Name</th><th>Last changed</th><th></th></tr>${ans.map((a) => `<tr>
         <td><img class="fig" src="/static/pieces/${a.side}K.svg" alt=""> ${esc(a.name)}${a.game_id ? ` <span class="small">from a game</span>` : ""}</td>
         <td class="small">${ago(a.updated_at)}</td>
         <td class="r"><a href="#/analysis/${a.id}"><button>Open</button></a> <button class="ghost" data-adel="${a.id}">Delete</button></td></tr>`).join("")}</table>`
-        : `<div class="empty small">No saved analyses. On the analysis board, explore a game or a position and press ★ Save analysis.</div>`}
+        : `<div class="empty small">Explore a position on the <a href="#/analysis">analysis board</a> and press ★ Save analysis.</div>`}
     </div>`;
   $view.querySelectorAll("[data-drill]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
@@ -1684,11 +1692,19 @@ routes.branches = async (_, params) => {
 // ------------------------------------------------------------------ repertoire
 routes.repertoire = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
-  const [r, lessons] = await Promise.all([api(`/api/repertoire?${qs()}`), api("/api/lessons")]);
+  let [r, lessons] = await Promise.all([api(`/api/repertoire?${qs()}`), api("/api/lessons")]);
   const allTags = sortTags([...lessons, ...r.leaks, ...r.lines].flatMap((x) => x.tags || []));
   const none = `<p class="small tag-none" hidden>Nothing here has all the selected tags.</p>`;
-  $view.innerHTML = `<div id="rep-root"><h1>Your repertoire</h1>
+  const own = lessons.filter((l) => l.custom);
+  lessons = lessons.filter((l) => !l.custom);
+  $view.innerHTML = `<div id="rep-root"><div class="rep-head"><h1>Your repertoire</h1>
+      <button class="primary" id="rep-add-btn" aria-expanded="false" aria-controls="rep-add">Add repertoire</button></div>
     <p class="sub">Explore your lines as <a href="#/branches?side=w">White</a> or <a href="#/branches?side=b">Black</a>. Try a reply when your opponent leaves the book.</p>
+    <section class="rep-add" id="rep-add" hidden aria-labelledby="rep-add-title"></section>
+    ${own.length ? `<section class="rep-own" data-tag-group><h2>Your own repertoires</h2>${none}<div class="active-lessons">${lessonCards(own)}</div></section>`
+      : `<section class="rep-bring"><h2>Bring your own repertoire</h2>
+        <p>Already have prep? Import it and Second turns every line into a lesson you can study and drill, alongside the built-in ones.</p>
+        <div class="row"><button type="button" data-rep-open="search">Find an opening or study</button><button type="button" data-rep-open="pgn">Paste a PGN</button><button type="button" data-rep-open="games">Build one from my games</button></div></section>`}
     <details class="rep-filter"><summary>Filter by tag</summary>${tagBar(allTags)}</details>
     ${lessons.some(item => item.added) ? `<div class="active-lessons">${lessonCards(lessons.filter(item => item.added))}</div>` : ""}
     <details class="library" ${lessons.some(item => item.added) ? "" : "open"}><summary>Opening library · ${lessons.filter(item => !item.added).length} more lessons</summary>
@@ -1715,6 +1731,9 @@ routes.repertoire = async () => {
         : `<div class="empty small">No saved lines yet. Learn one above, or open the <a href="#/analysis">analysis board</a>, explore a line and press “Train this line”.</div>`}
     </div></div>`;
   useTagFilter(document.getElementById("rep-root"), "rep-tags");
+  import("./repertoire.js").then((m) => m.mountRepertoire({
+    root: document.getElementById("rep-root"), api, post, esc, san, toast, tagColor, tagLabel, styleTags: STYLE_ORDER, own, reload: () => routes.repertoire(),
+  }));
   // No board here: the teacher gets the repertoire itself (lessons, your openings, habits, lines) from the server.
   setTeacher(() => ({
     context: { fen: START, kind: "repertoire", title: "lessons, your openings, habits and lines", user_color: null },
@@ -1756,9 +1775,10 @@ const STYLE_ORDER = Object.keys(TAG_STYLE);
 const TAG_RE = /^(vs )?(1\.(?:\.\.)?)(.+)$/;
 const hashColor = (t) => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 55% 38%)`; };
 const tagColor = (t) => { const m = TAG_RE.exec(t); return m ? TAG_MOVE[m[3]] || hashColor(m[3]) : TAG_STYLE[t] || hashColor(t); };
+const tagLabel = (t) => { const m = TAG_RE.exec(t); return m ? `${m[1] || ""}${m[2].replace("...", "…")}${san(m[3])}` : esc(t); };
 function tagChip(t) {
   const m = TAG_RE.exec(t);
-  const label = m ? `${m[1] || ""}${m[2].replace("...", "…")}${san(m[3])}` : esc(t);
+  const label = tagLabel(t);
   return `<button type="button" class="otag ${m ? "mv" : "st"}" data-tag="${esc(t)}" style="--c:${tagColor(t)}" title="Show only “${esc(t)}”">${label}</button>`;
 }
 const tagChips = (tags) => (tags && tags.length ? `<span class="otags">${tags.map(tagChip).join("")}</span>` : "");
@@ -1811,16 +1831,19 @@ function useTagFilter(root, storeKey) {
 const moveNo = (label) => label.replace(/[^.]+$/, "").replace("...", "…");
 const pathMove = (x) => { const m = /^(\d+\.(?:\.\.)?)(.+)$/.exec(x); return m ? `${m[1].replace("...", "…")}${san(m[2])}` : san(x); };
 
+const OWN_SOURCE = { pgn: "From a PGN", lichess: "From a Lichess study", games: "From your games", opening: "Built from master games" };
 function lessonCards(list) {
-  return list.map((l) => `<div class="lesson-card" ${tagData(l.tags)}>
-    <div class="lesson-head"><img class="fig" src="/static/pieces/${l.side}K.svg" alt=""> <b>${esc(l.title)}</b></div>
+  return list.map((l) => `<div class="lesson-card${l.custom ? " own" : ""}" ${tagData(l.tags)}>
+    <div class="lesson-head"><img class="fig" src="/static/pieces/${l.side}K.svg" alt=""> <b class="lesson-title">${esc(l.title)}</b>${l.custom ? ` <span class="badge">Yours</span>` : ""}</div>
+    ${l.custom ? `<div class="small own-source">${OWN_SOURCE[l.source] || "Imported"}</div>` : ""}
     ${l.added ? `<progress max="${l.chapters}" value="${l.trained}" aria-label="Chapters practised"></progress><span class="small">${l.trained} of ${l.chapters} chapters practised</span>` : ""}
     ${tagChips(l.tags)}
-    <p>${esc(l.summary)}</p>
+    ${l.summary ? `<p>${esc(l.summary)}</p>` : ""}
     <p class="small">${l.reached ? `In your games: ${l.reached} game${l.reached === 1 ? "" : "s"}, ${pct(l.score)} score${l.left_book ? `; you left the book ${times(l.left_book)}` : ""}.` : "You haven't played into it yet."}
       ${l.chapters} chapters${l.added ? `, ${l.added} in your repertoire` : ""}.</p>
     <a href="#/lesson/${l.id}"><button class="${l.added ? "" : "primary"}">${l.added ? "Continue" : "Open lesson"}</button></a>
-    <a href="#/branches?side=${l.side}&path=${encodeURIComponent(l.entry)}">Move tree</a>
+    ${l.entry ? `<a href="#/branches?side=${l.side}&path=${encodeURIComponent(l.entry)}">Move tree</a>` : ""}
+    ${l.custom ? `<div class="row rep-own-actions" data-rep="${esc(l.rep_id)}"><button type="button" class="ghost" data-act="rename">Rename</button><span class="share-wrap"><button type="button" class="ghost" data-act="share" aria-expanded="false">Share</button></span><button type="button" class="ghost" data-act="delete">Delete</button></div>` : ""}
   </div>`).join("");
 }
 
@@ -1838,7 +1861,7 @@ routes.lesson = async ([id], params) => {
   const color = line => palette[L.variations.indexOf(line) % palette.length];
   let previous = null;
   let free = null;
-  $view.innerHTML = `<p class="small"><a href="#/repertoire">Openings</a> › Lessons</p>
+  $view.innerHTML = `<p class="small lesson-crumbs"><span><a href="#/repertoire">Openings</a> › ${L.custom || String(id).startsWith("u") ? "Your repertoires" : "Lessons"}</span><span class="share-wrap"><button type="button" class="ghost" id="ls-share" aria-expanded="false">Share</button></span></p>
     <h1>${esc(L.title)}</h1><details class="lesson-guide"><summary>Key ideas and your game history</summary><div id="ls-tags">${tagChips(L.tags)}</div><p class="sub">${esc(L.summary)}</p>
     <div class="grid cols-2" style="margin-bottom:30px">
       <div class="card"><h2>Key ideas</h2><ul class="ideas">${L.ideas.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>
@@ -1866,6 +1889,7 @@ routes.lesson = async ([id], params) => {
       <div id="ls-personal"></div></div>
     </div></div>`;
   const board = new Board(document.getElementById("lsboard"), { orientation: side });
+  document.getElementById("ls-share").onclick = (e) => { const b = e.currentTarget; import("./repertoire.js").then((m) => m.toggleShare(b, `/api/lessons/${id}/pgn`, toast)); };
   const rail = document.getElementById("ls-eval");
   const scores = new Map();
   let scoreTimer, wanted, evaluating = false;
@@ -2440,7 +2464,7 @@ routes.settings = async () => {
     </div>
     <div class="card" style="margin-top:16px"><h2>Add account</h2>
       <div class="row">
-        <input id="a-in" placeholder="lichess.org/@/you, chess.com/member/you, or just you" style="flex:1;min-width:320px">
+        <input id="a-in" aria-label="Account" placeholder="Username or Lichess or Chess.com profile URL" style="flex:1;min-width:min(320px,100%)">
         <select id="a-plat"><option value="auto">Auto-detect</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select>
         <select id="a-max" title="How many of your most recent games to import first"><option value="">All games</option><option value="100">Last 100</option><option value="500" selected>Last 500</option><option value="2000">Last 2000</option></select>
         <button class="primary" id="a-add">Add &amp; import</button>
@@ -2448,7 +2472,7 @@ routes.settings = async () => {
       <p class="small">With a bare username and "Auto-detect", both sites are checked and every match is added. You can import older games later.</p>
     </div>
     <div class="card" style="margin-top:16px"><h2>Accounts</h2>
-      ${accs.length ? `<table><tr><th>Site</th><th>User</th><th class="r">Games</th><th class="r">Analysed</th><th>Last sync</th><th></th></tr>
+      ${accs.length ? `<table class="accounts"><tr><th>Site</th><th>User</th><th class="r">Games</th><th class="r">Analysed</th><th>Last sync</th><th></th></tr>
         ${accs.map((a) => `<tr><td>${esc(a.platform_name)}</td><td><a href="${esc(a.profile_url)}" target="_blank" rel="noopener">${esc(a.username)}</a></td>
           <td class="r">${a.games}</td><td class="r">${a.analysed || 0}</td>
           <td class="small">${ago(a.last_sync_at)}${a.last_sync_error ? `<br><span class="c-blunder">${esc(a.last_sync_error)}</span>` : ""}</td>

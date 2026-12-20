@@ -26,6 +26,7 @@ from coach.analysis import Analyser, Service, centipawns, stockfish_path, win_pr
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
+from coach.repertoire_api import router as repertoire_router
 from coach.saved import router as saved_router
 from coach.teacher import router as teacher_router
 from coach.training import SESSION_SIZE, log_event, record_activity, streak
@@ -54,6 +55,7 @@ app.include_router(training_router)
 app.include_router(teacher_router)
 app.include_router(saved_router)
 app.include_router(activity_router)
+app.include_router(repertoire_router)
 
 
 @app.middleware("http")

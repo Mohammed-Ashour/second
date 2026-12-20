@@ -8,6 +8,7 @@ export function lineChart(series, { height = 180, width = 640, yMin = null, yMax
   if (xs.length < 2) return `<div class="empty small">Not enough data yet.</div>`;
   const W = width, H = height, L = 40, R = 10, T = 10, B = 24;
   const ys = series.flatMap((s) => s.points.map((p) => p.y)).filter((v) => v != null);
+  if (!ys.length && (yMin == null || yMax == null)) return `<div class="empty small">Not enough data yet.</div>`;
   let lo = yMin ?? Math.min(...ys), hi = yMax ?? Math.max(...ys);
   if (lo === hi) { lo -= 1; hi += 1; }
   const x = (i) => L + (i / (xs.length - 1)) * (W - L - R);
