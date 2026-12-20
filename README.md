@@ -87,12 +87,20 @@ from ChessUp or a tournament.
   <a href="docs/media/guided-review.mp4">Watch as MP4</a>
 </p>
 
+Paste any PGN or FEN into the analysis board to explore lines with Stockfish's top three moves and Pawn's first instinct.
+
+![The analysis board with Stockfish lines and Pawn's instinct](docs/screenshots/analysis.webp)
+
 ### Practise your mistakes
 
 Second looks at your last 30 analysed games and suggests what to practise on Home.
 If you often miss a double attack, you can work on those positions together.
 A daily session has up to ten exercises. Miss a puzzle and you'll get another try at the end.
 Solve it and the gap between reviews grows.
+
+**Patterns** shows the position you get wrong most often, your record and where in the game your errors happen.
+
+![Patterns: the position you keep getting wrong, with your record and trends](docs/screenshots/insights.webp)
 
 ### Learn openings or bring your own
 
@@ -102,6 +110,8 @@ from those games, import a PGN or share your lines with a friend.
 
 Lichess study search uses an undocumented endpoint and can stop working.
 If it does, paste the study link into the Lichess study tab.
+
+![The Openings page with lessons for White and Black](docs/screenshots/repertoire.webp)
 
 <p align="center">
   <img src="docs/media/add-repertoire.gif" alt="Searching openings and Lichess studies, previewing the London System and saving it as a lesson" width="100%"><br>
@@ -142,11 +152,24 @@ Your provider sees your question, the position and relevant notes, including any
 Leave Second running on your computer and [connect over Tailscale](docs/remote-access.md).
 Open the private address in your phone's browser to pick up where you left off.
 
+<p align="center">
+  <img src="docs/screenshots/mobile-game.webp" alt="Game review on a phone" width="300">
+</p>
+
 ## Themes
 
 Choose one of six themes in Settings, or use Auto to follow your device's light or dark mode.
 
+<p align="center">
+  <img src="docs/media/themes.gif" alt="Switching between Study, Study Light, Everforest and Mocha" width="100%"><br>
+  <a href="docs/media/themes.mp4">Watch as MP4</a>
+</p>
+
 ![The same game in Study, Study Light, Everforest, Mocha, Frappé and Latte](docs/screenshots/themes.webp)
+
+<p align="center">
+  <img src="docs/screenshots/home-light.webp" alt="Home in Study Light" width="100%">
+</p>
 
 ## Privacy
 
