@@ -41,13 +41,16 @@ if command -v uv >/dev/null 2>&1; then
     step "uv found: $(uv --version)"
 else
     step "Installing uv (Python package manager from astral.sh)"
+    tmp="${TMPDIR:-/tmp}/uv-install.sh.$$"
     if command -v curl >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | sh
+        curl -LsSf -o "$tmp" https://astral.sh/uv/install.sh || die "downloading uv failed (curl)"
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO- https://astral.sh/uv/install.sh | sh
+        wget -q -O "$tmp" https://astral.sh/uv/install.sh || die "downloading uv failed (wget)"
     else
         die "need curl or wget to download uv"
     fi
+    sh "$tmp" || die "the uv installer failed"
+    rm -f "$tmp"
     command -v uv >/dev/null 2>&1 || die "uv was installed but isn't on PATH; open a new terminal and re-run this script"
 fi
 

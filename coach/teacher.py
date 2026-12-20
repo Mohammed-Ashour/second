@@ -105,14 +105,20 @@ def refresh_models() -> None:
     _models_cache = (0.0, "", [])
 
 
+def _pick_effective_model() -> str:
+    """The model to use right now: the saved one if pi can use it, else a small fast one. Computed only, never persisted."""
+    saved = db.setting("teacher_model")
+    ms = models()
+    return pi_setup.pick_model(ms, saved) or saved
+
+
 def effective_model() -> str:
     """The saved teacher model, or (when pi can't use it, or none is saved) a small fast one pi can use, saved."""
     saved = db.setting("teacher_model")
-    ms = models()
-    pick = pi_setup.pick_model(ms, saved)
+    pick = _pick_effective_model()
     if pick and pick != saved:
         db.set_settings({"teacher_model": pick})
-    return pick or saved
+    return pick
 
 
 # ------------------------------------------------------------------------------ describing a position
@@ -561,7 +567,7 @@ def status() -> dict:
     pi = pi_path()
     ms = models()
     saved = db.setting("teacher_model")
-    model = effective_model() if ms else saved
+    model = _pick_effective_model() if ms else saved
     version, node = _versions_for(pi) if pi else (None, pi_setup.node_version())
     ready = pi_setup.ready_providers(ms)
     if not pi:
@@ -601,18 +607,45 @@ class TestIn(BaseModel):
     model: str | None = None
 
 
+_TEST_INTERVAL = 10.0  # at most one test every 10 seconds, across the process
+_test_lock = threading.Lock()
+_last_test: float = 0.0
+
+_REFRESH_INTERVAL = 5.0  # at most one refresh every 5 seconds
+_refresh_lock = threading.Lock()
+_last_refresh: float = 0.0
+
+
 @router.post("/test")
 def test(body: TestIn | None = None) -> dict:
     """One tiny answer from the chosen (or the effective) model, to check the whole chain works."""
     model = (body.model if body else None) or effective_model()
+    if not model:
+        raise HTTPException(503, f"pi isn't logged in to any provider. Run `{pi_setup.WIZARD}` on the server.")
+    if model not in {m["id"] for m in models()}:
+        raise HTTPException(400, f"Model not available in pi: {model}")
+    over = _over_daily_cap()
+    if over:
+        raise HTTPException(429, over)
+    global _last_test
+    with _test_lock:
+        now = time.monotonic()
+        if now - _last_test < _TEST_INTERVAL:
+            raise HTTPException(429, "Wait a few seconds before testing again.")
+        _last_test = now
     return pi_setup.test_connection(model)
 
 
 @router.post("/refresh")
 def refresh() -> dict:
     """Forget the cached model list and versions (after `pi auth login` or installing pi) and check again."""
-    refresh_models()
-    _versions.clear()
+    global _last_refresh
+    with _refresh_lock:
+        now = time.monotonic()
+        if now - _last_refresh >= _REFRESH_INTERVAL:
+            refresh_models()
+            _versions.clear()
+            _last_refresh = now
     return status()
 
 
@@ -623,6 +656,14 @@ def _today() -> dict:
         (start,),
     )
     return {"answers": r["n"], "cost": r["cost"]}
+
+
+def _over_daily_cap() -> str | None:
+    """The 429 detail when today's teacher answers already hit the cap, else None."""
+    cap = int(db.setting("teacher_daily_cap") or 0)
+    if cap and _today()["answers"] >= cap:
+        return f"Daily limit of {cap} answers reached. Change it in Settings."
+    return None
 
 
 @router.get("/memory")
@@ -687,9 +728,9 @@ def ask(body: AskIn) -> StreamingResponse:
         raise HTTPException(400, "empty question")
     if not pi_path():
         raise HTTPException(503, "The pi agent CLI isn't installed on the server.")
-    cap = int(db.setting("teacher_daily_cap") or 0)
-    if cap and _today()["answers"] >= cap:
-        raise HTTPException(429, f"Daily limit of {cap} answers reached. Change it in Settings.")
+    over = _over_daily_cap()
+    if over:
+        raise HTTPException(429, over)
     model = body.model or effective_model()
     if not model:
         raise HTTPException(503, f"pi isn't logged in to any provider. Run `{pi_setup.WIZARD}` on the server.")

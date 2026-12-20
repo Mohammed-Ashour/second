@@ -52,6 +52,15 @@ def test_db_path_overrides(clean_env: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert paths.db_path() == clean_env / "new.db"
 
 
+def test_db_path_second_data_dir_beats_coach_db(clean_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # SECOND_DB > SECOND_DATA_DIR/coach.db > COACH_DB > default
+    monkeypatch.setenv("COACH_DB", str(clean_env / "legacy.db"))
+    monkeypatch.setenv("SECOND_DATA_DIR", str(clean_env / "data"))
+    assert paths.db_path() == clean_env / "data" / "coach.db"
+    monkeypatch.setenv("SECOND_DB", str(clean_env / "new.db"))
+    assert paths.db_path() == clean_env / "new.db"
+
+
 def _exe(p: Path) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("#!/bin/sh\n")
