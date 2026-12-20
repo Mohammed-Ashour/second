@@ -1,0 +1,7 @@
+FROM debian:stable-slim
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git asciinema locales >/dev/null \
+ && sed -i 's/# en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen >/dev/null && rm -rf /var/lib/apt/lists/*
+ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 TERM=xterm-256color
+RUN useradd -m -s /bin/bash chess
+USER chess
+WORKDIR /home/chess

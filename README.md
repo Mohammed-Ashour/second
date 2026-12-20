@@ -37,6 +37,14 @@ On Linux or macOS, open a terminal and paste this line to install Second and the
 curl -LsSf https://raw.githubusercontent.com/Mohammed-Ashour/second/main/install.sh | sh
 ```
 
+<p align="center">
+  <img src="docs/media/install.gif" alt="Running the installer on a fresh Linux machine: it installs uv, Second and Stockfish 19, then second doctor reports Ready" width="100%"><br>
+  <a href="docs/media/install.mp4">Watch as MP4</a> · a real run on a fresh machine, about 20 seconds
+</p>
+
+If your terminal says `second: command not found` afterwards, open a new terminal, or run
+`export PATH="$HOME/.local/bin:$PATH"` as the installer suggests.
+
 Then run this to open Second in your browser. Leave the terminal open while you play, or run
 `second service install` once so it starts by itself in the background whenever you log in.
 
