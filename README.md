@@ -1,13 +1,12 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/brand/banner-light.png">
-    <img src="docs/brand/banner-dark.png" alt="Second — your personal chess second" width="100%">
+    <img src="docs/brand/banner-dark.png" alt="Second" width="100%">
   </picture>
 </p>
 
 <p align="center">
-  <b>A chess coach that learns from the only games that matter: yours.</b><br>
-  Self-hosted · private · runs on a laptop
+  Second is a chess coach that runs on your computer and turns your mistakes into puzzles.
 </p>
 
 <p align="center">
@@ -18,205 +17,191 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e0a458?labelColor=231f1b" alt="MIT"></a>
 </p>
 
----
+## What it is
 
-In chess, a **second** is the trainer who sits with a player after the game, goes through every move,
-and prepares them for the next one. **Second** does that for you.
-
-It pulls in every game you play on **Lichess** and **Chess.com** (plus any PGN), analyses each move
-with **Stockfish** and the tiny **[Pawn](https://github.com/d3xvn/pawn)** transformer, works out *which*
-mistakes you keep making and *why*, and turns them into a ten-minute daily session. When you want to
-understand a position, ask the **teacher**: a language model of your choice that checks every line it
-gives you with Stockfish.
-
-Everything stays on your machine: one Python process, one SQLite file and the Stockfish binary.
+In chess, a second helps a player review games and prepare for the next opponent.
+Second looks through your Lichess and Chess.com games for mistakes you keep making.
+Say you left a bishop hanging yesterday. Today you get the same position as a puzzle,
+just before you made the mistake. What would you play this time?
 
 <p align="center">
   <img src="docs/media/daily-session.gif" alt="Starting a daily session, finding Rxe8 and moving to the next puzzle" width="100%"><br>
-  <sub>Your mistakes become daily puzzles. Spaced repetition brings back the ones you miss. · <a href="docs/media/daily-session.mp4">▶ MP4</a></sub>
+  <a href="docs/media/daily-session.mp4">Watch as MP4</a>
 </p>
 
-## Quick start
+## Get started
 
-**One command** (Linux and macOS):
+On Linux or macOS, open a terminal and paste this line to install Second and the Stockfish chess engine.
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/Mohammed-Ashour/second/main/install.sh | sh
+```
+
+Then run this to open Second in your browser. Leave the terminal open while you play, or run
+`second service install` once so it starts by itself in the background whenever you log in.
+
+```bash
 second --open
 ```
 
-The installer sets up [uv](https://docs.astral.sh/uv/) if you don't have it, installs Second, and downloads the
-official Stockfish build for your machine. Run it again any time to upgrade. Your data is never touched.
-
-Then open **Settings**, paste your Lichess or Chess.com profile link (or just your username) and press
-**Add & import**. Analysis starts as soon as the first games arrive.
+In **Settings**, paste your Lichess or Chess.com profile link, or enter your username and select the site.
+Click **Add & import**. Second starts with your latest 500 games by default.
+Once it finds a mistake to practise, go to **Home** and click **Start today's session**.
 
 <details>
-<summary><b>Docker</b></summary>
+<summary>Docker</summary>
 
 ```bash
 git clone https://github.com/Mohammed-Ashour/second.git && cd second
-docker compose up -d          # http://127.0.0.1:8765, data kept in ./data
+docker compose up -d
 ```
 
-Stockfish is included in the image. To include the teacher too, set `WITH_TEACHER: "1"` in
-`compose.yaml` and mount your pi login (see the comments in the file).
+Open http://127.0.0.1:8765 in your browser. Docker keeps your games in `./data`.
+See [Docker setup](docs/self-hosting.md#docker) to include the teacher.
+
 </details>
 
 <details>
-<summary><b>From source</b></summary>
+<summary>Run from source</summary>
+
+With [uv](https://docs.astral.sh/uv/) installed, run the following in a terminal.
 
 ```bash
 git clone https://github.com/Mohammed-Ashour/second.git && cd second
-uv run second setup stockfish   # skip if stockfish is already on your PATH
+uv run second setup stockfish
 uv run second --open
 ```
+
 </details>
 
-<details>
-<summary><b>Keep it running</b></summary>
+## What you get
 
-```bash
-second service install   # systemd user service on Linux, launchd agent on macOS
-second doctor            # checks Python, Stockfish, the model weights, pi and your data folder
-second backup            # database and teacher chats, to move to a new machine
-second restore <file>    # restore a backup on the new machine
-```
+### Review your games
 
-Second has no login, so keep it on localhost or your own private network. [Use Second from your phone and other devices](docs/remote-access.md)
-covers reaching it over Tailscale; [self-hosting](docs/self-hosting.md) covers the settings and resource use.
-</details>
+Guided review picks up to three moves that cost you the most. Try another move before you see
+Stockfish's choice, then play through both lines. You can also [import a PGN file](docs/guide.md#chessup-and-other-pgn-files)
+from ChessUp or a tournament.
 
-## Connect the teacher
+<p align="center">
+  <img src="docs/media/guided-review.gif" alt="Trying Be4 in guided review, comparing it with Nd1 and replaying the bishop trade" width="100%"><br>
+  <a href="docs/media/guided-review.mp4">Watch as MP4</a>
+</p>
 
-The teacher runs through [pi](https://pi.dev), an open-source agent CLI that handles provider logins.
-You can use Anthropic, OpenAI, Google, OpenRouter, DeepSeek, OpenCode Go or any other provider pi supports.
-One command walks you through it:
+Paste any PGN or FEN into the analysis board to explore lines with Stockfish's top three moves and Pawn's first instinct.
+
+![The analysis board with Stockfish lines and Pawn's instinct](docs/screenshots/analysis.webp)
+
+### Practise your mistakes
+
+Second looks at your last 30 analysed games and suggests what to practise on Home.
+If you often miss a double attack, you can work on those positions together.
+A daily session has up to ten exercises. Miss a puzzle and you'll get another try at the end.
+Solve it and the gap between reviews grows.
+
+**Patterns** shows the position you get wrong most often, your record and where in the game your errors happen.
+
+![Patterns: the position you keep getting wrong, with your record and trends](docs/screenshots/insights.webp)
+
+### Learn openings or bring your own
+
+Start with one of 15 lessons for White and Black. See where you left the book in your own games
+and practise the reply you wish you'd played. You can [build a repertoire](docs/guide.md#your-own-repertoires)
+from those games, import a PGN or share your lines with a friend.
+
+Lichess study search uses an undocumented endpoint and can stop working.
+If it does, paste the study link into the Lichess study tab.
+
+![The Openings page with lessons for White and Black](docs/screenshots/repertoire.webp)
+
+<p align="center">
+  <img src="docs/media/add-repertoire.gif" alt="Searching openings and Lichess studies, previewing the London System and saving it as a lesson" width="100%"><br>
+  <a href="docs/media/add-repertoire.mp4">Watch as MP4</a>
+</p>
+
+### Ask the teacher
+
+"Why can't I take that knight?" Ask about the position on the board, then click a dotted move
+in the answer to play through the line Stockfish checked. The teacher can still get the explanation wrong.
+
+<p align="center">
+  <img src="docs/media/teacher.gif" alt="The teacher explains a knight move and replays the capture on e3" width="100%"><br>
+  <a href="docs/media/teacher.mp4">Watch as MP4</a>
+</p>
+
+### Play
+
+Try winning a position you drew. Play it against Pawn at one of five levels or against Stockfish
+at a depth you choose. Turn on the blunder check for a warning before you commit to a move.
+
+![Playing against Pawn](docs/screenshots/play.webp)
+
+## The teacher (optional)
+
+Everything else works without the teacher. This command connects Second to a language model
+through [pi](https://pi.dev). You'll need [Node.js 22.19 or newer](docs/teacher.md#setting-it-up).
 
 ```bash
 second setup teacher
 ```
 
-It checks Node, installs pi if needed, signs you in to the provider you pick, chooses a fast model and
-sends a test question. You can also do all of it from **Settings → Teacher**, which shows a checklist,
-copyable commands and a **Test connection** button. A typical answer costs well under a cent.
+A short answer can cost less than a cent with a small model. Prices vary by provider.
+Your provider sees your question, the position and relevant notes, including any teacher memory you enable.
+
+## Use it on your phone
+
+Leave Second running on your computer and [connect over Tailscale](docs/remote-access.md).
+Open the private address in your phone's browser to pick up where you left off.
 
 <p align="center">
-  <img src="docs/media/teacher.gif" alt="The teacher explains a knight move and replays the capture on e3" width="100%"><br>
-  <sub>Ask why a move worked, then click a dotted move to replay the line Stockfish checked. · <a href="docs/media/teacher.mp4">▶ MP4</a></sub>
+  <img src="docs/screenshots/mobile-game.webp" alt="Game review on a phone" width="300">
 </p>
-
-## What it does
-
-<p align="center">
-  <img src="docs/media/guided-review.gif" alt="Trying Be4 in guided review, comparing it with Nd1 and replaying the bishop trade" width="100%"><br>
-  <sub>Guided review picks up to three costly decisions. Try your plan, then compare it with the game. · <a href="docs/media/guided-review.mp4">▶ MP4</a></sub>
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/insights.webp" alt="Patterns"></td>
-    <td width="50%"><img src="docs/screenshots/repertoire.webp" alt="Openings"></td>
-  </tr>
-  <tr>
-    <td><b>Patterns.</b> The position you keep getting wrong, and whether a miss was a pattern you should see or a calculation you have to do.</td>
-    <td><b>Openings.</b> Fifteen lessons for White and Black, your repeated opening mistakes as short lines, and an explorer built from your own games.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/analysis.webp" alt="Analysis board"></td>
-    <td><img src="docs/screenshots/play.webp" alt="Play"></td>
-  </tr>
-  <tr>
-    <td><b>Analysis board.</b> PGNs with variations, Stockfish's top lines, Pawn's instinct, and <i>Train this line</i>.</td>
-    <td><b>Play.</b> Against Pawn at five levels or Stockfish at any depth, with an optional blunder check before each move.</td>
-  </tr>
-</table>
-
-**Every error gets a name**: left material hanging, allowed a tactic, missed a mate, let a won game
-slip, weakened your king, and more. The one that costs you most becomes your **training focus**.
-There are also board-vision drills, saved positions with notes, ChessUp and over-the-board PGN import,
-and a mobile layout.
-
-**Bring your own repertoire.** Search Lichess openings and studies, import PGN files, build lines from
-your own games, and share a repertoire as PGN with friends. See [Your own repertoires](docs/guide.md#your-own-repertoires).
-
-<p align="center">
-  <img src="docs/media/add-repertoire.gif" alt="Searching openings and Lichess studies, previewing the London System and saving it as a lesson" width="100%"><br>
-  <sub>Search for the London System, preview the lines masters play and save them for practice. · <a href="docs/media/add-repertoire.mp4">▶ MP4</a></sub>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/home-light.webp" alt="Study Light theme" width="66%">
-  <img src="docs/screenshots/mobile-game.webp" alt="Game review on a phone" width="22%">
-</p>
-<p align="center"><sub>Study Light, and game review on a phone.</sub></p>
 
 ## Themes
 
-Six themes, each with its own board colours. Pick one in **Settings**, or choose **Auto** to follow your
-system's light or dark mode.
+Choose one of six themes in Settings, or use Auto to follow your device's light or dark mode.
 
 <p align="center">
-  <img src="docs/media/themes.gif" alt="The same endgame in Study, Study Light, Everforest and Mocha" width="100%"><br>
-  <sub>Study, Study Light, Everforest and Mocha on the same board. · <a href="docs/media/themes.mp4">▶ MP4</a></sub>
+  <img src="docs/media/themes.gif" alt="Switching between Study, Study Light, Everforest and Mocha" width="100%"><br>
+  <a href="docs/media/themes.mp4">Watch as MP4</a>
 </p>
+
+![The same game in Study, Study Light, Everforest, Mocha, Frappé and Latte](docs/screenshots/themes.webp)
 
 <p align="center">
-  <img src="docs/screenshots/themes.webp" alt="The same game in Study, Study Light, Everforest, Mocha, Frappé and Latte" width="100%">
+  <img src="docs/screenshots/home-light.webp" alt="Home in Study Light" width="100%">
 </p>
-
-| Theme | Feel |
-|---|---|
-| **Study** (default) | Warm ink on dark paper, a walnut board |
-| **Study Light** | The same study by daylight: cream paper, dark ink |
-| **Everforest** | Warm greens and sand, less blue light, good late at night |
-| **Mocha** | Cool and dark, a lavender-grey board ([Catppuccin](https://catppuccin.com)) |
-| **Frappé** | A softer dark, with less contrast between page and text (Catppuccin) |
-| **Latte** | Light, for daytime and bright rooms (Catppuccin) |
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Lichess · Chess.com · PGN] --> B[Stockfish<br>every move]
-    A --> C[Pawn<br>one glance]
-    B --> D{Your mistakes,<br>named and ranked}
-    C --> D
-    D --> E[Daily session<br>spaced repetition]
-    D --> F[Opening lines]
-    D --> G[Teacher<br>via pi + Stockfish]
-```
-
-- A move's loss is the drop in your win chance, using Lichess's thresholds for inaccuracies, mistakes and blunders.
-- If Pawn finds the best move at a glance, without searching, your miss was a **pattern** to learn; otherwise it needed **calculation**.
-- Missed puzzles come back in ten minutes, then after 1, 3, 7, 16, 35 and 90 days.
-
-The [guide](docs/guide.md) covers every page, the error labels, the opening lessons and how the
-analysis works.
 
 ## Privacy
 
-Your games, analysis and notes live in a single SQLite file on your machine. Only two things go out:
-game downloads from Lichess and Chess.com, and, if you use the teacher, the position and your question
-to the model provider you picked. Details are in [The teacher](docs/teacher.md#what-leaves-your-machine).
+**Second has no login. Keep it off the public internet.**
 
-## Documentation
+Your games, analysis and notes stay in a local database. Second contacts the chess sites to look up
+accounts and download games. Study searches and opening previews can also send queries or moves to Lichess.
+If you use the teacher, check [what your provider receives](docs/teacher.md#what-leaves-your-machine).
 
-| | |
+## Moving to a new computer
+
+Run `second backup` and copy the resulting archive to the new computer.
+Install Second there and run `second restore FILE`, replacing `FILE` with the [backup path](docs/self-hosting.md#backups-and-moving-to-a-new-machine).
+
+## More docs
+
+| Page | What's inside |
 |---|---|
-| [Guide](docs/guide.md) | Every page, how training works, error labels, opening lessons, PGN import |
-| [The teacher](docs/teacher.md) | Setup, providers, how answers are checked, memory, cost |
-| [Self-hosting](docs/self-hosting.md) | Running as a service, Docker, Tailscale, settings, resource use |
-| [Remote access](docs/remote-access.md) | Use Second from your phone over Tailscale |
-| [Contributing](CONTRIBUTING.md) | Development setup, checks, source map |
-| [Architecture](ARCHITECTURE.md) | How the pieces fit together |
+| [Guide](docs/guide.md) | Training, opening lessons and how Second grades moves |
+| [Teacher](docs/teacher.md) | Setup, model costs and what your provider sees |
+| [Self-hosting](docs/self-hosting.md) | Updates, starting at login and backups |
+| [Remote access](docs/remote-access.md) | Private access from other devices |
+| [Contributing](CONTRIBUTING.md) | Development setup and checks |
+| [Architecture](ARCHITECTURE.md) | How the code fits together |
 
-## Built on
+## Credits
 
-- [Pawn](https://github.com/d3xvn/pawn) by Deven Joshi (MIT), a 0.94M-parameter searchless chess transformer. Second ports it to NumPy and adds a lookahead mode. See [Changes to Pawn](docs/guide.md#changes-to-pawn).
-- [Stockfish](https://stockfishchess.org/) (GPLv3), run as a separate binary downloaded at setup.
-- [pi](https://pi.dev), the agent CLI the teacher talks to models through (optional).
-- Piece set "cburnett" by Colin M.L. Burnett (CC BY-SA 3.0), via Lichess. [Newsreader](https://github.com/productiontype/Newsreader) and [Barlow](https://github.com/jpt/barlow) fonts (SIL OFL).
-- Classification thresholds and the accuracy formula follow Lichess.
+- [Pawn](https://github.com/d3xvn/pawn) by Deven Joshi (MIT). See [how Second adapts Pawn](docs/guide.md#changes-to-pawn).
+- [Stockfish](https://stockfishchess.org/) (GPLv3) runs as a separate program.
+- [pi](https://pi.dev) connects the teacher to your model provider.
+- Colin M.L. Burnett's cburnett pieces (CC BY-SA 3.0) come via Lichess.
+- [Newsreader](https://github.com/productiontype/Newsreader) and [Barlow](https://github.com/jpt/barlow) use the SIL Open Font License.
+- Second follows Lichess's move classification thresholds and accuracy formula. Lichess also publishes the [opening names](https://github.com/lichess-org/chess-openings) under CC0.
 
-<p align="center"><sub>MIT licensed · made for players who want to stop repeating the same mistakes</sub></p>
+Second uses the [MIT licence](LICENSE).

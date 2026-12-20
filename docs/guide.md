@@ -194,6 +194,17 @@ Any PGN works the same way, for example over-the-board tournament games or other
 
 ## How the analysis works
 
+```mermaid
+flowchart LR
+    A[Lichess · Chess.com · PGN] --> B[Stockfish<br>move analysis]
+    A --> C[Pawn<br>first choice]
+    B --> D{Your mistakes,<br>named and ranked}
+    C --> D
+    D --> E[Daily session<br>spaced repetition]
+    D --> F[Opening lines]
+    D --> G[Teacher<br>via pi + Stockfish]
+```
+
 - Each position is evaluated by Stockfish and converted to a win probability with Lichess's curve.
 - A move's **loss** is the drop in the mover's win probability. Like Lichess, it is an
   **inaccuracy** (?!) at 5%, a **mistake** (?) at 10% and a **blunder** (??) at 15%. Accuracy
