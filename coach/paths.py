@@ -39,10 +39,15 @@ def data_dir() -> Path:
 
 
 def db_path() -> Path:
-    for var in ("SECOND_DB", "COACH_DB"):
-        env = os.environ.get(var, "").strip()
-        if env:
-            return Path(env).expanduser()
+    second_db = os.environ.get("SECOND_DB", "").strip()
+    if second_db:
+        return Path(second_db).expanduser()
+    data_env = os.environ.get("SECOND_DATA_DIR", "").strip()
+    if data_env:
+        return Path(data_env).expanduser() / "coach.db"
+    coach_db = os.environ.get("COACH_DB", "").strip()
+    if coach_db:
+        return Path(coach_db).expanduser()
     return data_dir() / "coach.db"
 
 
