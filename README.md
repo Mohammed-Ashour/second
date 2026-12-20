@@ -142,6 +142,10 @@ and a mobile layout.
 your own games, and share a repertoire as PGN with friends. See [Your own repertoires](docs/guide.md#your-own-repertoires).
 
 <p align="center">
+  <img src="docs/screenshots/add-repertoire.webp" alt="Add repertoire: search openings and Lichess studies" width="100%">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/home-light.webp" alt="Study Light theme" width="66%">
   <img src="docs/screenshots/mobile-game.webp" alt="Game review on a phone" width="22%">
 </p>
