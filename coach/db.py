@@ -8,8 +8,10 @@ import threading
 from collections.abc import Sequence
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = Path(os.environ.get("COACH_DB", ROOT / "data" / "coach.db"))
+from coach import paths
+
+ROOT = paths.REPO_ROOT
+DB_PATH: Path = paths.db_path()  # $SECOND_DB / $COACH_DB / <data dir>/coach.db (see coach/paths.py)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -234,8 +236,9 @@ DEFAULT_SETTINGS = {
     "pgn_names": "",  # comma separated: your name(s) in imported PGN files
     "drill_backlog": "recent",  # recent: only recent or repeated mistakes are drilled; all: every mistake ever
     "drill_recent_games": "30",
-    "teacher_model": "opencode-go/deepseek-v4.1-flash",  # pi model: provider/id
-    "teacher_thinking": "low",  # pi thinking level: off, minimal, low, medium, high
+    "teacher_model": "",  # pi model: provider/id; empty = pick a small fast one pi can use (then saved here)
+    "teacher_thinking": "low",  # pi thinking level: off, minimal, low, medium, high, xhigh, max
+    "teacher_pi_path": "",  # empty = $SECOND_PI or `pi` on PATH
     "teacher_daily_cap": "150",  # questions per day
     "teacher_memory": "off",
     "teacher_questions": "off",

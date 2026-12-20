@@ -242,15 +242,23 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
     status = await api("/api/teacher/status");
     const sel = $("tc-model");
     if (!status.ready) {
-      sel.innerHTML = `<option>unavailable</option>`;
-      $("tc-msgs").innerHTML = `<div class="tc-empty small"><p>${esc(status.reason || "pi has no models available. Log in with `pi auth login opencode-go` on the server.")}</p></div>`;
+      sel.innerHTML = `<option>not set up</option>`;
+      const cmd = (status.install && status.install.wizard) || "second setup teacher";
+      const what = status.code === "no_providers" ? "pi is installed, but it isn't logged in to a model provider yet." : "The teacher needs the pi agent, which isn't set up on the server yet.";
+      $("tc-msgs").innerHTML = `<div class="tc-empty small tc-setup">
+        <p><b>Let's connect the teacher.</b> ${esc(what)} Run this in a terminal on the machine running Second:</p>
+        <p class="tc-cmd"><code>${esc(cmd)}</code> <button type="button" class="ghost" id="tc-copy">Copy</button></p>
+        <p>It installs pi if needed, logs you in to a provider and picks a model. Prefer doing it by hand? See <a href="#/settings" id="tc-settings">Settings → Teacher</a>.</p>
+        ${status.reason ? `<p class="small">${esc(status.reason)}</p>` : ""}</div>`;
+      $("tc-copy").onclick = () => navigator.clipboard.writeText(cmd).then(() => toast("Copied."), () => toast(cmd));
+      $("tc-settings").onclick = () => close();
       return;
     }
     const groups = {};
     for (const m of status.models) (groups[m.provider] ||= []).push(m);
     const want = localStorage.getItem("teacher-model") || status.model;
     sel.innerHTML = Object.entries(groups).map(([p, ms]) => `<optgroup label="${esc(p)}">${ms.map((m) => `<option value="${esc(m.id)}"${m.id === want ? " selected" : ""}>${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
-    if (!status.models.some((m) => m.id === want)) sel.value = status.model;
+    if (!status.models.some((m) => m.id === want)) sel.value = status.models.some((m) => m.id === status.model) ? status.model : status.models[0].id;
     foot();
   }
 
@@ -434,7 +442,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
     clearInterval(timer);
     timer = setInterval(refreshAbout, 1000); // the board can change under the panel
     let ready;
-    if (!status) ready = loadStatus().then(() => (chatId && !question ? loadChat(chatId) : empty()));
+    if (!status || !status.ready) ready = loadStatus().then(() => (!status.ready ? null : chatId && !question ? loadChat(chatId) : empty())); // not set up: keep the setup note
     else ready = api("/api/teacher/status").then((s) => { status = s; foot(); }).catch(() => {}).then(() => (chat ? loadChat(chat) : null));
     ready.then(() => {
       if (!question) return;

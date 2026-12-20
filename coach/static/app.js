@@ -48,19 +48,21 @@ function toast(msg, ms = 3500) {
 // ------------------------------------------------------------------ themes
 // Colours live in style.css (:root[data-theme=...]); index.html applies the saved one before the first paint.
 const THEMES = [
-  { id: "mocha", name: "Mocha", note: "Cool and dark. The default.", sw: ["#1e1e2e", "#cdd6f4", "#b4befe", "#adb4d0", "#6d7499"] },
+  { id: "study", name: "Study", note: "Warm ink on dark paper, a walnut board. The default.", sw: ["#1a1714", "#efe6d8", "#e0a458", "#d6c39d", "#8a6e4b"] },
+  { id: "study-light", name: "Study Light", note: "The same study by daylight: cream paper and dark ink.", sw: ["#f6f1e7", "#2a231c", "#a9651c", "#ead9b6", "#b38f63"] },
+  { id: "mocha", name: "Mocha", note: "Cool and dark, with a lavender-grey board.", sw: ["#1e1e2e", "#cdd6f4", "#b4befe", "#adb4d0", "#6d7499"] },
   { id: "frappe", name: "Frappé", note: "A softer dark: less contrast between page and text.", sw: ["#303446", "#c6d0f5", "#babbf1", "#a9b0cd", "#707798"] },
   { id: "everforest", name: "Everforest", note: "Warm greens and sand, with less blue light. Good late at night.", sw: ["#2d353b", "#d3c6aa", "#a7c080", "#c4b998", "#7d8f6d"] },
   { id: "latte", name: "Latte", note: "Light, for daytime and bright rooms.", sw: ["#eff1f5", "#4c4f69", "#5a6fe0", "#dde1ee", "#9aa2c4"] },
-  { id: "auto", name: "Auto", note: "Latte when your system is light, Mocha when it's dark.", sw: ["#eff1f5", "#4c4f69", "#1e1e2e", "#cdd6f4", "#b4befe"] },
+  { id: "auto", name: "Auto", note: "Study Light when your system is light, Study when it's dark.", sw: ["#f6f1e7", "#2a231c", "#1a1714", "#efe6d8", "#e0a458"] },
 ];
 const lightQuery = matchMedia("(prefers-color-scheme: light)");
-function applyTheme(pref = localStorage.getItem("theme") || "mocha") {
-  const t = pref === "auto" ? (lightQuery.matches ? "latte" : "mocha") : pref;
+function applyTheme(pref = localStorage.getItem("theme") || "study") {
+  const t = pref === "auto" ? (lightQuery.matches ? "study-light" : "study") : pref;
   document.documentElement.dataset.theme = t;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--rail").trim());
 }
-lightQuery.addEventListener("change", () => { if ((localStorage.getItem("theme") || "mocha") === "auto") applyTheme(); });
+lightQuery.addEventListener("change", () => { if ((localStorage.getItem("theme") || "study") === "auto") applyTheme(); });
 applyTheme();
 
 // ------------------------------------------------------------------ filters
@@ -210,7 +212,7 @@ window.addEventListener("hashchange", route);
 
 function needAccounts() {
   return `<h1>Start by adding the accounts you play on.</h1>
-    <p class="sub">Pawn Coach imports your Lichess and Chess.com games, analyses every move, and shows the positions you keep getting wrong.</p>
+    <p class="sub">Second is your personal chess second. It imports your Lichess and Chess.com games, studies every move, and brings back the positions you keep getting wrong until you don't.</p>
     <a href="#/settings"><button class="primary">Add an account</button></a>`;
 }
 
@@ -2384,9 +2386,50 @@ routes.analysis = async (parts, params) => {
 };
 
 // ------------------------------------------------------------------ settings
+// Teacher setup: a checklist from /api/teacher/status, and the commands that fix whatever is missing.
+function teacherChecklist(t) {
+  const item = (ok, label, detail) => `<li class="${ok ? "ok" : "bad"}"><span class="${ok ? "c-best" : "c-blunder"}" aria-hidden="true">${ok ? "✓" : "✗"}</span> <b>${label}</b> ${detail}</li>`;
+  const out = [];
+  if (t.node.ok) out.push(item(true, "Node.js", `v${esc(t.node.version)}`));
+  else if (t.pi_path) out.push(item(true, "Node.js", `<span class="small">not needed: pi is installed</span>`));
+  else out.push(item(false, "Node.js", `${t.node.version ? `v${esc(t.node.version)} is too old` : "not found"}: pi needs 22.19 or newer (<a href="https://nodejs.org/en/download" target="_blank" rel="noopener">nodejs.org</a>)`));
+  out.push(t.pi_path
+    ? item(!!t.version, "pi", `<code>${esc(t.pi_path)}</code>${t.version ? ` <span class="small">v${esc(t.version)}</span>` : ` <span class="c-blunder">doesn't run</span>`}`)
+    : item(false, "pi", "not installed on the server"));
+  if (t.pi_path) {
+    out.push(t.ready_providers.length
+      ? item(true, "Providers", t.ready_providers.map((p) => `<span class="badge">${esc(p)}</span>`).join(" "))
+      : item(false, "Providers", `none logged in${t.list_error ? ` <span class="small">(${esc(t.list_error)})</span>` : ""}`));
+  }
+  if (t.ready) {
+    const note = t.auto_picked ? ` <span class="small">${t.saved_model ? `(${esc(t.saved_model)} isn't available, so this was picked instead)` : "(picked automatically)"}</span>` : "";
+    out.push(item(true, "Model", `<code>${esc(t.model)}</code>${note} · ${t.models.length} available · today ${t.today.answers} answer${t.today.answers === 1 ? "" : "s"}${t.today.cost ? `, $${t.today.cost.toFixed(4)}` : ""}`));
+  }
+  return out.join("");
+}
+
+function teacherSetup(t) {
+  const cmd = (id, text) => `<div class="t-cmd"><code id="${id}">${esc(text)}</code><button type="button" class="ghost" data-copy="${id}">Copy</button></div>`;
+  const providers = t.providers.filter((p) => !p.ready);
+  const login = `<label class="small" for="t-prov">Provider</label> <select id="t-prov">${providers.map((p) => `<option value="${esc(p.id)}">${esc(p.id)}: ${esc(p.label)}</option>`).join("")}</select>
+    ${cmd("t-login", `pi auth login ${providers.length ? providers[0].id : "<provider>"}`)}
+    <p class="small">Or set the provider's API key (like <code>ANTHROPIC_API_KEY</code>) in the environment Second runs in.</p>`;
+  const where = `<p class="small">Run these as the user that runs the Second server: pi keeps its logins in that user's <code>${esc(t.agent_dir || "~/.pi/agent")}</code>. Then press <b>Refresh</b>.</p>`;
+  if (t.ready) return `<details class="t-more"><summary class="small">Log in to another provider</summary>${login}${where}</details>`;
+  return `<div class="t-setup">
+    <p><b>Recommended:</b> run the setup wizard in a terminal on the server. It installs pi, logs you in and picks a model.</p>
+    ${cmd("t-wizard", t.install.wizard)}
+    <p class="small">Or by hand:</p>
+    <ol class="small">
+      ${t.pi_path ? "" : `<li>Install pi (needs Node.js 22.19+): ${cmd("t-npm", t.install.npm)}</li>`}
+      <li>Log in to a provider: ${login}</li>
+    </ol>
+    ${where}</div>`;
+}
+
 routes.settings = async () => {
   const [accs, s, status, pgnSum] = await Promise.all([api("/api/accounts"), api("/api/settings"), api("/api/status"), api("/api/import/pgn/summary")]);
-  const themePref = localStorage.getItem("theme") || "mocha";
+  const themePref = localStorage.getItem("theme") || "study";
   $view.innerHTML = `<h1>Settings</h1><p class="sub">Add the accounts you play on, pick a theme, and tune the engine and the teacher.</p>
     <div class="card"><h2>Theme</h2>
       <div class="themes" role="radiogroup" aria-label="Theme">${THEMES.map((t) => `<label class="theme-pick${t.id === themePref ? " on" : ""}">
@@ -2431,8 +2474,8 @@ routes.settings = async () => {
     </div>
     <div class="card" style="margin-top:16px"><h2>Analysis engine</h2>
       <div class="form">
-        <label>Stockfish</label><div class="small">${status.stockfish ? `Found: <code>${esc(status.stockfish)}</code>` : `<span class="c-blunder">Not found.</span> Run <code>scripts/setup_stockfish.sh</code> or set a path below.`}</div>
-        <label>Stockfish path</label><input data-s="stockfish_path" value="${esc(s.stockfish_path)}" placeholder="auto (bin/stockfish or PATH)">
+        <label>Stockfish</label><div class="small">${status.stockfish ? `Found: <code>${esc(status.stockfish)}</code>` : `<span class="c-blunder">Not found.</span> <button id="sf-get">Download Stockfish</button> <span id="sf-msg"></span><br>Or run <code>second setup stockfish</code>, or set a path below.`}</div>
+        <label>Stockfish path</label><input data-s="stockfish_path" value="${esc(s.stockfish_path)}" placeholder="auto (downloaded copy or PATH)">
         <label>Depth</label><input data-s="sf_depth" type="number" min="8" max="30" value="${esc(s.sf_depth)}">
         <div class="help">12 is quick, 14 is a good default, 18+ is slow but sharper. Applies to new analysis.</div>
         <label>Parallel workers</label><input data-s="workers" type="number" min="1" max="16" value="${esc(s.workers)}">
@@ -2448,30 +2491,63 @@ routes.settings = async () => {
         <span></span><div><button class="primary" id="s-save">Save settings</button></div>
       </div>
     </div>
-    <div class="card" style="margin-top:16px"><h2>Teacher</h2>
+    <div class="card" style="margin-top:16px" id="t-card"><h2>Teacher</h2>
+      <p class="small">The teacher talks to a language model through <a href="https://pi.dev" target="_blank" rel="noopener"><code>pi</code></a>, an agent CLI that runs on the server and handles the provider logins.</p>
+      <ul class="t-check" id="t-check"><li>Checking pi…</li></ul>
+      <div id="t-setup"></div>
       <div class="form">
-        <label>Status</label><div class="small" id="t-status">Checking pi…</div>
-        <label>Default model</label><select data-s="teacher_model" id="t-model"><option value="${esc(s.teacher_model)}">${esc(s.teacher_model)}</option></select>
-        <div class="help">The model the teacher uses unless you pick another in the panel. Models come from the <code>pi</code> agent: every provider you're logged in to with <code>pi auth login</code>.</div>
-        <label>Thinking</label><select data-s="teacher_thinking">${["off", "minimal", "low", "medium", "high"].map((t) => `<option ${s.teacher_thinking === t ? "selected" : ""}>${t}</option>`).join("")}</select>
-        <div class="help">More thinking is slower and costs more, and usually explains better. Low is a good default.</div>
+        <label>Model</label><select data-s="teacher_model" id="t-model"><option value="${esc(s.teacher_model)}">${esc(s.teacher_model || "pick automatically")}</option></select>
+        <div class="help">The model the teacher uses unless you pick another in the panel: every model of every provider pi is logged in to. A small, fast one is plenty; Stockfish does the calculating.</div>
+        <label>Thinking</label><select data-s="teacher_thinking" id="t-thinking">${["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((t) => `<option ${s.teacher_thinking === t ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <div class="help">More thinking is slower and costs more, and usually explains better. Low is a good default; xhigh and max only work on some models.</div>
         <label>Answers per day</label><input data-s="teacher_daily_cap" type="number" min="0" value="${esc(s.teacher_daily_cap)}">
         <div class="help">A spending guard: the teacher stops answering after this many answers a day. 0 = no limit.</div>
-        <span></span><div><button class="primary" id="t-save">Save settings</button></div>
+        <label>pi path</label><input data-s="teacher_pi_path" value="${esc(s.teacher_pi_path || "")}" placeholder="auto ($SECOND_PI, or pi on PATH)">
+        <span></span><div class="row"><button class="primary" id="t-save">Save settings</button><button id="t-test" title="Save the model and ask it a one-word question">Test connection</button><button class="ghost" id="t-refresh" title="Check pi again, after installing it or logging in">Refresh</button></div>
+        <span></span><div class="small" id="t-test-out" aria-live="polite"></div>
       </div>
     </div>`;
-  api("/api/teacher/status").then((t) => {
-    if (!document.getElementById("t-status")) return; // left Settings before the answer came back
-    document.getElementById("t-status").innerHTML = t.ready
-      ? `Ready through <code>pi</code>: ${t.models.length} models. Today: ${t.today.answers} answer${t.today.answers === 1 ? "" : "s"}${t.today.cost ? `, $${t.today.cost.toFixed(4)}` : ""}.`
-      : `<span class="c-blunder">${esc(t.reason || "pi has no models. Run pi auth login opencode-go on the server.")}</span>`;
+  const renderTeacher = (t) => {
+    if (!document.getElementById("t-check")) return; // left Settings before the answer came back
+    document.getElementById("t-check").innerHTML = teacherChecklist(t);
+    document.getElementById("t-setup").innerHTML = teacherSetup(t);
+    const prov = document.getElementById("t-prov");
+    if (prov) prov.onchange = () => { document.getElementById("t-login").textContent = `pi auth login ${prov.value}`; };
     const sel = document.getElementById("t-model");
     if (t.models.length) {
       const groups = {};
       for (const m of t.models) (groups[m.provider] ||= []).push(m);
       sel.innerHTML = Object.entries(groups).map(([p, ms]) => `<optgroup label="${esc(p)}">${ms.map((m) => `<option value="${esc(m.id)}"${m.id === t.model ? " selected" : ""}>${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
     }
-  }).catch(() => { const el = document.getElementById("t-status"); if (el) el.textContent = "Couldn't reach the teacher."; });
+    document.getElementById("t-test").disabled = !t.ready;
+  };
+  api("/api/teacher/status").then(renderTeacher).catch(() => { const el = document.getElementById("t-check"); if (el) el.innerHTML = `<li class="c-blunder">Couldn't reach the teacher.</li>`; });
+  document.getElementById("t-card").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    const text = document.getElementById(b.dataset.copy).textContent;
+    navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast(text));
+  });
+  document.getElementById("t-refresh").onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    document.getElementById("t-check").innerHTML = "<li>Checking pi…</li>";
+    try { renderTeacher(await post("/api/teacher/refresh")); } catch (err) { toast(err.message); }
+    btn.disabled = false;
+  };
+  document.getElementById("t-test").onclick = async (e) => {
+    const btn = e.currentTarget, out = document.getElementById("t-test-out"), model = document.getElementById("t-model").value;
+    btn.disabled = true;
+    out.textContent = `Asking ${model}…`;
+    try {
+      await post("/api/settings", { teacher_model: model });
+      const r = await post("/api/teacher/test", { model });
+      out.innerHTML = r.ok
+        ? `<span class="c-best">✓ ${esc(r.model)} answered in ${r.seconds}s:</span> “${esc(r.reply)}”`
+        : `<span class="c-blunder">✗ ${esc(r.model || model)} failed after ${r.seconds}s:</span> ${esc(r.error)}`;
+    } catch (err) { out.innerHTML = `<span class="c-blunder">✗ ${esc(err.message)}</span>`; }
+    btn.disabled = false;
+  };
   const pText = document.getElementById("p-text"), pDrop = document.getElementById("p-drop");
   const readFiles = async (files) => {
     const texts = await Promise.all([...files].map((f) => f.text()));
@@ -2525,6 +2601,21 @@ routes.settings = async () => {
   const sa = document.getElementById("a-syncall");
   if (sa) sa.onclick = async () => { const r = await post("/api/sync", {}); toast(r.started ? "Sync started." : r.message); };
   document.getElementById("t-save").onclick = () => document.getElementById("s-save").click();
+  const sfGet = document.getElementById("sf-get");
+  if (sfGet) sfGet.onclick = async () => {
+    const msg = document.getElementById("sf-msg");
+    sfGet.disabled = true;
+    msg.textContent = "Downloading the official Stockfish build…";
+    await post("/api/setup/stockfish");
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const st = await api("/api/setup/status");
+      if (st.downloading) continue;
+      if (st.stockfish_found) { msg.textContent = "Stockfish installed."; setTimeout(() => location.reload(), 1200); }
+      else { msg.textContent = `Download failed: ${st.error || "unknown error"}`; sfGet.disabled = false; }
+      break;
+    }
+  };
   document.getElementById("s-save").onclick = async () => {
     const body = {};
     $view.querySelectorAll("[data-s]").forEach((i) => (body[i.dataset.s] = i.value));

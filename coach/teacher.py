@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import shutil
 import subprocess
 import threading
 import time
@@ -26,7 +25,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from coach import db
+from coach import db, pi_setup
 from coach.analysis import centipawns, classify, win_probability
 from coach.lessons import LESSONS, chapter_plies
 from coach.motifs import MOTIFS, classify_error
@@ -39,7 +38,7 @@ SESSIONS = db.DB_PATH.parent / "teacher"
 TOKEN = secrets.token_hex(16)  # the pi extension proves it was started by this process
 DEPTH = 16
 TIMEOUT = 240  # seconds for one answer, tool calls included
-THINKING = ("off", "minimal", "low", "medium", "high")
+THINKING = pi_setup.THINKING
 PIECE_NAMES = {
     chess.PAWN: "pawn",
     chess.KNIGHT: "knight",
@@ -50,7 +49,7 @@ PIECE_NAMES = {
 }
 VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 100}
 
-SYSTEM = """You are a friendly, honest chess coach inside Pawn Coach, a training app. You are talking to a club player \
+SYSTEM = """You are a friendly, honest chess coach inside Second, a training app. You are talking to a club player \
 about a position on their board. Help them understand the ideas: plans, pawn structure, piece activity, king safety, \
 tactics and what to remember next time.
 
@@ -78,32 +77,48 @@ choices, ground advice in their own numbers, and recommend lessons from the list
 
 # ------------------------------------------------------------------------------ models (via pi)
 
-_models_cache: tuple[float, list[dict]] = (0.0, [])
+_models_cache: tuple[float, str, list[dict]] = (0.0, "", [])
+_models_error = ""
 
 
 def pi_path() -> str | None:
-    return shutil.which("pi")
+    return pi_setup.pi_binary()
 
 
 def models() -> list[dict]:
-    """Models pi can use right now (only providers you're logged in to are listed)."""
-    global _models_cache
-    if time.time() - _models_cache[0] < 600 and _models_cache[1]:
-        return _models_cache[1]
+    """Models pi can use right now (only providers you're logged in to are listed). Cached for 10 minutes."""
+    global _models_cache, _models_error
     pi = pi_path()
     if not pi:
+        _models_error = "pi isn't installed."
         return []
-    try:
-        out = subprocess.run([pi, "--list-models"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    found = []
-    for line in out.splitlines()[1:]:
-        cols = line.split()
-        if len(cols) >= 5:
-            found.append({"id": f"{cols[0]}/{cols[1]}", "provider": cols[0], "model": cols[1], "thinking": cols[4] == "yes"})
-    _models_cache = (time.time(), found)
+    at, cached_pi, cached = _models_cache
+    if time.time() - at < 600 and cached and cached_pi == pi:
+        return cached
+    found, _models_error = pi_setup.list_models(pi)
+    _models_cache = (time.time(), pi, found)
     return found
+
+
+def refresh_models() -> None:
+    global _models_cache
+    _models_cache = (0.0, "", [])
+
+
+def _pick_effective_model() -> str:
+    """The model to use right now: the saved one if pi can use it, else a small fast one. Computed only, never persisted."""
+    saved = db.setting("teacher_model")
+    ms = models()
+    return pi_setup.pick_model(ms, saved) or saved
+
+
+def effective_model() -> str:
+    """The saved teacher model, or (when pi can't use it, or none is saved) a small fast one pi can use, saved."""
+    saved = db.setting("teacher_model")
+    pick = _pick_effective_model()
+    if pick and pick != saved:
+        db.set_settings({"teacher_model": pick})
+    return pick
 
 
 # ------------------------------------------------------------------------------ describing a position
@@ -537,19 +552,101 @@ def check_answer(text: str, ctx: ContextIn, known: set[str], evaluate: bool = Tr
 # ------------------------------------------------------------------------------ API
 
 
+_versions: dict[str, tuple[str | None, tuple[int, ...] | None]] = {}  # pi path -> (pi --version, node version)
+
+
+def _versions_for(pi: str) -> tuple[str | None, tuple[int, ...] | None]:
+    if pi not in _versions:
+        _versions[pi] = (pi_setup.pi_version(pi), pi_setup.node_version())
+    return _versions[pi]
+
+
 @router.get("/status")
 def status() -> dict:
+    """Everything the setup checklist needs: is pi there, which providers are logged in, which model is used."""
     pi = pi_path()
     ms = models()
+    saved = db.setting("teacher_model")
+    model = _pick_effective_model() if ms else saved
+    version, node = _versions_for(pi) if pi else (None, pi_setup.node_version())
+    ready = pi_setup.ready_providers(ms)
+    if not pi:
+        code, reason = "no_pi", "The pi agent CLI isn't installed on the server."
+    elif not ms and not version:
+        code, reason = "pi_broken", f"pi was found at {pi} but doesn't run."
+    elif not ms:
+        code, reason = "no_providers", f"pi is installed but isn't logged in to any provider ({_models_error})."
+    else:
+        code, reason = None, None
     return {
         "ready": bool(pi and ms),
-        "reason": None if pi else "The pi agent CLI isn't installed on the server.",
+        "code": code,
+        "reason": reason,
+        "pi_path": pi,
+        "version": version,
+        "node": {"version": ".".join(map(str, node)) if node else None, "ok": pi_setup.node_ok(node)},
+        "agent_dir": pi_setup.agent_dir_display(),
+        "list_error": _models_error or None,
+        "install": {"wizard": pi_setup.WIZARD, "npm": pi_setup.INSTALL_CMD, "login": "pi auth login <provider>"},
+        "providers": [{"id": p, "label": label, "env": env, "ready": p in ready} for p, label, env in pi_setup.PROVIDERS]
+        + [{"id": p, "label": p, "env": "", "ready": True} for p in ready if p not in pi_setup.PROVIDER_IDS],
+        "ready_providers": ready,
         "models": ms,
-        "model": db.setting("teacher_model"),
+        "model": model,
+        "saved_model": saved,
+        "auto_picked": bool(model and model != saved),
+        "default_model_available": bool(saved) and saved in {m["id"] for m in ms},
         "thinking": db.setting("teacher_thinking"),
+        "thinking_levels": list(THINKING),
         "cap": int(db.setting("teacher_daily_cap") or 0),
         "today": _today(),
     }
+
+
+class TestIn(BaseModel):
+    model: str | None = None
+
+
+_TEST_INTERVAL = 10.0  # at most one test every 10 seconds, across the process
+_test_lock = threading.Lock()
+_last_test: float = 0.0
+
+_REFRESH_INTERVAL = 5.0  # at most one refresh every 5 seconds
+_refresh_lock = threading.Lock()
+_last_refresh: float = 0.0
+
+
+@router.post("/test")
+def test(body: TestIn | None = None) -> dict:
+    """One tiny answer from the chosen (or the effective) model, to check the whole chain works."""
+    model = (body.model if body else None) or effective_model()
+    if not model:
+        raise HTTPException(503, f"pi isn't logged in to any provider. Run `{pi_setup.WIZARD}` on the server.")
+    if model not in {m["id"] for m in models()}:
+        raise HTTPException(400, f"Model not available in pi: {model}")
+    over = _over_daily_cap()
+    if over:
+        raise HTTPException(429, over)
+    global _last_test
+    with _test_lock:
+        now = time.monotonic()
+        if now - _last_test < _TEST_INTERVAL:
+            raise HTTPException(429, "Wait a few seconds before testing again.")
+        _last_test = now
+    return pi_setup.test_connection(model)
+
+
+@router.post("/refresh")
+def refresh() -> dict:
+    """Forget the cached model list and versions (after `pi auth login` or installing pi) and check again."""
+    global _last_refresh
+    with _refresh_lock:
+        now = time.monotonic()
+        if now - _last_refresh >= _REFRESH_INTERVAL:
+            refresh_models()
+            _versions.clear()
+            _last_refresh = now
+    return status()
 
 
 def _today() -> dict:
@@ -559,6 +656,14 @@ def _today() -> dict:
         (start,),
     )
     return {"answers": r["n"], "cost": r["cost"]}
+
+
+def _over_daily_cap() -> str | None:
+    """The 429 detail when today's teacher answers already hit the cap, else None."""
+    cap = int(db.setting("teacher_daily_cap") or 0)
+    if cap and _today()["answers"] >= cap:
+        return f"Daily limit of {cap} answers reached. Change it in Settings."
+    return None
 
 
 @router.get("/memory")
@@ -623,10 +728,12 @@ def ask(body: AskIn) -> StreamingResponse:
         raise HTTPException(400, "empty question")
     if not pi_path():
         raise HTTPException(503, "The pi agent CLI isn't installed on the server.")
-    cap = int(db.setting("teacher_daily_cap") or 0)
-    if cap and _today()["answers"] >= cap:
-        raise HTTPException(429, f"Daily limit of {cap} answers reached. Change it in Settings.")
-    model = body.model or db.setting("teacher_model")
+    over = _over_daily_cap()
+    if over:
+        raise HTTPException(429, over)
+    model = body.model or effective_model()
+    if not model:
+        raise HTTPException(503, f"pi isn't logged in to any provider. Run `{pi_setup.WIZARD}` on the server.")
     if model not in {m["id"] for m in models()}:
         raise HTTPException(400, f"Model not available in pi: {model}")
     try:
@@ -668,12 +775,11 @@ def _pi(cid: str, model: str, prompt: str) -> Generator[str, None, tuple[list[st
         "--system-prompt", SYSTEM,
         "--", prompt,
     ]  # fmt: skip
-    env = os.environ | {
+    env = pi_setup.pi_env({
         "COACH_URL": f"http://127.0.0.1:{os.environ.get('COACH_PORT', '8765')}",
         "COACH_TOKEN": TOKEN,
         "COACH_CHAT": cid,
-        "PI_SKIP_VERSION_CHECK": "1",
-    }
+    })
     proc = subprocess.Popen(cmd, cwd=SESSIONS, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     with _run_lock:
         _running[cid] = proc

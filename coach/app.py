@@ -1,12 +1,10 @@
 """FastAPI app: JSON API + static single-page dashboard.
 
-uv run coach            # http://127.0.0.1:8765
+uv run second           # http://127.0.0.1:8765
 """
 
 from __future__ import annotations
 
-import argparse
-import os
 import threading
 import time
 import uuid
@@ -22,9 +20,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import RequestResponseEndpoint
 
-from coach import db, queries
+from coach import db, paths, queries
 from coach.activity import router as activity_router
-from coach.analysis import Analyser, Service, centipawns, win_probability
+from coach.analysis import Analyser, Service, centipawns, stockfish_path, win_probability
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
@@ -44,14 +42,14 @@ BOX_DAYS = [0, 1, 3, 7, 16, 35, 90]
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     service.start()
     yield
     service.shutdown()
     _interactive.close()
 
 
-app = FastAPI(title="Pawn Coach", lifespan=lifespan)
+app = FastAPI(title="Second", lifespan=lifespan)
 app.include_router(training_router)
 app.include_router(teacher_router)
 app.include_router(saved_router)
@@ -77,6 +75,37 @@ def _filters(color: str = "", tc: str = "", days: str = "", platform: str = "") 
 @app.get("/api/status")
 def status() -> dict:
     return service.status()
+
+
+# First-run setup: lets the UI offer a one-click Stockfish download.
+_setup_state: dict = {"downloading": False, "error": None}
+
+
+@app.get("/api/setup/status")
+def setup_status() -> dict:
+    sf = stockfish_path()
+    return {"stockfish": sf, "stockfish_found": sf is not None, "weights": paths.weights_ok(), **_setup_state}
+
+
+@app.post("/api/setup/stockfish")
+def setup_stockfish() -> dict:
+    from coach.cli import install_stockfish
+
+    if _setup_state["downloading"]:
+        return {"started": False, **_setup_state}
+
+    def run() -> None:
+        try:
+            install_stockfish(progress=None)
+            _setup_state["error"] = None
+        except Exception as e:  # noqa: BLE001
+            _setup_state["error"] = str(e)
+        finally:
+            _setup_state["downloading"] = False
+
+    _setup_state.update(downloading=True, error=None)
+    threading.Thread(target=run, name="stockfish-download", daemon=True).start()
+    return {"started": True, **_setup_state}
 
 
 @app.get("/api/settings")
@@ -652,14 +681,12 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 def main() -> None:
-    import uvicorn
+    """Back-compat entry point (`coach.app:main`); the real CLI lives in coach.cli."""
+    import sys
 
-    ap = argparse.ArgumentParser(description="Pawn Coach")
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8765)
-    a = ap.parse_args()
-    os.environ["COACH_PORT"] = str(a.port)  # the teacher's pi extension calls back on this port
-    uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+    from coach.cli import main as cli_main
+
+    sys.exit(cli_main(["serve", *sys.argv[1:]]))
 
 
 if __name__ == "__main__":

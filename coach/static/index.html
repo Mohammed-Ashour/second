@@ -3,23 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#181825">
-<title>Pawn Coach</title>
-<link rel="icon" href="/static/pieces/wN.svg">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#141210">
+<title>Second</title>
+<meta name="description" content="Your personal chess second: it studies your games and drills the positions you keep getting wrong.">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/workspace.css">
 <script>
   // Apply the saved theme before the first paint, so the page never flashes the wrong colours. See THEMES in app.js.
   (function () {
-    var p = localStorage.getItem("theme") || "mocha";
-    document.documentElement.dataset.theme = p === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "latte" : "mocha") : p;
+    var p = localStorage.getItem("theme") || "study";
+    document.documentElement.dataset.theme = p === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "study-light" : "study") : p;
   })();
 </script>
 </head>
 <body>
 <aside class="side">
-  <div class="rail-head"><a class="brand" href="#/home" aria-label="Pawn Coach"><img src="/static/pieces/wN.svg" alt=""><b>Pawn Coach</b></a>
+  <div class="rail-head"><a class="brand" href="#/home" aria-label="Second, home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M16 77C16 65 12 54 16 40Q23 16 51 12Q53.5 6 60 3Q61 10 59 14Q65 15 68 18L73 25L72 29C74 35 80 43 85 51Q87 54 85 58L80 62Q78 64 75 62L71 60L69 54L56 47C49 47 45 43 43 37C40 56 65 60 74 77ZM22 71C17 43 29 24 49 17C32 28 25 46 22 71ZM19 80H73A2.5 2.5 0 0 1 73 85H69Q70 88 77 89Q82 90 82 96H10Q10 90 15 89Q22 88 23 85H19A2.5 2.5 0 0 1 19 80Z"/></svg><b>Second</b></a>
     <button id="collapse" title="Toggle sidebar" aria-label="Toggle sidebar">‹</button></div>
   <nav>
     <a href="#/home" data-route="home">Home</a>
@@ -45,7 +48,7 @@
 <dialog id="destinations"></dialog>
 <main>
   <header id="tools">
-    <a class="mobile-brand" href="#/home"><img src="/static/pieces/wN.svg" width="25" alt="">Pawn Coach</a>
+    <a class="mobile-brand" href="#/home" aria-label="Second, home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M16 77C16 65 12 54 16 40Q23 16 51 12Q53.5 6 60 3Q61 10 59 14Q65 15 68 18L73 25L72 29C74 35 80 43 85 51Q87 54 85 58L80 62Q78 64 75 62L71 60L69 54L56 47C49 47 45 43 43 37C40 56 65 60 74 77ZM22 71C17 43 29 24 49 17C32 28 25 46 22 71ZM19 80H73A2.5 2.5 0 0 1 73 85H69Q70 88 77 89Q82 90 82 96H10Q10 90 15 89Q22 88 23 85H19A2.5 2.5 0 0 1 19 80Z"/></svg>Second</a>
     <button id="save-btn" hidden title="Save this position, with a note">☆ Save</button>
     <button id="teacher-btn" hidden title="Ask the teacher (T)">Ask the teacher</button>
     <button id="zen" title="Focus mode (Z)" aria-pressed="false">Focus</button>
