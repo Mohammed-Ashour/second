@@ -10,7 +10,9 @@ The lessons are chosen for club players: principled development and plans, not l
 
 from __future__ import annotations
 
-from functools import cache
+import json
+import sqlite3
+from functools import cache, lru_cache
 
 import chess
 
@@ -1054,14 +1056,88 @@ def _label(board: chess.Board) -> str:
     return f"{n}." if board.turn == chess.WHITE else f"{n}..."
 
 
+LESSON_BY_ID = {x["id"]: x for x in LESSONS}
+
+# ------------------------------------------------------------------------------ lesson provider
+# Built-in lessons above plus the repertoires you imported (coach/repertoire.py), as dicts of the same shape.
+# User lessons have id "u<repertoire id>", "custom": True, "rep_id" and "source". They're read from SQLite once per
+# database; anything that changes a repertoire calls invalidate(), and caches built from all_lessons() are keyed by
+# cache_key().
+
+_user_cache: dict[str, list[dict]] = {}
+_generation = 0
+def invalidate() -> None:
+    global _generation
+    _generation += 1
+    _user_cache.clear()
+
+
+def cache_key() -> tuple[str, int]:
+    """Changes whenever the set of lessons can change: a different database or an edited repertoire."""
+    from coach import db
+
+    return str(db.DB_PATH), _generation
+
+
+def user_lesson(rep: dict, chapters: list[dict]) -> dict:
+    return {
+        "id": f"u{rep['id']}",
+        "rep_id": rep["id"],
+        "custom": True,
+        "source": rep["source"],
+        "source_ref": rep.get("source_ref"),
+        "side": rep["side"],
+        "title": rep["title"],
+        "summary": rep.get("summary") or "",
+        "ideas": json.loads(rep.get("ideas") or "[]"),
+        "tags": json.loads(rep.get("tags") or "[]"),
+        "created_at": rep.get("created_at"),
+        "chapters": [
+            {"title": c["title"], "moves": c["moves"], "notes": json.loads(c.get("notes") or "{}")} for c in chapters
+        ],
+    }
+
+
+def user_lessons() -> list[dict]:
+    from coach import db
+
+    key = str(db.DB_PATH)
+    if key in _user_cache:
+        return _user_cache[key]
+    out: list[dict] = []
+    if db.DB_PATH.exists():  # never create a database just to list lessons
+        try:
+            reps = db.rows("SELECT * FROM repertoires ORDER BY id")
+            chs = db.rows("SELECT * FROM rep_chapters ORDER BY rep_id, ord")
+        except sqlite3.OperationalError:  # not migrated yet
+            reps, chs = [], []
+        by_rep: dict[int, list[dict]] = {}
+        for c in chs:
+            by_rep.setdefault(c["rep_id"], []).append(c)
+        out = [user_lesson(r, by_rep.get(r["id"], [])) for r in reps if by_rep.get(r["id"])]
+    _user_cache[key] = out
+    return out
+
+
+def all_lessons() -> list[dict]:
+    return [*LESSONS, *user_lessons()]
+
+
+def get_lesson(lesson_id: str) -> dict | None:
+    if lesson_id in LESSON_BY_ID:
+        return LESSON_BY_ID[lesson_id]
+    if not lesson_id.startswith("u"):
+        return None
+    return next((x for x in user_lessons() if x["id"] == lesson_id), None)
+
+
 @cache
-def chapter_plies(lesson_id: str, idx: int) -> tuple[dict, ...]:
-    """Validated plies for a chapter: fen before, uci, san, note, turn, label."""
-    lesson = LESSON_BY_ID[lesson_id]
-    ch = lesson["chapters"][idx]
+def line_plies(moves: str, notes: tuple[tuple[str, str], ...]) -> tuple[dict, ...]:
+    """Validated plies for a line of SAN moves from the start, with notes keyed by label ("3.Bc4", "3...Bc5")."""
+    by_label = dict(notes)
     b = chess.Board()
     out = []
-    for san in ch["moves"].split():
+    for san in moves.split():
         label = _label(b) + san
         mv = b.parse_san(san)  # raises if the line is wrong
         out.append(
@@ -1072,12 +1148,25 @@ def chapter_plies(lesson_id: str, idx: int) -> tuple[dict, ...]:
                 "san": b.san(mv),
                 "turn": "w" if b.turn == chess.WHITE else "b",
                 "label": label,
-                "note": ch["notes"].get(label, ""),
+                "note": by_label.get(label, ""),
                 "legal": [m.uci() for m in b.legal_moves],
             }
         )
         b.push(mv)
     return tuple(out)
+
+
+def plies_of(chapter: dict) -> tuple[dict, ...]:
+    return line_plies(chapter["moves"], tuple(sorted(chapter["notes"].items())))
+
+
+def chapter_plies(lesson_id: str, idx: int) -> tuple[dict, ...]:
+    """Validated plies for a chapter: fen before, uci, san, note, turn, label. Cached by content, so an edited or
+    re-imported repertoire never sees stale moves."""
+    lesson = get_lesson(lesson_id)
+    if lesson is None:
+        raise KeyError(lesson_id)
+    return plies_of(lesson["chapters"][idx])
 
 
 def final_fen(lesson_id: str, idx: int) -> str:
@@ -1087,20 +1176,21 @@ def final_fen(lesson_id: str, idx: int) -> str:
     return b.fen()
 
 
-LESSON_BY_ID = {x["id"]: x for x in LESSONS}
-
-
-@cache
-def variation_catalog(side: str) -> list[dict]:
+@lru_cache(maxsize=8)
+def _variation_catalog(side: str, key: tuple[str, int]) -> tuple[dict, ...]:
     catalog = []
-    for lesson in LESSONS:
+    for lesson in all_lessons():
         if lesson["side"] != side:
             continue
         for index, chapter in enumerate(lesson["chapters"]):
-            plies = chapter_plies(lesson["id"], index)
+            plies = plies_of(chapter)
             catalog.append({
                 "lesson": lesson["id"], "opening": lesson["title"], "chapter": index, "title": chapter["title"],
                 "moves": [ply["uci"] for ply in plies], "notation": [ply["san"] for ply in plies],
                 "notes": [ply["note"] for ply in plies],
             })
-    return catalog
+    return tuple(catalog)
+
+
+def variation_catalog(side: str) -> list[dict]:
+    return list(_variation_catalog(side, cache_key()))

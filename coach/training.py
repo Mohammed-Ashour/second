@@ -11,7 +11,7 @@ import json
 import time
 from collections.abc import Iterator
 from datetime import date, timedelta
-from functools import cache, lru_cache
+from functools import lru_cache
 from typing import TypedDict
 
 import chess
@@ -21,8 +21,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from coach import db, queries
+from coach import lessons as lesson_store
 from coach.analysis import win_probability, wp_white_from_row
-from coach.lessons import LESSON_BY_ID, LESSONS, chapter_plies, final_fen, variation_catalog
+from coach.lessons import all_lessons, chapter_plies, final_fen, get_lesson, variation_catalog
 from coach.motifs import MOTIFS
 from coach.tags import lesson_tags, move_tags
 
@@ -665,11 +666,12 @@ def get_line(lid: int) -> dict:
     r["plies"] = _line_plies(r["start_fen"], r["moves"].split())
     if r.get("lesson"):
         lid_, idx = r["lesson"].split(":")
-        if lid_ in LESSON_BY_ID:
+        source = get_lesson(lid_)
+        if source and 0 <= int(idx) < len(source["chapters"]):
             notes = {p["uci"] + str(i): p["note"] for i, p in enumerate(chapter_plies(lid_, int(idx)))}
             for i, p in enumerate(r["plies"]):
                 p["note"] = notes.get(p["uci"] + str(i), "")
-            r["lesson_title"] = LESSON_BY_ID[lid_]["title"]
+            r["lesson_title"] = source["title"]
     b = _board(r["start_fen"])
     for u in r["moves"].split():
         b.push_uci(u)
@@ -810,12 +812,16 @@ def _chapter_stats(lesson: dict, idx: int, games: list[dict]) -> dict:
     }
 
 
-@cache
 def _book_moves(side: str) -> frozenset[tuple[str, str]]:
     """Every (position, move) you play in any lesson for this side."""
+    return _book_moves_for(side, lesson_store.cache_key())
+
+
+@lru_cache(maxsize=8)
+def _book_moves_for(side: str, _key: tuple[str, int]) -> frozenset[tuple[str, str]]:
     return frozenset(
         (p["epd"], p["uci"])
-        for lesson in LESSONS
+        for lesson in all_lessons()
         if lesson["side"] == side
         for i in range(len(lesson["chapters"]))
         for p in chapter_plies(lesson["id"], i)
@@ -949,7 +955,7 @@ def branches(side: str = "w", path: str = "", saved_only: bool = False) -> dict:
             option["perfect"] = option.get("perfect", 0) + line["perfect"]
 
     catalog = set()
-    for lesson in LESSONS:
+    for lesson in all_lessons():
         if lesson["side"] != side:
             continue
         for index, chapter in enumerate(lesson["chapters"]):
@@ -977,7 +983,7 @@ def branches(side: str = "w", path: str = "", saved_only: bool = False) -> dict:
 def lessons() -> list[dict]:
     games = {"w": _lesson_games("w"), "b": _lesson_games("b")}
     out = []
-    for lesson in LESSONS:
+    for lesson in all_lessons():
         added = _added(lesson["id"])
         dv = _lesson_deviations(lesson, games[lesson["side"]])
         out.append(
@@ -995,9 +1001,18 @@ def lessons() -> list[dict]:
                 "first": chapter_plies(lesson["id"], 0)[0]["san"],
                 "entry": " ".join(ply["uci"] for ply in chapter_plies(lesson["id"], 0)[:2]),
                 "tags": _tags(lesson),
+                "custom": bool(lesson.get("custom")),
+                **({"rep_id": lesson["rep_id"], "source": lesson["source"]} if lesson.get("custom") else {}),
             }
         )
     return out
+
+
+def _lesson_or_404(lesson_id: str) -> dict:
+    lesson = get_lesson(lesson_id)
+    if not lesson:
+        raise HTTPException(404)
+    return lesson
 
 
 class OpeningPath(BaseModel):
@@ -1006,7 +1021,7 @@ class OpeningPath(BaseModel):
 
 
 def _opening_paths(lesson_id: str) -> Iterator[tuple[list[str], bool]]:
-    lesson = LESSON_BY_ID.get(lesson_id)
+    lesson = get_lesson(lesson_id)
     if not lesson:
         raise HTTPException(404)
     for index in range(len(lesson["chapters"])):
@@ -1046,7 +1061,7 @@ def _opening_graph(lesson_id: str) -> tuple[dict[str, dict], list[dict]]:
 @router.get("/lessons/{lesson_id}/branches")
 def opening_nodes(lesson_id: str) -> dict:
     nodes, personal = _opening_graph(lesson_id)
-    side = LESSON_BY_ID[lesson_id]["side"]
+    side = _lesson_or_404(lesson_id)["side"]
     for node in nodes.values():
         if node["turn"] == side:
             node["review"] = {}
@@ -1087,7 +1102,7 @@ def save_opening(lesson_id: str, body: OpeningPath) -> dict:
         if board.is_game_over() or uci not in [move.uci() for move in board.legal_moves]:
             raise HTTPException(400, "Illegal branch move")
         board.push_uci(uci)
-    if board.turn == (LESSON_BY_ID[lesson_id]["side"] == "w"):
+    if board.turn == (_lesson_or_404(lesson_id)["side"] == "w"):
         raise HTTPException(400, "Finish with your response.")
     with db.connect() as conn:
         if not any(moves[:len(body.moves)] == body.moves for moves, _ in paths):
@@ -1110,7 +1125,7 @@ def opening_answer(lesson_id: str, body: MoveIn) -> dict:
     epd = _board(body.fen).epd()
     nodes, _ = _opening_graph(lesson_id)
     node = nodes.get(epd)
-    if not node or node["turn"] != LESSON_BY_ID[lesson_id]["side"] or body.uci not in node["legal"]:
+    if not node or node["turn"] != _lesson_or_404(lesson_id)["side"] or body.uci not in node["legal"]:
         raise HTTPException(400, "Not a practice move")
     result = None
     grade = "Repertoire move"
@@ -1132,9 +1147,7 @@ def opening_answer(lesson_id: str, body: MoveIn) -> dict:
 
 @router.get("/lessons/{lesson_id}")
 def lesson(lesson_id: str) -> dict:
-    L = LESSON_BY_ID.get(lesson_id)
-    if not L:
-        raise HTTPException(404)
+    L = _lesson_or_404(lesson_id)
     games = _lesson_games(L["side"])
     added = _added(lesson_id)
     chapters = []
@@ -1150,6 +1163,8 @@ def lesson(lesson_id: str) -> dict:
             }
         )
     return {k: L[k] for k in ("id", "side", "title", "summary", "ideas")} | {
+        "custom": bool(L.get("custom")),
+        **({"rep_id": L["rep_id"], "source": L["source"]} if L.get("custom") else {}),
         "chapters": chapters,
         "yours": _lesson_deviations(L, games),
         "variations": variation_catalog(L["side"]),
@@ -1163,9 +1178,7 @@ class LessonAdd(BaseModel):
 
 @router.post("/lessons/{lesson_id}/add")
 def lesson_add(lesson_id: str, body: LessonAdd) -> dict[str, list[int]]:
-    L = LESSON_BY_ID.get(lesson_id)
-    if not L:
-        raise HTTPException(404)
+    L = _lesson_or_404(lesson_id)
     idxs = [body.chapter] if body.chapter is not None else list(range(len(L["chapters"])))
     ids = []
     for i in idxs:

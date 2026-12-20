@@ -55,5 +55,6 @@ def lesson_tags(lesson: dict, first_sans: list[list[str]]) -> list[str]:
             if len(t) > k and t[k] not in out:
                 out.append(t[k])
     for t in lesson.get("tags", []):
-        out.append(t)
+        if t not in out:  # imported repertoires may already carry move tags
+            out.append(t)
     return out

@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from coach import db, pi_setup
 from coach.analysis import centipawns, classify, win_probability
-from coach.lessons import LESSONS, chapter_plies
+from coach.lessons import all_lessons, chapter_plies, get_lesson
 from coach.motifs import MOTIFS, classify_error
 from coach.teacher_check import Line, correction_prompt, line_view, move_checks, verify
 
@@ -297,7 +297,7 @@ def _board_section(b: chess.Board) -> list[str]:
 def _lesson_notes(b: chess.Board) -> list[str]:
     epd = b.epd()
     out = []
-    for lesson in LESSONS:
+    for lesson in all_lessons():
         for i, ch in enumerate(lesson["chapters"]):
             for p in chapter_plies(lesson["id"], i):
                 if p["epd"] == epd:
@@ -336,7 +336,7 @@ def _repertoire_section() -> str:
         "a game left the lesson's moves)",
     ]
     for ls in training.lessons():
-        full = next(x for x in LESSONS if x["id"] == ls["id"])
+        full = get_lesson(ls["id"]) or {"chapters": []}
         chapters = "; ".join(c["title"] for c in full["chapters"])
         stats = f"added {ls['added']}/{ls['chapters']}, trained {ls['trained']}"
         if ls["reached"]:

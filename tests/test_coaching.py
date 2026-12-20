@@ -35,7 +35,7 @@ def test_variations_include_other_white_openings_and_move_explanations() -> None
     assert french["lesson"] == "e4-others" and "d5" in french["notes"][1]
     assert {line["notation"][5] for line in italian} == {"Bc5", "Nf6"}
     assert all(line["notes"][5] for line in italian)
-    assert all(training.LESSON_BY_ID[line["lesson"]]["side"] == "w" for line in catalog)
+    assert all((training.get_lesson(line["lesson"]) or {})["side"] == "w" for line in catalog)
 
 
 def test_lesson_score_handles_checkmate_without_engine() -> None:
