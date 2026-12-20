@@ -30,7 +30,12 @@ build-backend = "hatchling.build"
 packages = ["coach"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "ty>=1.4,<2"]
+dev = [
+    "playwright>=1.66.1",
+    "pytest>=8",
+    "ruff>=0.6",
+    "ty>=1.4,<2",
+]
 
 [tool.ruff]
 line-length = 130
@@ -38,3 +43,7 @@ line-length = 130
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ANN"]
 ignore = ["B905", "B007", "E501", "UP031"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not e2e'"
+markers = ["e2e: Playwright end-to-end tests (run with: uv run --locked pytest -q -m e2e tests/e2e)"]
