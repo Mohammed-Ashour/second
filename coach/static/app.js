@@ -1684,11 +1684,19 @@ routes.branches = async (_, params) => {
 // ------------------------------------------------------------------ repertoire
 routes.repertoire = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
-  const [r, lessons] = await Promise.all([api(`/api/repertoire?${qs()}`), api("/api/lessons")]);
+  let [r, lessons] = await Promise.all([api(`/api/repertoire?${qs()}`), api("/api/lessons")]);
   const allTags = sortTags([...lessons, ...r.leaks, ...r.lines].flatMap((x) => x.tags || []));
   const none = `<p class="small tag-none" hidden>Nothing here has all the selected tags.</p>`;
-  $view.innerHTML = `<div id="rep-root"><h1>Your repertoire</h1>
+  const own = lessons.filter((l) => l.custom);
+  lessons = lessons.filter((l) => !l.custom);
+  $view.innerHTML = `<div id="rep-root"><div class="rep-head"><h1>Your repertoire</h1>
+      <button class="primary" id="rep-add-btn" aria-expanded="false" aria-controls="rep-add">Add repertoire</button></div>
     <p class="sub">Explore your lines as <a href="#/branches?side=w">White</a> or <a href="#/branches?side=b">Black</a>. Try a reply when your opponent leaves the book.</p>
+    <section class="rep-add" id="rep-add" hidden aria-labelledby="rep-add-title"></section>
+    ${own.length ? `<section class="rep-own" data-tag-group><h2>Your own repertoires</h2>${none}<div class="active-lessons">${lessonCards(own)}</div></section>`
+      : `<section class="rep-bring"><h2>Bring your own repertoire</h2>
+        <p>Already have prep? Import it and Second turns every line into a lesson you can study and drill, alongside the built-in ones.</p>
+        <div class="row"><button type="button" data-rep-open="search">Find an opening or study</button><button type="button" data-rep-open="pgn">Paste a PGN</button><button type="button" data-rep-open="games">Build one from my games</button></div></section>`}
     <details class="rep-filter"><summary>Filter by tag</summary>${tagBar(allTags)}</details>
     ${lessons.some(item => item.added) ? `<div class="active-lessons">${lessonCards(lessons.filter(item => item.added))}</div>` : ""}
     <details class="library" ${lessons.some(item => item.added) ? "" : "open"}><summary>Opening library · ${lessons.filter(item => !item.added).length} more lessons</summary>
@@ -1715,6 +1723,9 @@ routes.repertoire = async () => {
         : `<div class="empty small">No saved lines yet. Learn one above, or open the <a href="#/analysis">analysis board</a>, explore a line and press “Train this line”.</div>`}
     </div></div>`;
   useTagFilter(document.getElementById("rep-root"), "rep-tags");
+  import("./repertoire.js").then((m) => m.mountRepertoire({
+    root: document.getElementById("rep-root"), api, post, esc, san, toast, tagColor, tagLabel, styleTags: STYLE_ORDER, own, reload: () => routes.repertoire(),
+  }));
   // No board here: the teacher gets the repertoire itself (lessons, your openings, habits, lines) from the server.
   setTeacher(() => ({
     context: { fen: START, kind: "repertoire", title: "lessons, your openings, habits and lines", user_color: null },
@@ -1756,9 +1767,10 @@ const STYLE_ORDER = Object.keys(TAG_STYLE);
 const TAG_RE = /^(vs )?(1\.(?:\.\.)?)(.+)$/;
 const hashColor = (t) => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 55% 38%)`; };
 const tagColor = (t) => { const m = TAG_RE.exec(t); return m ? TAG_MOVE[m[3]] || hashColor(m[3]) : TAG_STYLE[t] || hashColor(t); };
+const tagLabel = (t) => { const m = TAG_RE.exec(t); return m ? `${m[1] || ""}${m[2].replace("...", "…")}${san(m[3])}` : esc(t); };
 function tagChip(t) {
   const m = TAG_RE.exec(t);
-  const label = m ? `${m[1] || ""}${m[2].replace("...", "…")}${san(m[3])}` : esc(t);
+  const label = tagLabel(t);
   return `<button type="button" class="otag ${m ? "mv" : "st"}" data-tag="${esc(t)}" style="--c:${tagColor(t)}" title="Show only “${esc(t)}”">${label}</button>`;
 }
 const tagChips = (tags) => (tags && tags.length ? `<span class="otags">${tags.map(tagChip).join("")}</span>` : "");
@@ -1811,16 +1823,19 @@ function useTagFilter(root, storeKey) {
 const moveNo = (label) => label.replace(/[^.]+$/, "").replace("...", "…");
 const pathMove = (x) => { const m = /^(\d+\.(?:\.\.)?)(.+)$/.exec(x); return m ? `${m[1].replace("...", "…")}${san(m[2])}` : san(x); };
 
+const OWN_SOURCE = { pgn: "From a PGN", lichess: "From a Lichess study", games: "From your games", opening: "Built from master games" };
 function lessonCards(list) {
-  return list.map((l) => `<div class="lesson-card" ${tagData(l.tags)}>
-    <div class="lesson-head"><img class="fig" src="/static/pieces/${l.side}K.svg" alt=""> <b>${esc(l.title)}</b></div>
+  return list.map((l) => `<div class="lesson-card${l.custom ? " own" : ""}" ${tagData(l.tags)}>
+    <div class="lesson-head"><img class="fig" src="/static/pieces/${l.side}K.svg" alt=""> <b class="lesson-title">${esc(l.title)}</b>${l.custom ? ` <span class="badge">Yours</span>` : ""}</div>
+    ${l.custom ? `<div class="small own-source">${OWN_SOURCE[l.source] || "Imported"}</div>` : ""}
     ${l.added ? `<progress max="${l.chapters}" value="${l.trained}" aria-label="Chapters practised"></progress><span class="small">${l.trained} of ${l.chapters} chapters practised</span>` : ""}
     ${tagChips(l.tags)}
-    <p>${esc(l.summary)}</p>
+    ${l.summary ? `<p>${esc(l.summary)}</p>` : ""}
     <p class="small">${l.reached ? `In your games: ${l.reached} game${l.reached === 1 ? "" : "s"}, ${pct(l.score)} score${l.left_book ? `; you left the book ${times(l.left_book)}` : ""}.` : "You haven't played into it yet."}
       ${l.chapters} chapters${l.added ? `, ${l.added} in your repertoire` : ""}.</p>
     <a href="#/lesson/${l.id}"><button class="${l.added ? "" : "primary"}">${l.added ? "Continue" : "Open lesson"}</button></a>
-    <a href="#/branches?side=${l.side}&path=${encodeURIComponent(l.entry)}">Move tree</a>
+    ${l.entry ? `<a href="#/branches?side=${l.side}&path=${encodeURIComponent(l.entry)}">Move tree</a>` : ""}
+    ${l.custom ? `<div class="row rep-own-actions" data-rep="${esc(l.rep_id)}"><button type="button" class="ghost" data-act="rename">Rename</button><span class="share-wrap"><button type="button" class="ghost" data-act="share" aria-expanded="false">Share</button></span><button type="button" class="ghost" data-act="delete">Delete</button></div>` : ""}
   </div>`).join("");
 }
 
@@ -1838,7 +1853,7 @@ routes.lesson = async ([id], params) => {
   const color = line => palette[L.variations.indexOf(line) % palette.length];
   let previous = null;
   let free = null;
-  $view.innerHTML = `<p class="small"><a href="#/repertoire">Openings</a> › Lessons</p>
+  $view.innerHTML = `<p class="small lesson-crumbs"><span><a href="#/repertoire">Openings</a> › ${L.custom || String(id).startsWith("u") ? "Your repertoires" : "Lessons"}</span><span class="share-wrap"><button type="button" class="ghost" id="ls-share" aria-expanded="false">Share</button></span></p>
     <h1>${esc(L.title)}</h1><details class="lesson-guide"><summary>Key ideas and your game history</summary><div id="ls-tags">${tagChips(L.tags)}</div><p class="sub">${esc(L.summary)}</p>
     <div class="grid cols-2" style="margin-bottom:30px">
       <div class="card"><h2>Key ideas</h2><ul class="ideas">${L.ideas.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>
@@ -1866,6 +1881,7 @@ routes.lesson = async ([id], params) => {
       <div id="ls-personal"></div></div>
     </div></div>`;
   const board = new Board(document.getElementById("lsboard"), { orientation: side });
+  document.getElementById("ls-share").onclick = (e) => { const b = e.currentTarget; import("./repertoire.js").then((m) => m.toggleShare(b, `/api/lessons/${id}/pgn`, toast)); };
   const rail = document.getElementById("ls-eval");
   const scores = new Map();
   let scoreTimer, wanted, evaluating = false;
