@@ -109,6 +109,23 @@ def test_reconcile_fixes_missing_game_id_and_keeps_suspended() -> None:
     assert row["suspended"] == 1
 
 
+def test_reconcile_revives_retired_drill_when_it_qualifies_again() -> None:
+    epd = epd_after("c4")
+    account = add_account("alice")
+    add_game("game-a", account, 100)
+    add_move("game-a", 0, epd, loss=0.01)
+    add_drill(epd, "game-a", reps=2, times_seen=1)
+
+    analysis.reconcile_drills([epd])
+    row = drill(epd)
+    assert row is not None and row["suspended"] == 1 and row["times_seen"] == 0
+
+    db.connect().execute("UPDATE moves SET loss = 0.3 WHERE game_id = 'game-a'")
+    analysis.reconcile_drills([epd])
+    row = drill(epd)
+    assert row is not None and row["suspended"] == 0 and row["times_seen"] == 1 and row["reps"] == 2
+
+
 def test_reconcile_deletes_drill_without_history_or_references() -> None:
     epd = epd_after("e4", "e5", "Nf3")
     add_drill(epd, "game-gone", times_seen=3)

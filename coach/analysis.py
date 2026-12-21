@@ -83,7 +83,7 @@ def reconcile_drills(epds: Iterable[str]) -> None:
         chunk = unique[start : start + 500]
         marks = ",".join("?" * len(chunk))
         drills = c.execute(
-            f"SELECT id, epd, game_id, reps, lapses FROM drills WHERE source = 'game' AND epd IN ({marks})", chunk
+            f"SELECT id, epd, game_id, reps, lapses, times_seen, suspended FROM drills WHERE source = 'game' AND epd IN ({marks})", chunk
         ).fetchall()
         if not drills:
             continue
@@ -121,7 +121,12 @@ def reconcile_drills(epds: Iterable[str]) -> None:
             count = counts.get(d["epd"], 0)
             if count > 0:
                 gid = d["game_id"] if d["game_id"] in qualifying.get(d["epd"], set()) else latest.get(d["epd"])
-                c.execute("UPDATE drills SET times_seen = ?, game_id = ? WHERE id = ?", (count, gid, d["id"]))
+                # times_seen = 0 on a suspended drill means reconcile retired it (not the user): bring it back
+                revive = d["suspended"] and d["times_seen"] == 0
+                c.execute(
+                    "UPDATE drills SET times_seen = ?, game_id = ?, suspended = CASE WHEN ? THEN 0 ELSE suspended END WHERE id = ?",
+                    (count, gid, int(revive), d["id"]),
+                )
             elif d["id"] in saved_ids or d["epd"] in saved_epds:
                 continue  # a saved position keeps its drill, however the analysis moved
             elif d["reps"] == 0 and d["lapses"] == 0 and d["id"] not in event_refs:
