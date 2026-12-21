@@ -96,7 +96,7 @@ class Analyser:
             if not path:
                 raise RuntimeError("Stockfish not found. Run `second setup stockfish` or set its path in Settings.")
             self.engine = chess.engine.SimpleEngine.popen_uci(path)
-            self.engine.configure({"Threads": int(db.setting("sf_threads") or 1), "Hash": int(db.setting("sf_hash_mb") or 32)})
+            self.engine.configure({"Threads": db.setting_int("sf_threads"), "Hash": db.setting_int("sf_hash_mb")})
         return self.engine
 
     def close(self) -> None:
@@ -169,8 +169,8 @@ class Analyser:
         g = db.one("SELECT * FROM games WHERE id = ?", (game_id,))
         if g is None:
             return
-        depth = int(db.setting("sf_depth") or 14)
-        max_ply = int(db.setting("analysis_max_ply") or 0)
+        depth = db.setting_int("sf_depth")
+        max_ply = db.setting_int("analysis_max_ply")
         board = chess.Board(g["start_fen"] or chess.STARTING_FEN)
         ucis = g["moves"].split()
         if max_ply:
@@ -312,7 +312,7 @@ class Service:
         c.execute("UPDATE games SET analysed = 0 WHERE analysed = 2")
         c.commit()
         threading.Thread(target=backfill_motifs, daemon=True, name="motifs").start()
-        n = int(db.setting("workers") or 1)
+        n = db.setting_int("workers")
         for i in range(n):
             t = threading.Thread(target=self._work, args=(i,), daemon=True, name=f"analyser-{i}")
             t.start()
@@ -405,15 +405,19 @@ class Service:
 
     def _sync_loop(self) -> None:
         while not self.stop.wait(60):
-            hours = float(db.setting("auto_sync_hours") or 0)
-            if hours <= 0:
-                continue
-            due = db.required(
-                "SELECT COUNT(*) AS n FROM accounts WHERE last_sync_at IS NULL OR last_sync_at < ?",
-                (int(time.time() - hours * 3600),),
-            )["n"]
-            if due:
-                self.sync()
+            try:
+                hours = db.setting_float("auto_sync_hours")
+                if hours <= 0:
+                    continue
+                due = db.required(
+                    "SELECT COUNT(*) AS n FROM accounts WHERE last_sync_at IS NULL OR last_sync_at < ?",
+                    (int(time.time() - hours * 3600),),
+                )["n"]
+                if due:
+                    self.sync()
+            except Exception as e:  # noqa: BLE001 - one bad iteration must not kill the loop
+                self.last_error = f"Auto-sync: {e}"
+                traceback.print_exc()
 
     def status(self) -> dict:
         counts = {r["analysed"]: r["n"] for r in db.rows("SELECT analysed, COUNT(*) AS n FROM games GROUP BY analysed")}
