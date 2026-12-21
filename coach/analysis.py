@@ -16,6 +16,7 @@ import threading
 import time
 import traceback
 from collections import OrderedDict
+from collections.abc import Iterable
 
 import chess
 import chess.engine
@@ -64,6 +65,74 @@ def move_accuracy(loss: float) -> float:
 
 def epd(board: chess.Board) -> str:
     return board.epd()
+
+
+def reconcile_drills(epds: Iterable[str]) -> None:
+    """Reconcile game drills for these positions with the current moves (no commit; the caller commits).
+
+    For each source='game' drill: refresh times_seen (and game_id when it no longer qualifies) from the moves
+    that still qualify (by_user with loss >= DRILL_MIN_LOSS). When none qualify any more, delete drills with no
+    learning history and no references, otherwise suspend them so the history is kept. Drills a saved position
+    references (by id or by position) are never retired, and line/saved drills are never touched.
+    """
+    unique = list(dict.fromkeys(epds))
+    if not unique:
+        return
+    c = db.connect()
+    for start in range(0, len(unique), 500):
+        chunk = unique[start : start + 500]
+        marks = ",".join("?" * len(chunk))
+        drills = c.execute(
+            f"SELECT id, epd, game_id, reps, lapses, times_seen, suspended FROM drills WHERE source = 'game' AND epd IN ({marks})", chunk
+        ).fetchall()
+        if not drills:
+            continue
+        ids = [d["id"] for d in drills]
+        id_marks = ",".join("?" * len(ids))
+        counts = {
+            r["epd"]: r["n"]
+            for r in c.execute(
+                f"SELECT epd, COUNT(*) AS n FROM moves WHERE by_user = 1 AND loss >= ? AND epd IN ({marks}) GROUP BY epd",
+                [DRILL_MIN_LOSS, *chunk],
+            )
+        }
+        saved_ids = {
+            r["drill_id"]
+            for r in c.execute(f"SELECT drill_id FROM saved WHERE drill_id IN ({id_marks})", ids)
+            if r["drill_id"] is not None
+        }
+        saved_epds = {r["epd"] for r in c.execute(f"SELECT epd FROM saved WHERE epd IN ({marks})", chunk)}
+        event_refs = {
+            r["ref"]
+            for r in c.execute(f"SELECT DISTINCT ref FROM events WHERE kind = 'puzzle' AND ref IN ({id_marks})", ids)
+            if r["ref"] is not None
+        }
+        qualifying: dict[str, set[str]] = {}
+        latest: dict[str, str] = {}
+        for r in c.execute(
+            f"""SELECT m.epd, m.game_id FROM moves m JOIN games g ON g.id = m.game_id
+                WHERE m.by_user = 1 AND m.loss >= ? AND m.epd IN ({marks})
+                ORDER BY g.played_at DESC, m.game_id DESC""",
+            [DRILL_MIN_LOSS, *chunk],
+        ):
+            qualifying.setdefault(r["epd"], set()).add(r["game_id"])
+            latest.setdefault(r["epd"], r["game_id"])
+        for d in drills:
+            count = counts.get(d["epd"], 0)
+            if count > 0:
+                gid = d["game_id"] if d["game_id"] in qualifying.get(d["epd"], set()) else latest.get(d["epd"])
+                # times_seen = 0 on a suspended drill means reconcile retired it (not the user): bring it back
+                revive = d["suspended"] and d["times_seen"] == 0
+                c.execute(
+                    "UPDATE drills SET times_seen = ?, game_id = ?, suspended = CASE WHEN ? THEN 0 ELSE suspended END WHERE id = ?",
+                    (count, gid, int(revive), d["id"]),
+                )
+            elif d["id"] in saved_ids or d["epd"] in saved_epds:
+                continue  # a saved position keeps its drill, however the analysis moved
+            elif d["reps"] == 0 and d["lapses"] == 0 and d["id"] not in event_refs:
+                c.execute("DELETE FROM drills WHERE id = ?", (d["id"],))
+            else:
+                c.execute("UPDATE drills SET suspended = 1, times_seen = 0 WHERE id = ?", (d["id"],))
 
 
 def stockfish_path() -> str | None:
@@ -222,6 +291,13 @@ class Analyser:
                 motif = classify_error(b, u, pos, cache.get(epd(positions[i + 1])))
             rows.append((game_id, i, epd(b), u, san, int(by_user), wpb, wpa, loss, cls, pawn_found, motif))
 
+        old_epds = {
+            r["epd"]
+            for r in c.execute(
+                "SELECT DISTINCT epd FROM moves WHERE game_id = ? AND by_user = 1 AND loss >= ?",
+                (game_id, DRILL_MIN_LOSS),
+            )
+        }
         c.execute("DELETE FROM moves WHERE game_id = ?", (game_id,))
         c.executemany(
             """INSERT INTO moves(game_id, ply, epd, uci, san, by_user, wp_before, wp_after, loss, class, pawn_found, motif)
@@ -234,6 +310,8 @@ class Analyser:
             (acc, counts["inaccuracy"], counts["mistake"], counts["blunder"], game_id),
         )
         self._make_drills(before, rows, cache)
+        new_epds = {row[2] for row in rows if row[5] and row[8] >= DRILL_MIN_LOSS}
+        reconcile_drills(old_epds | new_epds)
         c.commit()
 
     def _make_drills(self, before: list[chess.Board], rows: list[tuple], cache: dict[str, dict]) -> None:
