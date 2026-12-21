@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     added_at INTEGER NOT NULL,
     last_sync_at INTEGER,
     last_sync_error TEXT,
+    synced_through INTEGER,             -- every game <= this (down to MIN(played_at)) is known imported
     UNIQUE (platform, username COLLATE NOCASE)
 );
 
@@ -246,6 +247,7 @@ MIGRATIONS = [
     ("lines", "lesson", "TEXT"),  # "<lesson id>:<chapter index>" for lines added from a lesson
     ("teacher_messages", "diagrams", "TEXT"),
     ("teacher_messages", "revised", "INTEGER NOT NULL DEFAULT 0"),  # 1: rewritten after failing the Stockfish check
+    ("accounts", "synced_through", "INTEGER"),
 ]
 
 DEFAULT_SETTINGS = {
@@ -288,10 +290,19 @@ def connect() -> sqlite3.Connection:
 def init() -> None:
     c = connect()
     c.executescript(SCHEMA)
+    added_checkpoint = False
     for table, col, decl in MIGRATIONS:
         have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         if col not in have:
             c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            if (table, col) == ("accounts", "synced_through"):
+                added_checkpoint = True
+    if added_checkpoint:
+        # Existing data predates the checkpoint, so it is assumed complete down from MAX(played_at).
+        c.execute(
+            "UPDATE accounts SET synced_through = (SELECT MAX(played_at) FROM games WHERE account_id = accounts.id) "
+            "WHERE synced_through IS NULL"
+        )
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
     if not c.execute("SELECT 1 FROM settings WHERE key = 'events_backfilled'").fetchone():
