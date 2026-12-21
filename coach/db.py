@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import math
 import os
 import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from coach import paths
+from coach.pi_setup import THINKING
 
 ROOT = paths.REPO_ROOT
 DB_PATH: Path = paths.db_path()  # $SECOND_DB / $COACH_DB / <data dir>/coach.db (see coach/paths.py)
@@ -269,6 +271,104 @@ DEFAULT_SETTINGS = {
     "teacher_notes": "",
 }
 
+# Validation for every key in DEFAULT_SETTINGS: (kind, ...) where kind is "int"/"float" with (min, max),
+# "enum" with the allowed values, or "str" with a maximum length. Numeric bounds mirror the inputs in
+# coach/static/app.js (sf_depth 8-30, workers/sf_threads 1-16, sf_hash_mb 16-4096, auto_sync_hours and
+# teacher_daily_cap from 0, analysis_max_ply from 0); where the frontend sets no maximum, one is chosen here.
+SETTING_SPEC: dict[str, tuple] = {
+    "sf_depth": ("int", 8, 30),
+    "sf_threads": ("int", 1, 16),
+    "workers": ("int", 1, 16),
+    "sf_hash_mb": ("int", 16, 4096),
+    "analysis_max_ply": ("int", 0, 400),
+    "auto_sync_hours": ("float", 0, 168),
+    "lichess_token": ("str", 500),
+    "stockfish_path": ("str", 500),
+    "pgn_names": ("str", 500),
+    "drill_backlog": ("enum", ("recent", "all")),
+    "drill_recent_games": ("int", 5, 500),
+    "teacher_model": ("str", 500),
+    "teacher_thinking": ("enum", THINKING),
+    "teacher_pi_path": ("str", 500),
+    "teacher_daily_cap": ("int", 0, 10000),
+    "teacher_memory": ("enum", ("on", "off")),
+    "teacher_questions": ("enum", ("on", "off")),
+    "teacher_notes": ("str", 4000),
+}
+
+
+def _as_int(value: object) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) and value.is_integer() else None
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return None
+        try:
+            f = float(s)
+        except ValueError:
+            return None
+        return int(f) if math.isfinite(f) and f.is_integer() else None
+    return None
+
+
+def _as_float(value: object) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return float(value)
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return None
+        try:
+            f = float(s)
+        except ValueError:
+            return None
+        return f if math.isfinite(f) else None
+    return None
+
+
+def validate_settings(values: Mapping[str, object]) -> tuple[dict[str, str], dict[str, str]]:
+    """Validate known settings, returning (normalised values to store, {key: error}). Unknown keys are ignored."""
+    clean: dict[str, str] = {}
+    errors: dict[str, str] = {}
+    for key, value in values.items():
+        spec = SETTING_SPEC.get(key)
+        if spec is None:
+            continue
+        kind = spec[0]
+        if kind == "int":
+            n = _as_int(value)
+            if n is None or not spec[1] <= n <= spec[2]:
+                errors[key] = f"Must be a whole number between {spec[1]} and {spec[2]}."
+            else:
+                clean[key] = str(n)
+        elif kind == "float":
+            f = _as_float(value)
+            if f is None or not spec[1] <= f <= spec[2]:
+                errors[key] = f"Must be a number between {spec[1]} and {spec[2]}."
+            else:
+                clean[key] = str(int(f)) if f.is_integer() else repr(f)
+        elif kind == "enum":
+            if not isinstance(value, str) or value.strip() not in spec[1]:
+                errors[key] = f"Must be one of: {', '.join(spec[1])}."
+            else:
+                clean[key] = value.strip()
+        elif not isinstance(value, str):
+            errors[key] = "Must be text."
+        elif len(value) > spec[1]:
+            errors[key] = f"Must be at most {spec[1]} characters."
+        else:
+            clean[key] = value
+    return clean, errors
+
 _local = threading.local()
 
 
@@ -313,6 +413,31 @@ def setting(key: str) -> str:
     return r["value"] if r else DEFAULT_SETTINGS.get(key, "")
 
 
+def setting_int(key: str) -> int:
+    """Stored numeric setting, tolerant of values written before validation existed: unparseable values
+    fall back to the default, numeric ones are clamped to the spec bounds."""
+    default = _as_int(DEFAULT_SETTINGS.get(key, ""))
+    parsed = _as_int(setting(key))
+    if parsed is None:
+        return default if default is not None else 0
+    spec = SETTING_SPEC.get(key)
+    if spec is not None and spec[0] == "int":
+        return max(spec[1], min(spec[2], parsed))
+    return parsed
+
+
+def setting_float(key: str) -> float:
+    """Float counterpart of setting_int."""
+    default = _as_float(DEFAULT_SETTINGS.get(key, ""))
+    parsed = _as_float(setting(key))
+    if parsed is None:
+        return default if default is not None else 0.0
+    spec = SETTING_SPEC.get(key)
+    if spec is not None and spec[0] == "float":
+        return max(spec[1], min(spec[2], parsed))
+    return parsed
+
+
 def set_settings(values: dict[str, str]) -> None:
     c = connect()
     for k, v in values.items():
@@ -327,7 +452,7 @@ def active_drills() -> str:
     from one of your most recent games (counted in games, not days, so it works however often you play)."""
     if setting("drill_backlog") == "all":
         return "1 = 1"
-    n = max(1, int(float(setting("drill_recent_games") or 30)))
+    n = setting_int("drill_recent_games")
     return (
         "(source != 'game' OR times_seen >= 2 OR reps > 0 OR game_id IN "
         f"(SELECT id FROM games WHERE platform != 'local' ORDER BY played_at DESC LIMIT {n}))"
