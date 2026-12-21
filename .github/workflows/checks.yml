@@ -46,6 +46,45 @@ jobs:
           /tmp/wheel-venv/bin/second --version
           /tmp/wheel-venv/bin/second doctor || true
           /tmp/wheel-venv/bin/python -c "from coach.pawn_model import PawnModel; PawnModel()"
+      - name: Backup and restore round trip with the installed CLI
+        env:
+          SECOND_DATA_DIR: /tmp/a
+        run: |
+          /tmp/wheel-venv/bin/python -c "
+          from coach import db
+          db.init()
+          c = db.connect()
+          c.execute('INSERT INTO accounts(id, platform, username, added_at) VALUES (?, ?, ?, ?)', (1, 'lichess', 'alice', 0))
+          c.execute('INSERT INTO games(id, account_id, platform, played_at, user_color, moves, ply_count) VALUES (?, ?, ?, ?, ?, ?, ?)', ('lichess:test1', 1, 'lichess', 0, 'w', 'e2e4 e7e5', 2))
+          c.commit()
+          "
+          /tmp/wheel-venv/bin/second backup /tmp/b.tar.gz
+          SECOND_DATA_DIR=/tmp/fresh /tmp/wheel-venv/bin/second restore /tmp/b.tar.gz
+          /tmp/wheel-venv/bin/python -c "
+          import sqlite3
+          conn = sqlite3.connect('/tmp/fresh/coach.db')
+          account = conn.execute('SELECT platform, username FROM accounts WHERE id = 1').fetchone()
+          game = conn.execute('SELECT moves FROM games WHERE id = ?', ('lichess:test1',)).fetchone()
+          assert account == ('lichess', 'alice'), account
+          assert game == ('e2e4 e7e5',), game
+          print('restore round trip ok:', account, game)
+          "
+
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install uv==0.13.12
+      - run: uv sync --locked
+      - run: uv run second setup stockfish
+      - run: uv run second doctor
+      # conftest points SECOND_DATA_DIR at a temp dir, so find_stockfish() reaches the downloaded
+      # engine through PATH (its last fallback) rather than <data dir>/bin.
+      - run: PATH="$HOME/.local/share/second/bin:$PATH" uv run pytest -q -m engine
 
   e2e:
     runs-on: ubuntu-latest
@@ -54,7 +93,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.13'
       - run: python -m pip install uv==0.13.12
       - run: uv sync --locked
       - run: uv run playwright install --with-deps chromium
