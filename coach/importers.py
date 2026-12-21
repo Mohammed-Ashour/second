@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
 from importlib import metadata
@@ -240,11 +241,44 @@ def _range(account_id: int) -> tuple[int | None, int | None]:
     return r["lo"], r["hi"]
 
 
+def _checkpoint(account: dict) -> int | None:
+    """Play through which this account is known complete, or None if never checkpointed."""
+    vals = [v for v in (account.get("synced_through"),) if v is not None]
+    r = db.one("SELECT synced_through FROM accounts WHERE id = ?", (account["id"],))
+    if r and r["synced_through"] is not None:
+        vals.append(r["synced_through"])
+    return max(vals) if vals else None
+
+
+def _floor(first: int | None, checkpoint: int | None) -> int | None:
+    """Normal sync fetches games with played_at > floor. Without a checkpoint but with games, re-walk from MIN."""
+    if checkpoint is not None:
+        return checkpoint
+    return first - 1 if first is not None else None
+
+
+def _advance_checkpoint(c: sqlite3.Connection, account_id: int) -> None:
+    hi = c.execute("SELECT MAX(played_at) AS hi FROM games WHERE account_id = ?", (account_id,)).fetchone()["hi"]
+    if hi is not None:
+        c.execute(
+            "UPDATE accounts SET synced_through = ? WHERE id = ? AND (synced_through IS NULL OR synced_through < ?)",
+            (hi, account_id, hi),
+        )
+
+
 def import_lichess(account: dict, max_games: int | None, progress: Callable[[str], None], backfill: bool = False) -> int:
-    first, last = _range(account["id"])
-    since = (last + 1) * 1000 if last and not backfill else None
-    until = first * 1000 - 1 if first and backfill else None
+    first, _last = _range(account["id"])
+    checkpoint = _checkpoint(account)
+    first_import = checkpoint is None and first is None
+    if backfill:
+        since = None
+        until = first * 1000 - 1 if first else None
+    else:
+        floor = _floor(first, checkpoint)
+        since = (floor + 1) * 1000 if floor is not None else None
+        until = None
     n = seen = 0
+    hit_max = False
     c = db.connect()
     for g in _lichess_games(account, since, until, max_games):
         seen += 1
@@ -254,6 +288,11 @@ def import_lichess(account: dict, max_games: int | None, progress: Callable[[str
         if seen % 50 == 0:
             c.commit()
             progress(f"Lichess {account['username']}: {n} new games")
+        if max_games and seen >= max_games:
+            hit_max = True
+            break
+    if not backfill and (not hit_max or first_import):
+        _advance_checkpoint(c, account["id"])
     c.commit()
     return n
 
@@ -327,9 +366,10 @@ def _chesscom_row(account: dict, g: dict) -> dict | None:
 
 
 def import_chesscom(account: dict, max_games: int | None, progress: Callable[[str], None], backfill: bool = False) -> int:
-    first, last = _range(account["id"])
-    if backfill:
-        last = None
+    first, _last = _range(account["id"])
+    checkpoint = _checkpoint(account)
+    first_import = checkpoint is None and first is None
+    floor = None if backfill else _floor(first, checkpoint)
     n = 0
     c = db.connect()
     with _client() as cl:
@@ -337,13 +377,13 @@ def import_chesscom(account: dict, max_games: int | None, progress: Callable[[st
         archives = list(reversed((data or {}).get("archives", [])))  # newest month first
         for url in archives:
             y, m = map(int, url.rstrip("/").split("/")[-2:])
-            if last and (y, m) < time.gmtime(last)[:2]:
+            if floor is not None and (y, m) < time.gmtime(floor)[:2]:
                 break
             if backfill and first and (y, m) > time.gmtime(first)[:2]:
                 continue
             month = _cc_get(cl, url) or {}
             for g in sorted(month.get("games", []), key=lambda g: -g.get("end_time", 0)):
-                if last and g.get("end_time", 0) <= last:
+                if floor is not None and g.get("end_time", 0) <= floor:
                     continue
                 if backfill and first and g.get("end_time", 0) >= first:
                     continue
@@ -351,10 +391,15 @@ def import_chesscom(account: dict, max_games: int | None, progress: Callable[[st
                 if row and store_game(row):
                     n += 1
                 if max_games and n >= max_games:
+                    if not backfill and first_import:
+                        _advance_checkpoint(c, account["id"])
                     c.commit()
                     return n
             c.commit()
             progress(f"Chess.com {account['username']}: {n} new games ({y}-{m:02d})")
+    if not backfill:
+        _advance_checkpoint(c, account["id"])
+        c.commit()
     return n
 
 
