@@ -24,6 +24,7 @@ import chess.engine
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 from coach import db, pi_setup
 from coach.analysis import centipawns, classify, win_probability
@@ -598,7 +599,7 @@ def status() -> dict:
         "default_model_available": bool(saved) and saved in {m["id"] for m in ms},
         "thinking": db.setting("teacher_thinking"),
         "thinking_levels": list(THINKING),
-        "cap": int(db.setting("teacher_daily_cap") or 0),
+        "cap": db.setting_int("teacher_daily_cap"),
         "today": _today(),
     }
 
@@ -658,10 +659,10 @@ def _today() -> dict:
     return {"answers": r["n"], "cost": r["cost"]}
 
 
-def _over_daily_cap() -> str | None:
-    """The 429 detail when today's teacher answers already hit the cap, else None."""
-    cap = int(db.setting("teacher_daily_cap") or 0)
-    if cap and _today()["answers"] >= cap:
+def _over_daily_cap(in_flight: int = 0) -> str | None:
+    """The 429 detail when today's teacher answers (plus answers still being written) hit the cap, else None."""
+    cap = db.setting_int("teacher_daily_cap")
+    if cap and _today()["answers"] + in_flight >= cap:
         return f"Daily limit of {cap} answers reached. Change it in Settings."
     return None
 
@@ -717,8 +718,36 @@ class AskIn(BaseModel):
     strict: bool = True  # the panel's "Check every line with Stockfish": fix failed lines before showing the answer
 
 
-_running: dict[str, subprocess.Popen] = {}
+_running: dict[str, subprocess.Popen] = {}  # chat id -> the pi process answering right now (for cancel)
+_reserved: dict[str, float] = {}  # chat id -> when its answer started; one answer per chat, counted toward the cap
 _run_lock = threading.Lock()
+
+
+def _reserve(cid: str) -> None:
+    """Claim the chat for one answer, atomically with the daily-cap check. Raises 409/429."""
+    with _run_lock:
+        stale = time.time() - 2 * TIMEOUT - 60  # a stream that never started or ended is not running any more
+        for k in [k for k, t in _reserved.items() if t < stale]:
+            del _reserved[k]
+        if cid in _reserved:
+            raise HTTPException(409, "Still answering the last question in this chat.")
+        over = _over_daily_cap(len(_reserved))
+        if over:
+            raise HTTPException(429, over)
+        _reserved[cid] = time.time()
+
+
+def _release(cid: str) -> None:
+    with _run_lock:
+        _reserved.pop(cid, None)
+
+
+def _reserved_stream(cid: str, gen: Iterator[str]) -> Generator[str]:
+    """Hold the chat's reservation for the whole answer: context, pi, checks, correction and saving."""
+    try:
+        yield from gen
+    finally:
+        _release(cid)
 
 
 @router.post("/ask")
@@ -752,10 +781,17 @@ def ask(body: AskIn) -> StreamingResponse:
         chat = db.required("SELECT * FROM teacher_chats WHERE id = ?", (cid,))
     ctx_json = body.context.model_dump_json()
     fresh = chat["context"] != ctx_json  # a new position (or new facts about it): send the Position section
-    with _run_lock:
-        if chat["id"] in _running:
-            raise HTTPException(409, "Still answering the last question in this chat.")
-    return StreamingResponse(_answer(chat, q, model, body.context, ctx_json, fresh, body.strict), media_type="text/event-stream")
+    cid = chat["id"]
+    try:
+        _reserve(cid)
+    except HTTPException:
+        if body.chat != cid:  # the chat was made for this request: don't leave an empty one behind
+            db.connect().execute("DELETE FROM teacher_chats WHERE id = ?", (cid,))
+            db.connect().commit()
+        raise
+    # The stream's finally releases the chat; the background task covers a client that leaves before it starts.
+    stream = _reserved_stream(cid, _answer(chat, q, model, body.context, ctx_json, fresh, body.strict))
+    return StreamingResponse(stream, media_type="text/event-stream", background=BackgroundTask(_release, cid))
 
 
 def _sse(obj: dict) -> str:
@@ -875,7 +911,7 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
         _diagrams[cid] = []
     texts, cost, error = yield from _pi(cid, model, prompt)
     answer = "\n\n".join(texts)
-    revised = False
+    revised = unverified = False
     lines, checks = [], []
     if answer and not error:
         yield _sse({"t": "status", "text": "Checking every line in the answer with Stockfish…"})
@@ -890,7 +926,9 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
             if texts2 and not error2:
                 answer = "\n\n".join(texts2)
                 revised = True
-                lines, checks = check_answer(answer, ctx, _known(cid, known), evaluate=False)
+                # The same Stockfish check as the first answer; no second correction round.
+                lines, checks = check_answer(answer, ctx, _known(cid, known))
+                unverified = any(ln.serious for ln in lines)
             else:
                 error = error2
     placed = sum(1 for ln in lines if ln.status == "ok")
@@ -914,6 +952,8 @@ def _answer(chat: dict, q: str, model: str, ctx: ContextIn, ctx_json: str, fresh
             "cost": cost,
             "model": model,
             "revised": revised,
+            "unverified": unverified,
+            "failed": sum(1 for ln in lines if ln.serious) if unverified else 0,
             "diagrams": diagrams,
             "lines": placed,
             "today": _today(),
