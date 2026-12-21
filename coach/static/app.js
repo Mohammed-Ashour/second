@@ -36,7 +36,9 @@ async function api(path, opts = {}) {
   if (!r.ok) {
     if (data.detail) {
       const first = data.detail.errors && Object.values(data.detail.errors)[0];
-      throw new Error(typeof data.detail === "string" ? data.detail : first || JSON.stringify(data.detail));
+      const err = new Error(typeof data.detail === "string" ? data.detail : first || JSON.stringify(data.detail));
+      if (data.detail.errors) err.fields = data.detail.errors;
+      throw err;
     }
     if (r.status >= 502 && r.status <= 504) throw new Error("Second isn't responding right now (it may be restarting). Reload the page in a moment.");
     throw new Error(`${r.status} ${r.statusText}`.trim());
@@ -2650,7 +2652,11 @@ routes.settings = async () => {
       const r = await post("/api/settings", body);
       toast(r.note ? `Saved. ${r.note}` : "Saved.");
     } catch (e) {
-      toast(e.message);
+      const key = e.fields && Object.keys(e.fields)[0];
+      const input = key && $view.querySelector(`[data-s="${key}"]`);
+      const label = input?.previousElementSibling?.tagName === "LABEL" ? input.previousElementSibling.textContent : "";
+      toast(label ? `${label}: ${e.message}` : e.message);
+      input?.focus();
     }
   };
 };
