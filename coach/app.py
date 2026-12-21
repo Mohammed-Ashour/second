@@ -22,7 +22,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from coach import db, paths, queries
 from coach.activity import router as activity_router
-from coach.analysis import Analyser, Service, centipawns, stockfish_path, win_probability
+from coach.analysis import DRILL_MIN_LOSS, Analyser, Service, centipawns, reconcile_drills, stockfish_path, win_probability
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
@@ -166,7 +166,22 @@ def post_account(body: AccountIn) -> dict:
 @app.delete("/api/accounts/{account_id}")
 def delete_account(account_id: int) -> dict[str, bool]:
     c = db.connect()
+    epds = {
+        r["epd"]
+        for r in c.execute(
+            """SELECT DISTINCT m.epd FROM moves m JOIN games g ON g.id = m.game_id
+               WHERE g.account_id = ? AND m.by_user = 1 AND m.loss >= ?""",
+            (account_id, DRILL_MIN_LOSS),
+        )
+    }
+    epds |= {
+        r["epd"]
+        for r in c.execute(
+            "SELECT epd FROM drills WHERE game_id IN (SELECT id FROM games WHERE account_id = ?)", (account_id,)
+        )
+    }
     c.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+    reconcile_drills(epds)
     c.commit()
     return {"ok": True}
 
