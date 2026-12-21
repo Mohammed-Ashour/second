@@ -45,5 +45,8 @@ select = ["E", "F", "W", "I", "B", "UP", "ANN"]
 ignore = ["B905", "B007", "E501", "UP031"]
 
 [tool.pytest.ini_options]
-addopts = "-m 'not e2e'"
-markers = ["e2e: Playwright end-to-end tests (run with: uv run --locked pytest -q -m e2e tests/e2e)"]
+addopts = "-m 'not e2e and not engine'"
+markers = [
+    "e2e: Playwright end-to-end tests (run with: uv run --locked pytest -q -m e2e tests/e2e)",
+    "engine: Stockfish-backed tests (run with: uv run pytest -q -m engine)",
+]
