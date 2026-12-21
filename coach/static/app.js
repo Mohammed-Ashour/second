@@ -2530,7 +2530,7 @@ routes.settings = async () => {
         <label>Thinking</label><select data-s="teacher_thinking" id="t-thinking">${["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((t) => `<option ${s.teacher_thinking === t ? "selected" : ""}>${t}</option>`).join("")}</select>
         <div class="help">More thinking is slower and costs more, and usually explains better. Low is a good default; xhigh and max only work on some models.</div>
         <label>Answers per day</label><input data-s="teacher_daily_cap" type="number" min="0" value="${esc(s.teacher_daily_cap)}">
-        <div class="help">A spending guard: the teacher stops answering after this many answers a day. 0 = no limit.</div>
+        <div class="help">A spending guard: the teacher stops answering after this many answers a day, counting answers still being written. A corrected answer counts once. 0 = no limit.</div>
         <label>pi path</label><input data-s="teacher_pi_path" value="${esc(s.teacher_pi_path || "")}" placeholder="auto ($SECOND_PI, or pi on PATH)">
         <span></span><div class="row"><button class="primary" id="t-save">Save settings</button><button id="t-test" title="Save the model and ask it a one-word question">Test connection</button><button class="ghost" id="t-refresh" title="Check pi again, after installing it or logging in">Refresh</button></div>
         <span></span><div class="small" id="t-test-out" aria-live="polite"></div>

@@ -147,7 +147,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
     const note = !checks.length ? "" : bad ? ` · ${bad} move${bad === 1 ? "" : "s"} <span class="tmove warn">couldn't be checked</span>`
       : ` · ✓ every move checked by Stockfish`;
     return `<div class="tc-msg bot" id="${id}"><div class="tc-body">${md(m.content, m.checks)}${extra}</div>
-      <div class="tc-meta small">${m.fen && saveDialog ? `<button type="button" class="ghost tc-save" title="Save this position with this explanation">★ Save</button> ` : ""}${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${m.revised ? " · corrected after the Stockfish check" : ""}${note}</div></div>`;
+      <div class="tc-meta small">${m.fen && saveDialog ? `<button type="button" class="ghost tc-save" title="Save this position with this explanation">★ Save</button> ` : ""}${esc(short(m.model))}${m.cost ? ` · ${cost(m.cost)}` : ""}${m.revised ? (m.unverified ? ` · corrected, but <span class="tmove warn">${m.failed || "some"} line${m.failed === 1 ? "" : "s"} still failed the Stockfish check</span>: treat ${m.failed === 1 ? "it" : "them"} with care` : " · corrected after the Stockfish check") : ""}${note}</div></div>`;
   }
 
   // ---------------------------------------------------------------- small boards in answers
@@ -371,7 +371,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
           else if (e.t === "error") live.insertAdjacentHTML("beforeend", `<p class="tc-err small">${esc(e.text)}</p>`);
           else if (e.t === "done") {
             if (e.text) {
-              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost, revised: e.revised, diagrams: e.diagrams, fen: p.context.fen, q });
+              live.outerHTML = msgHtml({ role: "assistant", content: e.text, checks: e.checks, model: e.model, cost: e.cost, revised: e.revised, unverified: e.unverified, failed: e.failed, diagrams: e.diagrams, fen: p.context.fen, q });
               mountDiagrams($("tc-msgs"));
             } else {
               live.classList.remove("live");
