@@ -121,11 +121,14 @@ def get_settings() -> dict:
 def post_settings(body: dict) -> dict:
     if body.get("lichess_token") == "set":
         body.pop("lichess_token")
+    clean, errors = db.validate_settings(body)
+    if errors:
+        raise HTTPException(422, {"errors": errors})
     before = db.get_settings()
-    db.set_settings({k: str(v) for k, v in body.items()})
+    db.set_settings(clean)
     # Only the analysis workers are fixed at startup; everything else (the teacher's model and thinking level,
     # depth, sync) is read when it's next used.
-    changed = [k for k in ("workers", "sf_threads") if k in body and str(body[k]) != before.get(k)]
+    changed = [k for k in ("workers", "sf_threads") if k in clean and clean[k] != before.get(k)]
     return {"ok": True, "note": "Worker count and engine threads apply after a restart." if changed else ""}
 
 
@@ -296,7 +299,7 @@ def evaluate(body: FenIn) -> dict | None:
         raise HTTPException(400, "bad FEN") from e
     if b.is_game_over():
         return {"over": True}
-    depth = min(int(body.depth or db.setting("sf_depth") or 14), 24)
+    depth = min(body.depth or db.setting_int("sf_depth"), 24)
     try:
         with _interactive_lock:
             _interactive.eval_positions([b], depth)
@@ -309,7 +312,7 @@ def evaluate(body: FenIn) -> dict | None:
 
 def _move_loss(board: chess.Board, move: chess.Move) -> float:
     """Win-probability the mover gives up with `move`, by Stockfish."""
-    depth = int(db.setting("sf_depth") or 14)
+    depth = db.setting_int("sf_depth")
     with _interactive_lock:
         eng = _interactive._engine()
         best = eng.analyse(board, chess.engine.Limit(depth=depth, time=3.0))["score"]
@@ -338,7 +341,7 @@ def drill_stats() -> dict:
     )
     out["archived"] = db.required(f"SELECT COUNT(*) AS n FROM drills WHERE suspended = 0 AND NOT {active}")["n"]
     out["backlog"] = db.setting("drill_backlog")
-    out["recent_games"] = int(float(db.setting("drill_recent_games") or 30))
+    out["recent_games"] = db.setting_int("drill_recent_games")
     out["motifs"] = [
         {"motif": r["motif"], "label": MOTIFS[r["motif"]][0], "n": r["n"], "due": r["due"]}
         for r in db.rows(
