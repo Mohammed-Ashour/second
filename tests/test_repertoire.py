@@ -883,9 +883,19 @@ def test_line_plies_is_bounded_cache() -> None:
 
 
 def _make_backup(tmp_path: Path, *, teacher: dict[str, str] | None = None, symlink: str | None = None) -> Path:
+    import sqlite3
+
+    seed = tmp_path / "seed.db"
+    conn = sqlite3.connect(seed)
+    try:
+        for table in cli.REQUIRED_TABLES:
+            conn.execute(f"CREATE TABLE {table} (id INTEGER)")
+        conn.commit()
+    finally:
+        conn.close()
     archive = tmp_path / "backup.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
-        data = b"SQLite format 3\x00"
+        data = seed.read_bytes()
         info = tarfile.TarInfo("coach.db")
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))

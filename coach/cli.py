@@ -544,10 +544,38 @@ def _backup_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
     return members
 
 
+REQUIRED_TABLES = ("accounts", "games", "moves", "drills", "settings")
+
+
+def _validate_restore_db(db_tmp: Path) -> None:
+    """Reject a coach.db that is not a usable Second database, before anything live is touched."""
+    import sqlite3
+
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = sqlite3.connect(f"file:{db_tmp}?mode=ro", uri=True)
+        rows = conn.execute("PRAGMA quick_check").fetchall()
+        if rows != [("ok",)]:
+            raise ValueError(f"Not a valid Second database: quick_check reported {rows!r}")
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        missing = [t for t in REQUIRED_TABLES if t not in tables]
+        if missing:
+            raise ValueError(f"Not a valid Second database: missing tables {', '.join(missing)}")
+    except sqlite3.DatabaseError as e:
+        raise ValueError(f"Not a valid Second database: {e}") from e
+    finally:
+        if conn is not None:
+            conn.close()
+        # A read-only open of a WAL-mode file can leave -wal/-shm next to the temp copy; drop them.
+        for suffix in ("-wal", "-shm"):
+            db_tmp.with_name(db_tmp.name + suffix).unlink(missing_ok=True)
+
+
 def restore(archive: Path, force: bool = False) -> Path:
     """Unpack a backup into the data dir. Refuses while Second is running. Everything is extracted to temp
-    files first and only then swapped in, so a failed restore leaves the current data untouched; replaced
-    files are kept as *.bak-<timestamp>."""
+    files first, the database is validated, and only then swapped in. If a swap step fails, the renames
+    already completed are undone in reverse order (best-effort), so the current data is put back; replaced
+    files from a successful swap are kept as *.bak-<timestamp>."""
     db_file = paths.db_path()
     live = _live_pid()
     if live is not None:
@@ -586,20 +614,36 @@ def restore(archive: Path, force: bool = False) -> Path:
                     os.fsync(f.fileno())
         if not db_tmp.exists():
             raise ValueError("Not a Second backup (no coach.db inside)")
-        # Everything is on disk; now swap. Old files are kept, and a stale WAL/-shm is never applied to the
-        # restored database, even when coach.db itself was missing.
-        if db_file.exists():
-            db_file.replace(db_file.with_name(f"{db_file.name}.bak-{stamp}"))
-        for suffix in ("-wal", "-shm"):
-            side = db_file.with_name(db_file.name + suffix)
-            if side.exists():
-                side.replace(db_file.with_name(f"{db_file.name}{suffix}.bak-{stamp}"))
-        os.replace(db_tmp, db_file)
-        if has_teacher:
-            if teacher.exists():
-                teacher.replace(db_file.parent / f"teacher.bak-{stamp}")
-            if teacher_tmp.exists():
-                teacher_tmp.replace(teacher)
+        _validate_restore_db(db_tmp)
+        # Everything is on disk and validated; now swap. Old files are kept, and a stale WAL/-shm is never
+        # applied to the restored database, even when coach.db itself was missing. Every completed rename is
+        # recorded so a failure part-way through can be undone in reverse order.
+        done: list[tuple[Path, Path]] = []
+
+        def swap(src: Path, dst: Path) -> None:
+            src.replace(dst)
+            done.append((src, dst))
+
+        try:
+            if db_file.exists():
+                swap(db_file, db_file.with_name(f"{db_file.name}.bak-{stamp}"))
+            for suffix in ("-wal", "-shm"):
+                side = db_file.with_name(db_file.name + suffix)
+                if side.exists():
+                    swap(side, db_file.with_name(f"{db_file.name}{suffix}.bak-{stamp}"))
+            swap(db_tmp, db_file)
+            if has_teacher:
+                if teacher.exists():
+                    swap(teacher, db_file.parent / f"teacher.bak-{stamp}")
+                if teacher_tmp.exists():
+                    swap(teacher_tmp, teacher)
+        except Exception:
+            for src, dst in reversed(done):
+                try:
+                    dst.replace(src)
+                except Exception as e:  # noqa: BLE001 - best-effort rollback; report and keep unwinding
+                    print(f"Warning: could not roll back {dst} -> {src}: {e}", file=sys.stderr)
+            raise
     finally:
         db_tmp.unlink(missing_ok=True)
         if teacher_tmp.exists():
