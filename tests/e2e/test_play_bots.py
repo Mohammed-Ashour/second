@@ -3,6 +3,7 @@ and without Stockfish (none on the minimal PATH), so the bot's moves come from i
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -48,4 +49,49 @@ def test_play_a_bot_and_chat(page: Page, no_pi_server: dict[str, Any], assert_no
     # The chat survives a reload.
     page.reload(wait_until="load")
     expect(page.locator(".bot-chat .bot-msg.you")).to_have_text("Hello there, how are you?")
+    assert_no_errors(page)
+
+
+def test_create_a_bot_and_play_it(page: Page, no_pi_server: dict[str, Any], assert_no_errors: Callable[[Page], None]) -> None:
+    """Play > Bots > Create a bot: describe it, let the templates write it (no pi here), save, and play it."""
+    base = no_pi_server["base"]
+    page.goto(f"{base}/#/play", wait_until="load")
+    page.locator("#p-opp").select_option("bot")
+    page.get_by_role("link", name="Create a bot").click()
+    expect(page.get_by_role("heading", name="Create a bot")).to_be_visible()
+
+    page.get_by_label("Name").fill("Captain Barnacle")
+    page.locator("#bd-desc").fill("A grumpy retired sailor who loves gambits and talks in sea metaphors.")
+    page.locator("label.bd-opt", has_text="Attacker").click()
+    page.get_by_role("button", name="Write its voice").click()
+    expect(page.locator("#bd-step2")).to_be_visible()
+    expect(page.locator("#bd-note")).to_contain_text("Written without a model")
+    expect(page.locator("#bd-l-greet")).not_to_have_value("")
+    expect(page.locator("#bd-persona")).to_have_value(re.compile("grumpy retired sailor"))
+
+    page.get_by_role("button", name="Say hello").click()
+    expect(page.locator("#bd-msgs .bot-msg.bot")).to_have_count(1)
+
+    page.get_by_role("button", name="Save bot").click()
+    page.wait_for_url("**/#/play")
+    card = page.locator(".bot-slot .bot-card")
+    expect(card).to_have_count(1)
+    expect(card).to_have_attribute("aria-pressed", "true")
+    expect(card.locator(".bot-name b")).to_have_text("Captain Barnacle")
+    expect(card.locator(".bot-rating")).to_have_text("1400")  # Club, the default strength
+
+    page.get_by_role("button", name="New game as White").click()
+    chat = page.locator(".bot-chat")
+    expect(chat.locator(".bot-chat-head b")).to_have_text("Captain Barnacle")
+    expect(chat.locator(".bot-msg.bot").first).to_be_visible(timeout=15000)  # the greeting
+    page.locator('#pboard [data-sq="e2"]').click()
+    page.locator('#pboard [data-sq="e4"]').click()
+    expect(page.locator("#p-moves .mv[data-ply='2']")).to_be_visible(timeout=15000)
+
+    # Its menu (the picker folds away during a game): edit opens the designer with everything filled in.
+    page.locator("#p-bots-sum").click()
+    page.locator(".bot-more").click()
+    page.get_by_role("link", name="Edit").click()
+    expect(page.get_by_role("heading", name="Edit Captain Barnacle")).to_be_visible()
+    expect(page.locator("#bd-l-greet")).not_to_have_value("")
     assert_no_errors(page)
