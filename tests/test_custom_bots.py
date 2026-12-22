@@ -260,11 +260,11 @@ def test_validate_rejects_broken_drafts(client: TestClient, monkeypatch: pytest.
 def test_user_text_is_held_to_the_schema(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     bot = draft(client, monkeypatch, tmp_path)
     long = {**bot, "tagline": "t" * 200, "voice": {**bot["voice"], "persona": "p" * 1400},
-            "lines": {**bot["lines"], "greet": [f"Hi {i}." for i in range(20)]}, "portrait": "pip.svg"}  # fmt: skip
+            "lines": {**bot["lines"], "greet": [f"Hi {i}." for i in range(20)]}, "portrait": "private.svg"}  # fmt: skip
     made = bots.get(client.post("/api/bots", json=long).json()["bot"]["id"])
     assert made
     assert len(made["tagline"]) == 70 and len(made["voice"]["persona"]) == 900 and len(made["lines"]["greet"]) == 8
-    assert made["portrait"] == "pip.svg"  # a portrait that ships with the app may be reused
+    assert made["portrait"] == "private.svg"  # a portrait that ships with the app may be reused
     assert bots._portrait("nobody.svg") == ""
     assert bots._portrait("emblems/star.svg") == "emblems/star.svg"
     assert bots._portrait("emblems/dragon.svg") == "" and bots._portrait("../app.py") == ""
