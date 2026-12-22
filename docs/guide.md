@@ -186,7 +186,7 @@ beginner and casual levels and the other bots, and one Elo scale was fitted to a
 the nearest 50. Stockfish calibrates those levels against engine rating lists at longer time controls, so
 the numbers won't line up exactly with your Lichess or Chess.com rating. The order and the gaps between the
 bots are the reliable part. The strongest bots beat even the 2300 level almost every time, so their ratings
-come mostly from games against each other and are the roughest. Puddle is erratic on purpose: now and then
+come mostly from games against each other and are the roughest. Psyduk is erratic on purpose: now and then
 it plays a full-strength move, so single games swing more than its rating suggests.
 
 To measure again after changing a bot's `play` numbers (needs Stockfish; a full run is about 600 games, half
@@ -194,12 +194,34 @@ an hour or so on 8 cores):
 
 ```sh
 uv run python scripts/calibrate_bots.py              # play the missing games, then fit and report
-uv run python scripts/calibrate_bots.py --bots boom  # only one bot's games
+uv run python scripts/calibrate_bots.py --bots rico  # only one bot's games
 uv run python scripts/calibrate_bots.py --help
 ```
 
 Results go to `/tmp/second-bot-calibration`. Runs resume where they stopped, and only games whose players'
 settings changed are played again.
+
+### Design your own bot
+
+The dashed **Create a bot** card at the end of the bot list opens the designer:
+
+1. **Describe** it: a name, a few sentences about who it is ("a grumpy retired sailor who loves gambits and
+   talks in sea metaphors"), a strength (Beginner about 1300 up to Expert about 3100, matching the built-in bots), a style (Balanced,
+   Attacker, Solid or Chaotic), a colour and a picture.
+2. **Write its voice.** With pi set up, the bots' chat model writes the character in one go: title, tagline,
+   bio, the persona the chat model plays, catchphrases, every canned line and a few openings that suit the
+   style. Without pi (or with bot chat off) Second builds it from templates, and says so; the lines are
+   generic but friendly, so make them yours. The model never decides how the bot plays: the strength and
+   style do, starting from the built-in bot nearest in strength. If you describe a character from a book or
+   film, you get an original one inspired by it.
+3. **Try it and save.** Every field is editable (one line per row). **Say hello** tries the greeting before
+   you save. After saving, the new bot is selected in Play; start a game.
+
+Your bots get a ⋯ menu on their card: **Edit** (change anything, or have the voice written again),
+**Export as a file** and **Delete**. To share one, send the exported `.second-bot.json` file; the other
+person opens Create a bot › *Import it instead* and chooses the file or pastes it. A bot that clashes with
+one they have gets a new id. Editing a built-in isn't possible, but importing its export gives you a copy
+to change. Second keeps up to 50 bots of your own.
 
 ## Adding your accounts
 
