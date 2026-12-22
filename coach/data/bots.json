@@ -1,0 +1,439 @@
+{
+  "version": 1,
+  "bots": [
+    {
+      "id": "pip",
+      "name": "Pip",
+      "title": "The Rookie",
+      "species": "penguin",
+      "rating": 800,
+      "color": "#8fb8d8",
+      "portrait": "pip.svg",
+      "tagline": "TODO",
+      "bio": "TODO",
+      "play": {
+        "depth": 2,
+        "multipv": 6,
+        "margin": 0.2,
+        "temperature": 0.08,
+        "blunder": 0.12,
+        "style": {
+          "captures": 0,
+          "checks": 0,
+          "king_attack": 0,
+          "quiet": 0,
+          "trades": 0
+        },
+        "burst": {
+          "chance": 0,
+          "depth": 0
+        }
+      },
+      "book": [
+        [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6",
+          "Bc4"
+        ]
+      ],
+      "voice": {
+        "persona": "TODO",
+        "rules": [],
+        "catchphrases": [],
+        "max_words": 25
+      },
+      "lines": {
+        "greet": [
+          "..."
+        ],
+        "bot_good": [
+          "..."
+        ],
+        "bot_blunder": [
+          "..."
+        ],
+        "user_blunder": [
+          "..."
+        ],
+        "user_good": [
+          "..."
+        ],
+        "check_given": [
+          "..."
+        ],
+        "check_received": [
+          "..."
+        ],
+        "capture": [
+          "..."
+        ],
+        "win": [
+          "..."
+        ],
+        "loss": [
+          "..."
+        ],
+        "draw": [
+          "..."
+        ],
+        "resign": [
+          "..."
+        ],
+        "idle": [
+          "..."
+        ],
+        "chat_fallback": [
+          "..."
+        ]
+      }
+    },
+    {
+      "id": "puddle",
+      "name": "Puddle",
+      "title": "The Muddled Duck",
+      "species": "duck",
+      "rating": 1000,
+      "color": "#e8c547",
+      "portrait": "puddle.svg",
+      "tagline": "TODO",
+      "bio": "TODO",
+      "play": {
+        "depth": 4,
+        "multipv": 6,
+        "margin": 0.18,
+        "temperature": 0.1,
+        "blunder": 0.2,
+        "style": {
+          "captures": 0,
+          "checks": 0,
+          "king_attack": 0,
+          "quiet": 0,
+          "trades": 0
+        },
+        "burst": {
+          "chance": 0.12,
+          "depth": 18
+        }
+      },
+      "book": [
+        [
+          "e4",
+          "e5",
+          "Qh5"
+        ]
+      ],
+      "voice": {
+        "persona": "TODO",
+        "rules": [],
+        "catchphrases": [],
+        "max_words": 25
+      },
+      "lines": {
+        "greet": [
+          "..."
+        ],
+        "bot_good": [
+          "..."
+        ],
+        "bot_blunder": [
+          "..."
+        ],
+        "user_blunder": [
+          "..."
+        ],
+        "user_good": [
+          "..."
+        ],
+        "check_given": [
+          "..."
+        ],
+        "check_received": [
+          "..."
+        ],
+        "capture": [
+          "..."
+        ],
+        "win": [
+          "..."
+        ],
+        "loss": [
+          "..."
+        ],
+        "draw": [
+          "..."
+        ],
+        "resign": [
+          "..."
+        ],
+        "idle": [
+          "..."
+        ],
+        "chat_fallback": [
+          "..."
+        ]
+      }
+    },
+    {
+      "id": "boom",
+      "name": "Boom",
+      "title": "The Demolition Expert",
+      "species": "penguin",
+      "rating": 1400,
+      "color": "#d9663f",
+      "portrait": "boom.svg",
+      "tagline": "TODO",
+      "bio": "TODO",
+      "play": {
+        "depth": 8,
+        "multipv": 5,
+        "margin": 0.1,
+        "temperature": 0.05,
+        "blunder": 0.04,
+        "style": {
+          "captures": 0.04,
+          "checks": 0.04,
+          "king_attack": 0.03,
+          "quiet": 0,
+          "trades": 0
+        },
+        "burst": {
+          "chance": 0,
+          "depth": 0
+        }
+      },
+      "book": [
+        [
+          "e4",
+          "e5",
+          "f4"
+        ]
+      ],
+      "voice": {
+        "persona": "TODO",
+        "rules": [],
+        "catchphrases": [],
+        "max_words": 25
+      },
+      "lines": {
+        "greet": [
+          "..."
+        ],
+        "bot_good": [
+          "..."
+        ],
+        "bot_blunder": [
+          "..."
+        ],
+        "user_blunder": [
+          "..."
+        ],
+        "user_good": [
+          "..."
+        ],
+        "check_given": [
+          "..."
+        ],
+        "check_received": [
+          "..."
+        ],
+        "capture": [
+          "..."
+        ],
+        "win": [
+          "..."
+        ],
+        "loss": [
+          "..."
+        ],
+        "draw": [
+          "..."
+        ],
+        "resign": [
+          "..."
+        ],
+        "idle": [
+          "..."
+        ],
+        "chat_fallback": [
+          "..."
+        ]
+      }
+    },
+    {
+      "id": "fizz",
+      "name": "Professor Fizz",
+      "title": "The Analyst",
+      "species": "penguin",
+      "rating": 1800,
+      "color": "#6fbf8f",
+      "portrait": "fizz.svg",
+      "tagline": "TODO",
+      "bio": "TODO",
+      "play": {
+        "depth": 11,
+        "multipv": 4,
+        "margin": 0.05,
+        "temperature": 0.02,
+        "blunder": 0.01,
+        "style": {
+          "captures": 0,
+          "checks": 0,
+          "king_attack": 0,
+          "quiet": 0,
+          "trades": 0.01
+        },
+        "burst": {
+          "chance": 0,
+          "depth": 0
+        }
+      },
+      "book": [
+        [
+          "d4",
+          "d5",
+          "c4"
+        ]
+      ],
+      "voice": {
+        "persona": "TODO",
+        "rules": [],
+        "catchphrases": [],
+        "max_words": 25
+      },
+      "lines": {
+        "greet": [
+          "..."
+        ],
+        "bot_good": [
+          "..."
+        ],
+        "bot_blunder": [
+          "..."
+        ],
+        "user_blunder": [
+          "..."
+        ],
+        "user_good": [
+          "..."
+        ],
+        "check_given": [
+          "..."
+        ],
+        "check_received": [
+          "..."
+        ],
+        "capture": [
+          "..."
+        ],
+        "win": [
+          "..."
+        ],
+        "loss": [
+          "..."
+        ],
+        "draw": [
+          "..."
+        ],
+        "resign": [
+          "..."
+        ],
+        "idle": [
+          "..."
+        ],
+        "chat_fallback": [
+          "..."
+        ]
+      }
+    },
+    {
+      "id": "flint",
+      "name": "Captain Flint",
+      "title": "The Leader",
+      "species": "penguin",
+      "rating": 2100,
+      "color": "#c9a46a",
+      "portrait": "flint.svg",
+      "tagline": "TODO",
+      "bio": "TODO",
+      "play": {
+        "depth": 14,
+        "multipv": 3,
+        "margin": 0.025,
+        "temperature": 0.01,
+        "blunder": 0.0,
+        "style": {
+          "captures": 0,
+          "checks": 0,
+          "king_attack": 0,
+          "quiet": 0.01,
+          "trades": 0
+        },
+        "burst": {
+          "chance": 0,
+          "depth": 0
+        }
+      },
+      "book": [
+        [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6",
+          "Bb5"
+        ]
+      ],
+      "voice": {
+        "persona": "TODO",
+        "rules": [],
+        "catchphrases": [],
+        "max_words": 25
+      },
+      "lines": {
+        "greet": [
+          "..."
+        ],
+        "bot_good": [
+          "..."
+        ],
+        "bot_blunder": [
+          "..."
+        ],
+        "user_blunder": [
+          "..."
+        ],
+        "user_good": [
+          "..."
+        ],
+        "check_given": [
+          "..."
+        ],
+        "check_received": [
+          "..."
+        ],
+        "capture": [
+          "..."
+        ],
+        "win": [
+          "..."
+        ],
+        "loss": [
+          "..."
+        ],
+        "draw": [
+          "..."
+        ],
+        "resign": [
+          "..."
+        ],
+        "idle": [
+          "..."
+        ],
+        "chat_fallback": [
+          "..."
+        ]
+      }
+    }
+  ]
+}
