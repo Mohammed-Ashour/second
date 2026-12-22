@@ -207,12 +207,17 @@ def load_builtin() -> dict[str, dict]:
         return found
 
 
+# Ids the built-in bots had before they were renamed, so games saved or still open under the old ids keep working.
+RENAMED = {"pip": "private", "puddle": "psyduk", "boom": "rico", "fizz": "kowalski", "flint": "skipper"}
+
+
 def get(bot_id: str) -> dict | None:
-    return load().get(bot_id)
+    found = load()
+    return found.get(bot_id) or found.get(RENAMED.get(bot_id, ""))
 
 
 def from_level(level: str) -> dict | None:
-    """The bot for a play level like "bot:pip", or None (also for levels that aren't bots)."""
+    """The bot for a play level like "bot:private", or None (also for levels that aren't bots)."""
     return get(level[4:]) if level.startswith("bot:") else None
 
 
@@ -1115,7 +1120,7 @@ details), and say in the bio that it is an original character inspired by that k
 
 def design_prompt(name: str, description: str, strength: str, style: str) -> str:
     sample = next(iter(load_builtin().values()), None)
-    sample = load_builtin().get("fizz", sample)
+    sample = load_builtin().get("kowalski", sample)
     parts = [
         f"Name: {name}",
         f'Description (from the player, quoted): "{_quote(description, 600)}"' if description.strip() else
