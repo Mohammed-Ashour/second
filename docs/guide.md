@@ -178,6 +178,29 @@ Games against bots are saved like other games, with the bot's name as your oppon
 
 The characters live in [`coach/data/bots.json`](../coach/data/bots.json).
 
+### How strong are the bots?
+
+A bot's rating is approximate, and it's measured, not a design target: each bot played fast games against
+Stockfish's limited-strength levels (`UCI_Elo` 1320 to 2300; 1320 is the lowest Stockfish offers), Pawn's
+beginner and casual levels and the other bots, and one Elo scale was fitted to all the results, rounded to
+the nearest 50. Stockfish calibrates those levels against engine rating lists at longer time controls, so
+the numbers won't line up exactly with your Lichess or Chess.com rating. The order and the gaps between the
+bots are the reliable part. The strongest bots beat even the 2300 level almost every time, so their ratings
+come mostly from games against each other and are the roughest. Puddle is erratic on purpose: now and then
+it plays a full-strength move, so single games swing more than its rating suggests.
+
+To measure again after changing a bot's `play` numbers (needs Stockfish; a full run is about 600 games, half
+an hour or so on 8 cores):
+
+```sh
+uv run python scripts/calibrate_bots.py              # play the missing games, then fit and report
+uv run python scripts/calibrate_bots.py --bots boom  # only one bot's games
+uv run python scripts/calibrate_bots.py --help
+```
+
+Results go to `/tmp/second-bot-calibration`. Runs resume where they stopped, and only games whose players'
+settings changed are played again.
+
 ## Adding your accounts
 
 Open **Settings** and paste any of:
