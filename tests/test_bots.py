@@ -128,7 +128,7 @@ def test_reload_when_the_file_changes(isolated: Path) -> None:
 
 
 def test_pawn_level_from_rating() -> None:
-    levels = [bots.pawn_level(bots.validate(make_bot(rating=r))) for r in (800, 1200, 1600, 2100)]
+    levels = [bots.pawn_level(bots.validate(make_bot(rating=r))) for r in (1300, 1500, 2100, 2800)]
     assert levels == ["beginner", "casual", "club", "strong"]
 
 
@@ -478,3 +478,11 @@ def test_facts_report_check_and_material() -> None:
     text = bots.facts(b2, chess.BLACK, None, 0.05)
     assert "down 5 pawns worth" in text and "your move" in text and "losing" in text
     assert "you won" in bots.facts(chess.Board(), chess.WHITE, "1-0", None)
+
+
+def test_old_bot_ids_still_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bots, "BOTS_FILE", bots.Path(bots.__file__).parent / "data" / "bots.json")
+    monkeypatch.setattr(bots, "_cache", None, raising=False)
+    assert (bots.get("boom") or {}).get("id") == "rico"
+    assert (bots.from_level("bot:fizz") or {}).get("id") == "kowalski"
+    assert bots.get("nobody") is None

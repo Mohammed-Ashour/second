@@ -21,7 +21,7 @@ and resumed, and after changing one bot's `play` numbers only that bot's games a
 to <out>/summary.json.
 
     uv run python scripts/calibrate_bots.py                 # play what's missing, then fit and report
-    uv run python scripts/calibrate_bots.py --bots pip      # only Pip's pairings
+    uv run python scripts/calibrate_bots.py --bots private  # only Private's pairings
     uv run python scripts/calibrate_bots.py --fit-only      # report from the games played so far
 
 Not used by the app.
