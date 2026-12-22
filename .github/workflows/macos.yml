@@ -31,6 +31,9 @@ jobs:
           SECOND_DATA_DIR="$RUNNER_TEMP/serve" second serve --port 8899 > "$RUNNER_TEMP/serve.log" 2>&1 &
           for i in $(seq 30); do curl -fs http://127.0.0.1:8899/api/bots > /dev/null && break; sleep 1; done
           curl -fs http://127.0.0.1:8899/ | grep -q "<title>"
+          # A hint needs Stockfish (a bot move doesn't prove it: without Stockfish bots fall back to Pawn)
+          curl -fs -X POST http://127.0.0.1:8899/api/hint -H 'content-type: application/json' \
+            -d '{"fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"}' | grep -q '"best":\[{'
           curl -fs -X POST http://127.0.0.1:8899/api/play -H 'content-type: application/json' \
             -d '{"moves":["e2e4"],"level":"bot:rico","engine_move":true}' | grep -q '"moves"'
           kill %1 || true
