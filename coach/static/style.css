@@ -588,6 +588,8 @@ summary:hover { text-decoration: underline; }
 .bot-rating { font: 600 12px/1 var(--cond); font-variant-numeric: tabular-nums; color: var(--muted); }
 .bot-title { font-size: 12.5px; color: color-mix(in srgb, var(--bot) 55%, var(--ink-2)); }
 .bot-tag { font-size: 13px; line-height: 1.35; color: var(--ink-2); }
+.bot-rec { margin-top: 2px; font: 600 12px/1.3 var(--cond); font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--ink-2); }
+.bot-rec.none { font-weight: 500; color: var(--muted); }
 .bot-av { position: relative; flex: none; width: var(--size, 40px); height: var(--size, 40px); border-radius: 50%; overflow: hidden; display: grid; place-items: center;
   background: color-mix(in srgb, var(--bot) 30%, var(--sheet)); box-shadow: 0 0 0 1.5px var(--bot); }
 .bot-av > span { font: 600 calc(var(--size, 40px) * .45)/1 var(--serif); color: var(--ink); }
@@ -596,6 +598,7 @@ summary:hover { text-decoration: underline; }
 .bot-chat-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--rule); background: color-mix(in srgb, var(--bot) 8%, var(--sheet)); }
 .bot-chat-head > div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .bot-chat-head b { font: 600 17px/1.2 var(--serif); color: var(--ink); }
+.bot-chat-rec { font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .bot-offline { border: 1px dashed var(--rule-2); border-radius: 10px; padding: 0 7px; cursor: help; }
 .bot-msgs { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; max-height: 260px; min-height: 64px; overflow-y: auto; }
 .bot-msg { max-width: 85%; padding: 6px 11px; border-radius: 12px; font: 400 15.5px/1.45 var(--serif); color: var(--ink); overflow-wrap: anywhere; }

@@ -174,7 +174,11 @@ fast model speaks for the bot. The app tells it what happened from the position 
 advice; for that, ask the teacher. Without pi, or when Settings › Bots has chat off, the bots use lines
 written for them, and the chat shows "offline lines".
 
-Games against bots are saved like other games, with the bot's name as your opponent.
+Games against bots are saved like other games, with the bot's name as your opponent. Every finished one
+counts toward your record with that bot: each card shows it ("You: 3W 1D 5L", or "Not played yet"), the
+chat header says "You're 3–1–5 against Rico" (wins, draws, losses; hover for the streak), and both update as
+soon as a game ends. The bot knows the record too, so it may bring it up when it greets you or when the game
+ends. Unfinished games don't count.
 
 The characters live in [`coach/data/bots.json`](../coach/data/bots.json).
 

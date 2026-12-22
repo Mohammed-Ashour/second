@@ -19,11 +19,28 @@ export function dropBrokenPortraits(el) {
   el.addEventListener("error", (e) => { if (e.target.matches?.(".bot-av img")) e.target.remove(); }, true);
 }
 
+// Your record against a bot, from /api/bots ("record": {wins, draws, losses, games, last, streak}).
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export function recordTitle(rec) {
+  if (!rec?.games) return "You haven't finished a game against this bot yet.";
+  const { wins, draws, losses, streak } = rec;
+  const run = streak?.n >= 2 ? `; ${streak.kind === "draw" ? `the last ${streak.n} were draws` : `you ${streak.kind === "win" ? "won" : "lost"} the last ${streak.n}`}` : "";
+  return `${plural(wins, "win", "wins")}, ${plural(draws, "draw", "draws")}, ${plural(losses, "loss", "losses")}${run}`;
+}
+export function recordShort(rec) {
+  return rec?.games ? `You: ${rec.wins}W ${rec.draws}D ${rec.losses}L` : "Not played yet";
+}
+export function recordLine(rec, name) {
+  return rec?.games ? `You're ${rec.wins}–${rec.draws}–${rec.losses} against ${name}` : `Your first game against ${name}`;
+}
+const recordSpan = (b, esc) => (b.record
+  ? `<span class="bot-rec${b.record.games ? "" : " none"}" title="${esc(recordTitle(b.record))}">${esc(recordShort(b.record))}</span>` : "");
+
 export function card(b, selected, esc) {
   return `<button type="button" class="bot-card" data-bot="${esc(b.id)}" aria-pressed="${b.id === selected}" style="--bot:${esc(b.color)}">
       ${avatar(b, esc, 44)}
       <span class="bot-meta"><span class="bot-name"><b>${esc(b.name)}</b><span class="bot-rating" title="Approximate rating">${b.rating}</span></span>
-        <span class="bot-title">${esc(b.title)}</span><span class="bot-tag">${esc(b.tagline)}</span></span>
+        <span class="bot-title">${esc(b.title)}</span><span class="bot-tag">${esc(b.tagline)}</span>${recordSpan(b, esc)}</span>
     </button>`;
 }
 
@@ -85,7 +102,8 @@ export function cardMenu(btn, bot, { api, esc, toast, onDeleted }) {
 
 export function chatPanel(bot, esc) {
   return `<section class="bot-chat" style="--bot:${esc(bot.color)}" aria-label="Chat with ${esc(bot.name)}">
-    <header class="bot-chat-head">${avatar(bot, esc, 40)}<div><b>${esc(bot.name)}</b><span class="small">${esc(bot.title)}${bot.title ? " · " : ""}about ${bot.rating}</span></div>
+    <header class="bot-chat-head">${avatar(bot, esc, 40)}<div><b>${esc(bot.name)}</b><span class="small">${esc(bot.title)}${bot.title ? " · " : ""}about ${bot.rating}</span>
+      <span class="small bot-chat-rec" id="bc-record"></span></div>
       <span class="bot-offline small" id="bc-offline" hidden>offline lines</span></header>
     <div class="bot-msgs" id="bc-msgs" aria-live="polite"></div>
     <div class="bot-typing small" id="bc-typing" hidden></div>

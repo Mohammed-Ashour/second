@@ -849,15 +849,20 @@ routes.play = async (_, params) => {
     g.overText = text;
     g.result = result;
     save();
-    if (isBot(g.level)) botSay(Bots.endEvent(result, g.color, text === "you resigned"), null, result);
+    const game = g;
     try {
       const r = await post("/api/play/save", { start_fen: g.start_fen, moves: g.moves, color: g.color, level: g.level, result });
-      if (r.saved) {
+      if (r.saved && g === game) {
         g.savedId = r.id;
         save();
         document.getElementById("p-status").innerHTML += `. <a href="#/game/${encodeURIComponent(r.id)}">review this game</a>`;
       }
     } catch (e) { toast(e.message); }
+    // After the save, so the bot's last word and your record both count this game.
+    if (isBot(game.level)) {
+      if (g === game) botSay(Bots.endEvent(result, game.color, text === "you resigned"), null, result);
+      refreshRecord(game.level.slice(4));
+    }
   }
 
   async function sync(engine) {
@@ -962,6 +967,17 @@ routes.play = async (_, params) => {
   });
   Bots.dropBrokenPortraits(document.getElementById("p-bots"));
   Bots.dropBrokenPortraits(document.getElementById("p-chat"));
+  // Your record against a bot, fetched again after a game against it is saved.
+  async function refreshRecord(id) {
+    try {
+      const r = await api(`/api/bots/${encodeURIComponent(id)}/record`);
+      const bot = botList.find((b) => b.id === r.bot);
+      if (!bot) return;
+      bot.record = r.record;
+      renderPicker();
+      renderChat();
+    } catch { /* the record shows up next time */ }
+  }
   function botDeleted(id) {
     botList = botList.filter((b) => b.id !== id);
     if (botId === id) {
@@ -989,6 +1005,9 @@ routes.play = async (_, params) => {
         botSay("chat", text);
       };
     }
+    const rec = document.getElementById("bc-record");
+    rec.textContent = bot.record ? Bots.recordLine(bot.record, bot.name) : "";
+    rec.title = bot.record ? Bots.recordTitle(bot.record) : "";
     const msgs = document.getElementById("bc-msgs");
     msgs.innerHTML = Bots.bubbles(g.chat || [], esc);
     msgs.scrollTop = msgs.scrollHeight;
