@@ -208,6 +208,15 @@ CREATE TABLE IF NOT EXISTS analyses (
     updated_at INTEGER NOT NULL
 );
 
+-- Bots you designed or imported (Play > Bots > Create a bot). id "u-<slug>-<4 hex>", never a built-in's id;
+-- data is the full character JSON in the coach/data/bots.json format (see coach/bots.py).
+CREATE TABLE IF NOT EXISTS user_bots (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
 DROP TABLE IF EXISTS conversions;  -- the old "won positions" page, removed
 
 -- Board vision trainer runs.
