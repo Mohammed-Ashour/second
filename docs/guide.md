@@ -178,6 +178,28 @@ Games against bots are saved like other games, with the bot's name as your oppon
 
 The characters live in [`coach/data/bots.json`](../coach/data/bots.json).
 
+### Design your own bot
+
+The dashed **Create a bot** card at the end of the bot list opens the designer:
+
+1. **Describe** it: a name, a few sentences about who it is ("a grumpy retired sailor who loves gambits and
+   talks in sea metaphors"), a strength (Beginner about 800 up to Expert about 2100), a style (Balanced,
+   Attacker, Solid or Chaotic), a colour and a picture.
+2. **Write its voice.** With pi set up, the bots' chat model writes the character in one go: title, tagline,
+   bio, the persona the chat model plays, catchphrases, every canned line and a few openings that suit the
+   style. Without pi (or with bot chat off) Second builds it from templates, and says so; the lines are
+   generic but friendly, so make them yours. The model never decides how the bot plays: the strength and
+   style do, starting from the built-in bot nearest in strength. If you describe a character from a book or
+   film, you get an original one inspired by it.
+3. **Try it and save.** Every field is editable (one line per row). **Say hello** tries the greeting before
+   you save. After saving, the new bot is selected in Play; start a game.
+
+Your bots get a ⋯ menu on their card: **Edit** (change anything, or have the voice written again),
+**Export as a file** and **Delete**. To share one, send the exported `.second-bot.json` file; the other
+person opens Create a bot › *Import it instead* and chooses the file or pastes it. A bot that clashes with
+one they have gets a new id. Editing a built-in isn't possible, but importing its export gives you a copy
+to change. Second keeps up to 50 bots of your own.
+
 ## Adding your accounts
 
 Open **Settings** and paste any of:

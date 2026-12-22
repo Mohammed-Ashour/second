@@ -48,6 +48,8 @@ The server ranks errors and schedules reviews. The browser tracks session retrie
 
 `coach/bots.py` loads the characters in `coach/data/bots.json`, picks a bot's move from Stockfish's candidates (book, margin, style, blunders) with the shared interactive engine, and writes its chat lines through pi. The server builds the facts for each line from the position; the browser (`coach/static/bots.js`) only reports what happened and falls back to canned lines.
 
+Bots you design are stored whole (the bots.json format) in the `user_bots` table, with ids `u-<slug>-<4 hex>` so they can't collide with built-ins. `bots.load()` merges them after the built-ins (marked `custom` in the public list), so `bot:<id>` levels, `/api/play`, `/api/play/save` and `/api/bots/say` treat both alike. `POST /api/bots/design` drafts a character without saving it: one pi call (60 s timeout, counted toward the bot daily cap) or templates; the answer is parsed, merged over the templates and passed through the same `validate()`. A designed bot's rating and `play` are recomputed from its `design.strength`/`design.style` on every load (from the built-in nearest in rating), never taken from the model or a file. CRUD, export (`{"second_bot": 1, "bot": ...}`) and import (64 KB cap, new id on conflict) are in the same router; the designer page is `coach/static/botdesigner.js` (`#/bot/new`, `#/bot/<id>`). For custom bots the system prompt repeats the generic rules after the persona, so a persona can't switch them off.
+
 `coach/teacher.py` builds a bounded profile from local records and settings. The browser previews it via `/api/teacher/memory`. Cross-chat context is opt-in. The browser keeps guided review reflections out of teacher prompts.
 
 ## Architecture Change Protocol
