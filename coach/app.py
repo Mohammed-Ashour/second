@@ -20,9 +20,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import RequestResponseEndpoint
 
-from coach import db, paths, queries
+from coach import bots, db, paths, queries
 from coach.activity import router as activity_router
 from coach.analysis import DRILL_MIN_LOSS, Analyser, Service, centipawns, reconcile_drills, stockfish_path, win_probability
+from coach.bots import router as bots_router
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
@@ -38,6 +39,7 @@ service = Service()
 # One interactive Stockfish for drills / on-demand evals, separate from the batch workers.
 _interactive = Analyser(service.pawn)
 _interactive_lock = threading.Lock()
+bots.use_engine(_interactive, _interactive_lock)
 
 BOX_DAYS = [0, 1, 3, 7, 16, 35, 90]
 
@@ -56,6 +58,7 @@ app.include_router(teacher_router)
 app.include_router(saved_router)
 app.include_router(activity_router)
 app.include_router(repertoire_router)
+app.include_router(bots_router)
 
 
 @app.middleware("http")
@@ -486,7 +489,7 @@ def drill_suspend(drill_id: int) -> dict[str, bool]:
 class PlayIn(BaseModel):
     start_fen: str | None = None
     moves: list[str] = []
-    level: str = "strong"  # a Pawn level, or "sf:<depth>" to play Stockfish at that depth
+    level: str = "strong"  # a Pawn level, "sf:<depth>" to play Stockfish at that depth, or "bot:<id>" for a bot
     engine_move: bool = False
     evaluate: bool = False  # add a quick Stockfish evaluation (for the win bar)
 
@@ -559,12 +562,31 @@ def _sf_depth(level: str) -> int | None:
         return 8
 
 
+def _bot_move(b: chess.Board, bot: dict) -> chess.Move:
+    """The bot's move with the shared Stockfish; without one (or when it fails), its book and then Pawn at about its
+    strength."""
+    try:
+        with _interactive_lock:
+            try:
+                return bots.choose_move(b, bot, _interactive._engine())
+            except (chess.engine.EngineError, chess.engine.EngineTerminatedError, TimeoutError):
+                _interactive.close()  # a crashed engine restarts on the next request
+                raise
+    except Exception:  # noqa: BLE001 - no Stockfish: keep playing with Pawn
+        return bots.book_move(b, bot) or service.pawn.choose(b, bots.pawn_level(bot))
+
+
 @app.post("/api/play")
 def play(body: PlayIn) -> dict:
     b = _board(body.start_fen, body.moves)
     if body.engine_move and not b.is_game_over(claim_draw=True):
         depth = _sf_depth(body.level)
-        if depth:
+        if body.level.startswith("bot:"):
+            bot = bots.from_level(body.level)
+            if not bot:
+                raise HTTPException(404, "No such bot.")
+            b.push(_bot_move(b, bot))
+        elif depth:
             try:
                 with _interactive_lock:
                     move = _interactive._engine().play(b, chess.engine.Limit(depth=depth, time=10.0)).move
@@ -661,7 +683,15 @@ def play_save(body: SaveIn) -> dict:
         score = 1 - score
     gid = f"local:{uuid.uuid4().hex[:12]}"
     depth = _sf_depth(body.level)
-    me, bot = "You", f"Stockfish (depth {depth})" if depth else f"Pawn ({body.level})"
+    character = bots.from_level(body.level)
+    if body.level.startswith("bot:"):
+        name = character["name"] if character else body.level[4:][:40] or "Bot"
+        bot, opening = f"{name} (bot)", f"vs {name}"
+    elif depth:
+        bot, opening = f"Stockfish (depth {depth})", "vs Stockfish"
+    else:
+        bot, opening = f"Pawn ({body.level})", "vs Pawn"
+    me = "You"
     start = body.start_fen if body.start_fen and body.start_fen != chess.STARTING_FEN else None
     c = db.connect()
     c.execute(
@@ -677,7 +707,7 @@ def play_save(body: SaveIn) -> dict:
             result,
             score,
             out.termination.name.lower() if out else "unfinished",
-            "vs Stockfish" if depth else "vs Pawn",
+            opening,
             start,
             " ".join(body.moves),
             len(body.moves),
