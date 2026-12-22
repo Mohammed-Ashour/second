@@ -128,7 +128,7 @@ def test_reload_when_the_file_changes(isolated: Path) -> None:
 
 
 def test_pawn_level_from_rating() -> None:
-    levels = [bots.pawn_level(bots.validate(make_bot(rating=r))) for r in (800, 1200, 1600, 2100)]
+    levels = [bots.pawn_level(bots.validate(make_bot(rating=r))) for r in (1300, 1500, 2100, 2800)]
     assert levels == ["beginner", "casual", "club", "strong"]
 
 

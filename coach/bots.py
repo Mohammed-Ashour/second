@@ -236,7 +236,8 @@ def bots() -> list[dict]:
 def pawn_level(bot: dict) -> str:
     """The Pawn level standing in for a bot when Stockfish isn't available."""
     r = bot["rating"]
-    return "beginner" if r < 1000 else "casual" if r < 1400 else "club" if r < 1800 else "strong"
+    # Pawn's levels measured with scripts/calibrate_bots.py: beginner ~1200, casual ~1700 (club and strong stronger).
+    return "beginner" if r < 1450 else "casual" if r < 1900 else "club" if r < 2500 else "strong"
 
 
 # ------------------------------------------------------------------------------ your own bots: storage and merging
@@ -785,8 +786,8 @@ def say(body: SayIn) -> dict:
 # (from the built-in bot nearest in strength); one pi call writes its voice and lines, or templates do without pi.
 
 STRENGTHS = {  # key -> (label, rating)
-    "beginner": ("Beginner", 800), "casual": ("Casual", 1100), "club": ("Club", 1400),
-    "strong": ("Strong", 1800), "expert": ("Expert", 2100),
+    "beginner": ("Beginner", 1300), "casual": ("Casual", 1500), "club": ("Club", 2100),
+    "strong": ("Strong", 2800), "expert": ("Expert", 3100),
 }  # fmt: skip
 STYLES: dict[str, dict[str, Any]] = {
     "balanced": {
@@ -1158,7 +1159,7 @@ def designer_options() -> dict:
 class DesignIn(BaseModel):
     name: str = Field(max_length=40)
     description: str = Field(default="", max_length=600)
-    strength: Literal["beginner", "casual", "club", "strong", "expert"] = "club"
+    strength: Literal["beginner", "casual", "club", "strong", "expert"] = "casual"
     style: Literal["balanced", "attacker", "solid", "chaotic"] = "balanced"
     color: str | None = None
     portrait: str | None = None

@@ -29,7 +29,7 @@ export async function designerView($view, parts, X) {
   const design = existing?.design || {};
   const keepPlay = !!existing && !design.strength; // imported without design settings: keep its own play numbers
   const st = {
-    strength: design.strength || (keepPlay ? "keep" : "club"),
+    strength: design.strength || (keepPlay ? "keep" : "casual"),
     style: design.style || "balanced",
     color: existing?.color || opts.palette[0].color,
     portrait: existing?.portrait ?? "",
@@ -213,7 +213,7 @@ export async function designerView($view, parts, X) {
     status.classList.add("bd-busy");
     status.textContent = chat.llm ? `Writing ${name()}'s voice… this can take up to a minute.` : `Writing ${name()}'s voice…`;
     try {
-      const r = await post("/api/bots/design", { name: name(), description: val("bd-desc"), strength: st.strength === "keep" ? "club" : st.strength,
+      const r = await post("/api/bots/design", { name: name(), description: val("bd-desc"), strength: st.strength === "keep" ? "casual" : st.strength,
         style: st.style, color: st.color, portrait: st.portrait });
       const keep = st.strength === "keep" ? { play: st.draft.play, rating: st.draft.rating } : {};
       st.draft = { ...r.bot, ...keep };

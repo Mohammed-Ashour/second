@@ -124,8 +124,8 @@ def test_design_with_the_model_is_cleaned_filled_and_validated(client: TestClien
     assert ["d4", "d5", "c4", "e6", "Nc3", "Nf6"] in bot["book"]
     assert all(4 <= len(line) <= 12 for line in bot["book"])  # the long line is cut to 12 plies
     # How it plays comes from the strength and style, never from the model.
-    assert bot["play"] == bots.play_for("club", "attacker") and bot["rating"] == 1400
-    assert bot["play"]["depth"] == 4  # from Testy (1200), the built-in nearest to club (1400)
+    assert bot["play"] == bots.play_for("club", "attacker") and bot["rating"] == 2100
+    assert bot["play"]["depth"] == 12  # from Ace (2000), the built-in nearest to club (2100)
     assert bot["voice"]["max_words"] == 35 and bot["voice"]["rules"] == ["Talk about the sea."]
     assert len(bot["voice"]["catchphrases"]) == 3  # topped up from the style's
     assert bot["title"] == "The Attacker"  # the name again isn't a title
@@ -155,7 +155,7 @@ def test_design_without_a_model_uses_templates(client: TestClient, monkeypatch: 
     assert DESCRIPTION[1:] in bot["voice"]["persona"] and bot["voice"]["persona"].startswith("You are Captain Barnacle.")
     assert "you play patient" in bot["voice"]["persona"]
     assert all(4 <= len(v) <= 8 for v in bot["lines"].values())
-    assert bot["book"] == bots.STYLE_BOOKS["solid"] and bot["title"] == "The Wall" and bot["rating"] == 800
+    assert bot["book"] == bots.STYLE_BOOKS["solid"] and bot["title"] == "The Wall" and bot["rating"] == 1300
     assert bot["portrait"] == "" and bot["color"] in bots.PALETTE
     bots.validate(bot)
 
@@ -219,7 +219,7 @@ def test_create_list_edit_delete(client: TestClient, monkeypatch: pytest.MonkeyP
     r = client.put(f"/api/bots/{made['id']}", json=edited)
     assert r.status_code == 200, r.text
     again = bots.get(made["id"])
-    assert again and again["name"] == "Admiral Barnacle" and again["rating"] == 2100
+    assert again and again["name"] == "Admiral Barnacle" and again["rating"] == 3100
     assert again["play"] == bots.play_for("expert", "attacker")
 
     assert client.delete(f"/api/bots/{made['id']}").json() == {"ok": True}
@@ -241,7 +241,7 @@ def test_play_numbers_come_from_the_design(client: TestClient, monkeypatch: pyte
     bot["rating"] = 3000
     made = client.post("/api/bots", json=bot).json()["bot"]
     stored = bots.get(made["id"])
-    assert stored and stored["play"] == bots.play_for("beginner", "solid") and stored["rating"] == 800
+    assert stored and stored["play"] == bots.play_for("beginner", "solid") and stored["rating"] == 1300
 
 
 def test_validate_rejects_broken_drafts(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
