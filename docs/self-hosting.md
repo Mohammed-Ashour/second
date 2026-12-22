@@ -5,6 +5,8 @@
 The [Linux and macOS installer](../README.md#get-started) sets up [uv](https://docs.astral.sh/uv/)
 if needed. It uses Stockfish from your PATH if available, or downloads the official build.
 Run the installer again to update Second. Your games stay in the data directory.
+It installs the latest release. To try the newest code instead, run it with `SECOND_REF=main`, or pick a
+version with `SECOND_REF=v0.2.1`; the [changelog](../CHANGELOG.md) lists what changed in each one.
 
 If your terminal can't find `second`, try `~/.local/bin/second --open` and follow the installer's
 PATH instructions. Run `second doctor` to check Python, Stockfish, the Pawn weights and pi, and
