@@ -271,6 +271,9 @@ DEFAULT_SETTINGS = {
     "teacher_memory": "off",
     "teacher_questions": "off",
     "teacher_notes": "",
+    "bot_model": "",  # pi model for the bots' chat; empty = a fast cheap one pi can use
+    "bot_chat": "on",  # off = the bots only use their canned lines
+    "bot_daily_cap": "300",  # model-written bot lines per day; 0 = no limit
 }
 
 # Validation for every key in DEFAULT_SETTINGS: (kind, ...) where kind is "int"/"float" with (min, max),
@@ -296,6 +299,9 @@ SETTING_SPEC: dict[str, tuple] = {
     "teacher_memory": ("enum", ("on", "off")),
     "teacher_questions": ("enum", ("on", "off")),
     "teacher_notes": ("str", 4000),
+    "bot_model": ("str", 500),
+    "bot_chat": ("enum", ("on", "off")),
+    "bot_daily_cap": ("int", 0, 10000),
 }
 
 
