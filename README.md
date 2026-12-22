@@ -140,6 +140,8 @@ in the answer to play through the line Stockfish checked. The teacher can still 
 
 Try winning a position you drew. Play it against Pawn at one of five levels or against Stockfish
 at a depth you choose. Turn on the blunder check for a warning before you commit to a move.
+Or play one of the bots: characters with their own rating, openings and style, who chat with you
+while you play (through pi if it's set up, with their own lines if not).
 
 ![Playing against Pawn](docs/screenshots/play.webp)
 
