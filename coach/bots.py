@@ -875,8 +875,8 @@ def say(body: SayIn) -> dict:
 # (from the built-in bot nearest in strength); one pi call writes its voice and lines, or templates do without pi.
 
 STRENGTHS = {  # key -> (label, rating)
-    "beginner": ("Beginner", 1300), "casual": ("Casual", 1500), "club": ("Club", 2100),
-    "strong": ("Strong", 2800), "expert": ("Expert", 3100),
+    "beginner": ("Beginner", 1300), "casual": ("Casual", 1500), "club": ("Club", 2200),
+    "strong": ("Strong", 3050), "expert": ("Expert", 3400),
 }  # fmt: skip
 STYLES: dict[str, dict[str, Any]] = {
     "balanced": {

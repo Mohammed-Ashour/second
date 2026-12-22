@@ -185,16 +185,18 @@ The characters live in [`coach/data/bots.json`](../coach/data/bots.json).
 ### How strong are the bots?
 
 A bot's rating is approximate, and it's measured, not a design target: each bot played fast games against
-Stockfish's limited-strength levels (`UCI_Elo` 1320 to 2300; 1320 is the lowest Stockfish offers), Pawn's
+Stockfish's limited-strength levels (`UCI_Elo` 1320 to 3100; 1320 is the lowest Stockfish offers), Pawn's
 beginner and casual levels and the other bots, and one Elo scale was fitted to all the results, rounded to
 the nearest 50. Stockfish calibrates those levels against engine rating lists at longer time controls, so
 the numbers won't line up exactly with your Lichess or Chess.com rating. The order and the gaps between the
-bots are the reliable part. The strongest bots beat even the 2300 level almost every time, so their ratings
-come mostly from games against each other and are the roughest. Psyduk is erratic on purpose: now and then
-it plays a full-strength move, so single games swing more than its rating suggests.
+bots are the reliable part. Private, Psyduk and Rico are firm to within about 30 to 40 points of the scale,
+and Kowalski (who scores about 60% against the 2900 and 3100 levels) about 35. Skipper is the roughest: it
+still wins about 90% of its games against 3100, the strongest level used, so its rating is an extrapolation
+(about ± 60) and could be off by more. Psyduk is erratic on purpose: now and then it plays a full-strength
+move, so single games swing more than its rating suggests.
 
-To measure again after changing a bot's `play` numbers (needs Stockfish; a full run is about 600 games, half
-an hour or so on 8 cores):
+To measure again after changing a bot's `play` numbers (needs Stockfish; a full run is about 500 games at the
+default 20 per pairing, up to an hour on 8 cores):
 
 ```sh
 uv run python scripts/calibrate_bots.py              # play the missing games, then fit and report
@@ -210,7 +212,7 @@ settings changed are played again.
 The dashed **Create a bot** card at the end of the bot list opens the designer:
 
 1. **Describe** it: a name, a few sentences about who it is ("a grumpy retired sailor who loves gambits and
-   talks in sea metaphors"), a strength (Beginner about 1300 up to Expert about 3100, matching the built-in bots), a style (Balanced,
+   talks in sea metaphors"), a strength (Beginner about 1300 up to Expert about 3400, matching the built-in bots), a style (Balanced,
    Attacker, Solid or Chaotic), a colour and a picture.
 2. **Write its voice.** With pi set up, the bots' chat model writes the character in one go: title, tagline,
    bio, the persona the chat model plays, catchphrases, every canned line and a few openings that suit the
