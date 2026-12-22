@@ -1,6 +1,7 @@
 import { Board, miniBoard, DRAW } from "./board.js";
 import { updateWorkspace } from "./workspace.js";
 import { evalGraph, lineChart, stackedBars, wdl } from "./charts.js";
+import * as Bots from "./bots.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const $view = document.getElementById("view");
@@ -688,11 +689,13 @@ routes.play = async (_, params) => {
   const saved = JSON.parse(localStorage.getItem("play") || "null");
   const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: params.level || saved?.level || "club", over: false } : null;
   let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: "club", over: false };
-  $view.innerHTML = `<h1>Play</h1><p class="sub">Play Pawn, a 1-million-parameter model that plays by instinct without searching (at "Max" it also looks two moves ahead), or Stockfish at the depth you choose: depth 1–4 sees only short tactics, 8–12 is strong, 16 and up is far beyond any human.</p>
+  g.chat ||= [];
+  g.gid ||= Date.now();
+  $view.innerHTML = `<h1>Play</h1><p class="sub">Play Pawn, a 1-million-parameter model that plays by instinct without searching (at "Max" it also looks two moves ahead), Stockfish at the depth you choose (1–4 sees only short tactics, 8–12 is strong, 16 and up is far beyond any human), or one of the bots: characters with their own style who talk while they play.</p>
     <div class="boardpage"><div><div class="evalbar" title="White's winning chances according to Stockfish"><i id="p-eval"></i></div><div id="pboard"></div></div>
     <div class="card">
       <div class="row" style="margin-bottom:12px">
-        <label class="small">Opponent <select id="p-opp"><option value="pawn">Pawn</option><option value="sf">Stockfish</option></select></label>
+        <label class="small">Opponent <select id="p-opp"><option value="pawn">Pawn</option><option value="sf">Stockfish</option><option value="bot">Bots</option></select></label>
         <label class="small" id="p-level-l">Level <select id="p-level">
           <option value="beginner">Beginner</option><option value="casual">Casual</option><option value="club">Club</option>
           <option value="strong">Strong (pure Pawn)</option><option value="max">Max (Pawn + lookahead)</option></select></label>
@@ -701,6 +704,7 @@ routes.play = async (_, params) => {
         <label class="small" title="Stop and check before your move is played">Blunder check <select id="p-check">
           <option value="off">Off</option><option value="ask">Ask me to check every move</option><option value="warn">Warn me before a blunder</option></select></label>
       </div>
+      <details class="bot-pick" id="p-bots" hidden><summary id="p-bots-sum">Choose a bot</summary><div id="p-bots-grid"><p class="small">Loading the bots…</p></div></details>
       <div class="row" style="margin-bottom:12px">
         <button id="p-white">New game as White</button><button id="p-black">New game as Black</button>
       </div>
@@ -714,20 +718,28 @@ routes.play = async (_, params) => {
       </div>
       <div id="p-confirm"></div>
       <div id="p-hints" class="small" style="margin-top:8px"></div>
+      <div id="p-chat"></div>
     </div></div>`;
   const levelSel = document.getElementById("p-level");
   const oppSel = document.getElementById("p-opp");
   const depthSel = document.getElementById("p-depth");
-  // g.level is a Pawn level ("club") or "sf:<depth>" for Stockfish.
+  // g.level is a Pawn level ("club"), "sf:<depth>" for Stockfish or "bot:<id>" for a bot.
   const isSf = (lv) => String(lv).startsWith("sf:");
-  const opponentName = (lv) => (isSf(lv) ? `Stockfish at depth ${lv.slice(3)}` : `Pawn (level ${lv})`);
+  const isBot = (lv) => String(lv).startsWith("bot:");
+  let botList = [], botChat = null; // from /api/bots, once it answers
+  let botId = isBot(g.level) ? g.level.slice(4) : localStorage.getItem("play-bot") || "";
+  const botOf = (lv) => (isBot(lv) ? botList.find((b) => b.id === lv.slice(4)) || null : null);
+  const botName = (lv) => botOf(lv)?.name || "The bot";
+  const opponentName = (lv) => (isSf(lv) ? `Stockfish at depth ${lv.slice(3)}`
+    : isBot(lv) ? `${botName(lv)}, a bot${botOf(lv) ? ` rated about ${botOf(lv).rating}` : ""}` : `Pawn (level ${lv})`);
   function showLevel() {
     document.getElementById("p-level-l").hidden = oppSel.value !== "pawn";
     document.getElementById("p-depth-l").hidden = oppSel.value !== "sf";
+    document.getElementById("p-bots").hidden = oppSel.value !== "bot";
   }
-  const chosenLevel = () => (oppSel.value === "sf" ? `sf:${depthSel.value}` : levelSel.value);
-  oppSel.value = isSf(g.level) ? "sf" : "pawn";
-  levelSel.value = isSf(g.level) ? localStorage.getItem("play-pawn-level") || "club" : g.level;
+  const chosenLevel = () => (oppSel.value === "sf" ? `sf:${depthSel.value}` : oppSel.value === "bot" ? `bot:${botId || botList[0]?.id || ""}` : levelSel.value);
+  oppSel.value = isSf(g.level) ? "sf" : isBot(g.level) ? "bot" : "pawn";
+  levelSel.value = isSf(g.level) || isBot(g.level) ? localStorage.getItem("play-pawn-level") || "club" : g.level;
   depthSel.value = isSf(g.level) ? g.level.slice(3) : localStorage.getItem("play-sf-depth") || "4";
   if (!depthSel.value) depthSel.value = "4";
   showLevel();
@@ -780,7 +792,7 @@ routes.play = async (_, params) => {
     ml.innerHTML = html;
     ml.scrollTop = ml.scrollHeight;
     markPly(s.moves.length);
-    let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : `${isSf(g.level) ? "Stockfish" : "Pawn"} is thinking…`;
+    let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : `${isSf(g.level) ? "Stockfish" : isBot(g.level) ? botName(g.level) : "Pawn"} is thinking…`;
     if (g.over && !s.over) status = `Game over: ${g.overText || "resigned"}`;
     document.getElementById("p-status").textContent = status;
     if (s.over && !g.over) finish(s.result);
@@ -835,7 +847,9 @@ routes.play = async (_, params) => {
   async function finish(result, text) {
     g.over = true;
     g.overText = text;
+    g.result = result;
     save();
+    if (isBot(g.level)) botSay(Bots.endEvent(result, g.color, text === "you resigned"), null, result);
     try {
       const r = await post("/api/play/save", { start_fen: g.start_fen, moves: g.moves, color: g.color, level: g.level, result });
       if (r.saved) {
@@ -898,21 +912,128 @@ routes.play = async (_, params) => {
     }
     g.moves = [...g.moves, uci];
     document.getElementById("p-hints").textContent = "";
+    const before = state;
     try {
       await sync(false);
+      const mine = state;
       if (!state.over) await sync(true);
+      if (isBot(g.level) && !state.over && !g.over) botReact(before, mine, state === mine ? null : state);
     } catch (e) { toast(e.message); g.moves.pop(); sync(false); }
   }
 
   async function newGame(color) {
     const fen = document.getElementById("p-fen").value.trim() || null;
-    g = { start_fen: fen, moves: [], color, level: chosenLevel(), over: false };
+    g = { start_fen: fen, moves: [], color, level: chosenLevel(), over: false, chat: [], gid: Date.now(), botMoves: 0, lastAuto: -9 };
     board.setOrientation(color);
+    renderChat();
+    if (isBot(g.level)) {
+      document.getElementById("p-bots").open = false;
+      botSay("greet");
+    }
     try {
       await sync(false);
       if (state.turn !== color && !state.over) await sync(true);
     } catch (e) { toast(e.message); }
   }
+
+  // ---- bots: the picker, the chat panel and when the bot speaks (see bots.js)
+  let chatPending = 0;
+  function renderPicker() {
+    const grid = document.getElementById("p-bots-grid");
+    if (!grid) return;
+    if (!botList.length && botChat === null) return;
+    grid.innerHTML = Bots.picker(botList, botId, esc);
+    const b = botList.find((x) => x.id === botId);
+    document.getElementById("p-bots-sum").innerHTML = b ? `Playing ${esc(b.name)} <span class="small">(about ${b.rating}) · change</span>` : "Choose a bot";
+  }
+  document.getElementById("p-bots").addEventListener("click", (e) => {
+    const card = e.target.closest(".bot-card");
+    if (!card) return;
+    botId = card.dataset.bot;
+    localStorage.setItem("play-bot", botId);
+    renderPicker();
+    changeLevel();
+  });
+  Bots.dropBrokenPortraits(document.getElementById("p-bots"));
+  Bots.dropBrokenPortraits(document.getElementById("p-chat"));
+
+  function renderChat() {
+    const box = document.getElementById("p-chat");
+    if (!box) return;
+    const bot = botOf(g.level);
+    if (!bot) { box.innerHTML = ""; delete box.dataset.bot; return; }
+    if (box.dataset.bot !== bot.id) {
+      box.dataset.bot = bot.id;
+      box.innerHTML = Bots.chatPanel(bot, esc);
+      const input = document.getElementById("bc-in");
+      document.getElementById("bc-form").onsubmit = (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text || chatPending) return;
+        input.value = "";
+        botSay("chat", text);
+      };
+    }
+    const msgs = document.getElementById("bc-msgs");
+    msgs.innerHTML = Bots.bubbles(g.chat || [], esc);
+    msgs.scrollTop = msgs.scrollHeight;
+    const typing = document.getElementById("bc-typing");
+    typing.hidden = !chatPending;
+    typing.textContent = `${bot.name} is typing…`;
+    document.getElementById("bc-in").disabled = document.getElementById("bc-send").disabled = chatPending > 0;
+    const offline = document.getElementById("bc-offline");
+    const last = [...(g.chat || [])].reverse().find((m) => m.who === "bot");
+    offline.hidden = last ? last.source !== "canned" : !botChat || botChat.llm;
+    offline.title = (last?.note || botChat?.reason || "The bot is using its own lines: no chat model is available.");
+  }
+
+  // Fire-and-forget: the reply renders when it comes, unless a new game started in the meantime.
+  async function botSay(event, message = null, result = null) {
+    const bot = isBot(g.level) ? g.level.slice(4) : null;
+    if (!bot) return;
+    const game = g, history = (g.chat || []).slice(-8).map((m) => ({ who: m.who, text: m.text.slice(0, 300) }));
+    if (event === "chat") { g.chat.push({ who: "you", text: message }); save(); }
+    chatPending++;
+    renderChat();
+    let r = null;
+    try {
+      r = await post("/api/bots/say", { bot, event, message: message || null, fen: state?.fen || null, start_fen: g.start_fen,
+        moves: g.moves, user_color: g.color, history, result: result || (g.over ? g.result || null : null) });
+    } catch { /* the chat never gets in the way of the game */ }
+    chatPending--;
+    if (g === game && r?.text) {
+      g.chat.push({ who: "bot", text: r.text, source: r.source, note: r.note || null });
+      save();
+    }
+    if (g === game) renderChat();
+  }
+
+  // After your move and the bot's reply: at most one automatic line per two bot moves, unless it's urgent.
+  function botReact(before, mine, theirs) {
+    if (theirs) g.botMoves = (g.botMoves || 0) + 1;
+    const events = Bots.moveEvents(before, mine, theirs, g.color);
+    const free = (g.botMoves || 0) - (g.lastAuto ?? -9) >= 2;
+    const pick = events.find((e) => e.urgent || free);
+    if (!pick) return;
+    g.lastAuto = g.botMoves || 0;
+    save();
+    botSay(pick.event);
+  }
+
+  api("/api/bots").then((d) => {
+    botList = d.bots || [];
+    botChat = d.chat || null;
+    if (!botList.some((b) => b.id === botId)) botId = botList[0]?.id || "";
+    if (!document.getElementById("p-bots")) return; // left the page
+    renderPicker();
+    if (oppSel.value === "bot" && !isBot(g.level)) changeLevel();
+    renderChat();
+    if (state) render(state);
+  }).catch(() => {
+    botChat = { llm: false, reason: "Couldn't load the bots." };
+    const grid = document.getElementById("p-bots-grid");
+    if (grid) grid.innerHTML = `<p class="small c-blunder">Couldn't load the bots.</p>`;
+  });
 
   // Changing the opponent or its strength applies from the next engine move.
   const changeLevel = () => {
@@ -921,6 +1042,8 @@ routes.play = async (_, params) => {
     localStorage.setItem("play-sf-depth", depthSel.value);
     g.level = chosenLevel();
     save();
+    renderChat();
+    if (state) render(state);
   };
   levelSel.onchange = changeLevel;
   oppSel.onchange = changeLevel;
@@ -961,6 +1084,7 @@ routes.play = async (_, params) => {
     } catch (e) { box.textContent = e.message; }
   };
 
+  document.getElementById("p-bots").open = !g.moves.length || g.over;
   if (fresh) {
     document.getElementById("p-fen").value = fresh.start_fen;
     board.setOrientation(g.color);
@@ -2535,6 +2659,17 @@ routes.settings = async () => {
         <span></span><div class="row"><button class="primary" id="t-save">Save settings</button><button id="t-test" title="Save the model and ask it a one-word question">Test connection</button><button class="ghost" id="t-refresh" title="Check pi again, after installing it or logging in">Refresh</button></div>
         <span></span><div class="small" id="t-test-out" aria-live="polite"></div>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px" id="b-card"><h2>Bots</h2>
+      <p class="small">The bots on the Play page talk through the same <code>pi</code> as the teacher, with a small, fast model. Without one, or when it's off, they use their own lines.</p>
+      <div class="form">
+        <label>Chat</label><select data-s="bot_chat" id="b-chat"><option value="on"${s.bot_chat !== "off" ? " selected" : ""}>On: a model speaks for the bots</option><option value="off"${s.bot_chat === "off" ? " selected" : ""}>Off: their own lines only</option></select>
+        <label>Model</label><select data-s="bot_model" id="b-model"><option value="">automatic: a fast cheap model</option>${s.bot_model ? `<option value="${esc(s.bot_model)}" selected>${esc(s.bot_model)}</option>` : ""}</select>
+        <div class="help">A line is one or two sentences, so the smallest model you have is plenty.</div>
+        <label>Lines per day</label><input data-s="bot_daily_cap" type="number" min="0" max="10000" value="${esc(s.bot_daily_cap)}">
+        <div class="help">After this many model-written lines in a day, the bots switch to their own lines. 0 = no limit.</div>
+        <span></span><div><button class="primary" id="b-save">Save settings</button></div>
+      </div>
     </div>`;
   const renderTeacher = (t) => {
     if (!document.getElementById("t-check")) return; // left Settings before the answer came back
@@ -2549,6 +2684,14 @@ routes.settings = async () => {
       sel.innerHTML = Object.entries(groups).map(([p, ms]) => `<optgroup label="${esc(p)}">${ms.map((m) => `<option value="${esc(m.id)}"${m.id === t.model ? " selected" : ""}>${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
     }
     document.getElementById("t-test").disabled = !t.ready;
+    const bsel = document.getElementById("b-model");
+    if (t.models.length && bsel) {
+      const groups = {};
+      for (const m of t.models) (groups[m.provider] ||= []).push(m);
+      const known = t.models.some((m) => m.id === s.bot_model);
+      bsel.innerHTML = `<option value="">automatic: a fast cheap model</option>${s.bot_model && !known ? `<option value="${esc(s.bot_model)}" selected>${esc(s.bot_model)} (not available)</option>` : ""}` +
+        Object.entries(groups).map(([p, ms]) => `<optgroup label="${esc(p)}">${ms.map((m) => `<option value="${esc(m.id)}"${m.id === s.bot_model ? " selected" : ""}>${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
+    }
   };
   api("/api/teacher/status").then(renderTeacher).catch(() => { const el = document.getElementById("t-check"); if (el) el.innerHTML = `<li class="c-blunder">Couldn't reach the teacher.</li>`; });
   document.getElementById("t-card").addEventListener("click", (e) => {
@@ -2630,6 +2773,7 @@ routes.settings = async () => {
   const sa = document.getElementById("a-syncall");
   if (sa) sa.onclick = async () => { const r = await post("/api/sync", {}); toast(r.started ? "Sync started." : r.message); };
   document.getElementById("t-save").onclick = () => document.getElementById("s-save").click();
+  document.getElementById("b-save").onclick = () => document.getElementById("s-save").click();
   const sfGet = document.getElementById("sf-get");
   if (sfGet) sfGet.onclick = async () => {
     const msg = document.getElementById("sf-msg");

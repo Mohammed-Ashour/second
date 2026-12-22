@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <clipPath id="disc"><circle cx="128" cy="128" r="120"/></clipPath>
+  <g clip-path="url(#disc)" stroke="#211e2c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="128" cy="128" r="120" fill="#316454" stroke="none"/>
+    <path fill="#34384b" d="M37 251Q43 186 80 165L69 103Q70 55 111 42L96 23L132 36L152 21L148 42L177 33L164 52Q195 66 187 133L181 169Q217 192 219 255Z"/>
+    <path fill="#657184" stroke="none" d="M81 85Q84 50 128 48Q94 63 81 85"/>
+    <path fill="#fff1d5" stroke="none" d="M84 135Q77 66 129 90Q175 62 173 136L168 202H91Z"/>
+    <path fill="none" stroke="#fff1d5" stroke-width="9" d="M83 82L105 71M148 68L173 76"/>
+    <path d="M65 115L71 120M122 114Q131 108 139 114M196 115L186 119"/>
+    <g fill="#e0f5e8">
+      <circle cx="97" cy="116" r="31"/><circle cx="164" cy="116" r="31"/>
+    </g>
+    <path stroke="#fff" fill="none" d="M76 115Q76 105 85 100M143 115Q143 105 152 100"/>
+    <g fill="#211e2c">
+      <ellipse cx="104" cy="121" rx="8" ry="12"/><ellipse cx="171" cy="121" rx="8" ry="12"/>
+    </g>
+    <g fill="#fff" stroke="none">
+      <circle cx="101" cy="117" r="3.5"/><circle cx="168" cy="117" r="3.5"/>
+    </g>
+    <path fill="#e67f45" d="M115 151Q131 184 149 148Z"/>
+    <path fill="#ffbe57" d="M107 148Q129 119 157 148Q128 161 107 148Z"/>
+    <path fill="#f3f5e9" d="M26 251Q37 194 82 182L85 168L129 230L175 168L183 184Q223 192 234 251"/>
+    <path fill="#c6d9d4" d="M118 251L69 218L85 207L64 201L84 170L129 230L175 171L194 202L172 207L189 218L144 251"/>
+    <path fill="#6fbf8f" d="M130 186L102 175V207L130 196L157 207V175Z"/>
+    <g transform="rotate(13 195 194)">
+      <path fill="#d2eee6" d="M176 154H211V166H205V180L230 215Q235 229 217 229H169Q151 229 157 215L182 180V166H176Z"/>
+      <path fill="#6fbf8f" stroke="none" d="M177 195Q188 202 209 193L227 217Q230 226 217 226H169Q157 226 160 217Z"/>
+      <circle cx="184" cy="211" r="6" fill="#e0ffc3" stroke="none"/>
+    </g>
+    <path fill="#34384b" d="M236 176Q190 185 193 204Q197 221 239 202Z"/>
+    <g fill="#6fbf8f" stroke-width="4">
+      <circle cx="211" cy="135" r="9"/><circle cx="225" cy="109" r="12"/><circle cx="210" cy="84" r="6"/>
+    </g>
+  </g>
+</svg>

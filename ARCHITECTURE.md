@@ -16,6 +16,7 @@ flowchart LR
   API --> Activity --> SQLite
   API --> Teacher --> SQLite
   Teacher --> Pi
+  API --> Bots --> Pi
 ```
 
 ## Runtime Entry Points
@@ -44,6 +45,8 @@ Lessons match played moves against the same-side chapter catalog in `coach/lesso
 Lesson branches use `opening_paths` for personal sequences and `opening_reviews` for preferences and spaced practice by EPD. `training.opening_nodes` merges chapter and personal paths, including transpositions. The lesson samples decisions without replacement, optionally by observed reply count. Only the answer endpoint schedules reviews. Daily drills remain independent.
 
 The server ranks errors and schedules reviews. The browser tracks session retries and renders the recap.
+
+`coach/bots.py` loads the characters in `coach/data/bots.json`, picks a bot's move from Stockfish's candidates (book, margin, style, blunders) with the shared interactive engine, and writes its chat lines through pi. The server builds the facts for each line from the position; the browser (`coach/static/bots.js`) only reports what happened and falls back to canned lines.
 
 `coach/teacher.py` builds a bounded profile from local records and settings. The browser previews it via `/api/teacher/memory`. Cross-chat context is opt-in. The browser keeps guided review reflections out of teacher prompts.
 

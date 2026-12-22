@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <clipPath id="disc"><circle cx="128" cy="128" r="120"/></clipPath>
+  <g clip-path="url(#disc)" stroke="#211e2c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="128" cy="128" r="120" fill="#873e30" stroke="none"/>
+    <path fill="#343347" d="M5 247Q14 176 77 161H181Q237 178 252 245"/>
+    <path fill="#d9663f" d="M45 178L72 164L104 251L67 254ZM171 172L198 184L171 255L137 249Z"/>
+    <path fill="#fff1d5" d="M78 192L96 252H149L171 190Z"/>
+    <path fill="#393748" d="M31 122Q32 61 85 48L78 29L107 41L130 22L136 42Q202 49 207 116L215 154Q211 205 121 205T24 151Z"/>
+    <path fill="#d9663f" d="M34 96Q42 29 121 40Q195 45 204 91Q126 73 34 96Z"/>
+    <path fill="#ffad68" stroke="none" d="M53 75Q67 44 112 46Q71 58 53 75"/>
+    <path fill="#fff0d3" stroke="none" d="M47 148Q50 84 80 96L111 114L153 91Q185 87 189 146Q195 192 120 193Q39 190 47 148"/>
+    <g fill="#211e2c">
+      <ellipse cx="82" cy="122" rx="9" ry="12"/><ellipse cx="140" cy="119" rx="9" ry="12"/>
+    </g>
+    <g fill="#fff" stroke="none">
+      <circle cx="79" cy="118" r="3.5"/><circle cx="137" cy="115" r="3.5"/>
+    </g>
+    <path stroke-width="10" d="M57 96L98 114M124 112L166 90"/>
+    <path fill="#ac4934" d="M81 148Q118 205 159 137Z"/>
+    <path fill="#fff" stroke-width="4" d="M100 149L159 137Q144 164 112 164Z"/>
+    <path fill="#ffb452" d="M74 148Q102 113 139 142Q120 156 74 148Z"/>
+    <g transform="rotate(-32 63 158)">
+      <rect x="45" y="150" width="36" height="16" rx="5" fill="#e9b18a" stroke-width="4"/>
+      <path d="M60 158H65" stroke="#ad6848"/>
+    </g>
+    <g transform="translate(-6 0) rotate(5 199 184)">
+      <path fill="none" stroke="#ffdaa3" stroke-width="7" d="M196 159Q188 117 217 119"/>
+      <path transform="translate(-4 -3)" fill="#ffce59" stroke="#d9663f" stroke-width="4" d="M215 100L220 81L226 101L243 96L232 112L243 129L224 123L212 138V119L193 110Z"/>
+      <circle fill="#fff5c8" stroke="none" cx="216" cy="107" r="8"/>
+      <path fill="#353044" d="M164 151H178V163H190V151H204V163H216V151H230V179L218 186L227 232H166L176 186L164 179Z"/>
+      <path stroke="#ac8c88" d="M176 176H202M186 189L182 205"/>
+    </g>
+  </g>
+</svg>

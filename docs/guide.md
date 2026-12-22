@@ -11,7 +11,7 @@ Everything Second does, page by page, and how it turns your games into training.
 | **Train › Puzzles** | Your mistakes as puzzles on a spaced-repetition schedule, filterable by error type. Any move within 3% of the best counts as correct. Mistakes from your last 30 games, repeated ones and your lines stay in the queue; older one-off mistakes are archived, with a switch to include them |
 | **Train › Openings** | **My repertoire:** opening lessons for White and for Black, your repeated opening mistakes as short lines (*1.Nf3 e5 2.Nxe5*), and the lines you saved. Each line trains move by move, with the opponent's moves played for you. Colour-coded tags to filter by. **Explorer:** every position you reached in *your* games, the moves you chose, how they scored, how often they went wrong, Stockfish's best move and Pawn's instinct, and a report per opening |
 | **Train › Board vision** | Timed drills to learn the board: find a named square, name a marked square, light or dark without a board, every knight move from a square, and whether a bishop reaches a square. Plays as White, Black or random; best scores are kept. Includes memory techniques for squares and colours |
-| **Play** | Play Pawn at five levels, or Stockfish at a depth you choose (1 to 20), from any position. Click a move to look back through the game. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
+| **Play** | Play Pawn at five levels, Stockfish at a depth you choose (1 to 20), or a bot with its own character (see [Play bots](#play-bots)), from any position. Click a move to look back through the game. Hints come from Stockfish. An optional **blunder check** asks you to look again before your move is played, or warns you only when it's a blunder |
 | **Study › Analysis board** | Paste a PGN (variations included) or a FEN, or open one of your games. Explore lines with Stockfish's top 3 and Pawn's instinct, save the analysis, and turn any line into exercises with **Train this line** |
 | **Study › Saved** | Positions you kept with **★ Save** (on any board page, or a teacher answer), with your notes, and your saved analyses. Any saved position can become a puzzle |
 | **Study › Teacher chats** | Every conversation with the teacher. Opening one puts its position on the analysis board with the chat beside it, so you can carry on |
@@ -160,6 +160,23 @@ On your own repertoire cards, **Rename** changes the title. **Delete** asks you 
 good**, with **Keep it** to cancel). It removes the repertoire, the training lines added from it and their
 drills, and branches you saved under it. Lines you had saved yourself before adding a chapter stay, just
 unlinked from the repertoire.
+
+## Play bots
+
+In Play, set the opponent to **Bots** and pick a character. Each one has a rough rating, a few favourite
+openings and a style: one likes to grab material, another plays quiet moves, a third makes the odd wild
+blunder. Stockfish plays their moves, tuned by those settings. Without Stockfish, a bot plays its book and
+then Pawn at about its rating.
+
+The chat beside the board is the bot talking. It greets you, reacts to blunders, checks and the end of the
+game, and answers when you write to it, during or after the game. If pi is set up for the teacher, a small,
+fast model speaks for the bot. The app tells it what happened from the position itself, and it won't give
+advice; for that, ask the teacher. Without pi, or when Settings › Bots has chat off, the bots use lines
+written for them, and the chat shows "offline lines".
+
+Games against bots are saved like other games, with the bot's name as your opponent.
+
+The characters live in [`coach/data/bots.json`](../coach/data/bots.json).
 
 ## Adding your accounts
 
