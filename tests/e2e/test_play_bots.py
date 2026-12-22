@@ -78,7 +78,7 @@ def test_create_a_bot_and_play_it(page: Page, no_pi_server: dict[str, Any], asse
     expect(card).to_have_count(1)
     expect(card).to_have_attribute("aria-pressed", "true")
     expect(card.locator(".bot-name b")).to_have_text("Captain Barnacle")
-    expect(card.locator(".bot-rating")).to_have_text("1400")  # Club, the default strength
+    expect(card.locator(".bot-rating")).to_have_text("1500")  # Casual, the default strength
 
     page.get_by_role("button", name="New game as White").click()
     chat = page.locator(".bot-chat")
