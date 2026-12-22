@@ -2,6 +2,12 @@
 
 All notable changes to Second are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- A custom `SECOND_DATA_DIR` (including `second service install` with one) now finds the Stockfish the installer downloaded, instead of reporting "Stockfish not found" and playing bots without it.
+
 ## [0.2.1] - 2026-12-22
 
 ### Added

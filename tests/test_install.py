@@ -84,6 +84,22 @@ def test_stockfish_lookup_order(clean_env: Path, monkeypatch: pytest.MonkeyPatch
     assert paths.find_stockfish(str(clean_env / "missing")) == str(downloaded)
 
 
+def test_custom_data_dir_finds_the_installer_stockfish(clean_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The installer puts Stockfish in the default data dir; SECOND_DATA_DIR elsewhere must still find it.
+    monkeypatch.setattr(paths.sys, "platform", "darwin")
+    monkeypatch.setenv("PATH", str(clean_env / "empty"))
+    shared = _exe(clean_env / "home" / "Library" / "Application Support" / "Second" / "bin" / "stockfish")
+    monkeypatch.setenv("SECOND_DATA_DIR", str(clean_env / "svc"))
+    assert paths.find_stockfish() == str(shared)
+    legacy = _exe(clean_env / "checkout" / "bin" / "stockfish")
+    assert paths.find_stockfish() == str(shared)  # the installed copy beats a stray checkout binary
+    own = _exe(clean_env / "svc" / "bin" / "stockfish")
+    assert paths.find_stockfish() == str(own)  # the data dir's own copy wins
+    monkeypatch.delenv("SECOND_DATA_DIR")
+    assert paths.stockfish_candidates().count(shared) == 1  # no duplicate when the data dir is the default
+    assert legacy in paths.stockfish_candidates()
+
+
 def test_weights_ship_inside_the_package() -> None:
     assert paths.weights_ok()
     from coach.pawn_model import DEFAULT_WEIGHTS
