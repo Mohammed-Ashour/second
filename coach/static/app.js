@@ -30,7 +30,7 @@ const CLASS_SYM = { inaccuracy: "?!", mistake: "?", blunder: "??" };
 
 async function api(path, opts = {}) {
   const init = { headers: { "Content-Type": "application/json" }, ...opts };
-  if (opts.body && typeof opts.body !== "string") init.body = JSON.stringify(opts.body);
+  if (opts.body && typeof opts.body !== "string" && !(opts.body instanceof Blob)) init.body = JSON.stringify(opts.body);
   let r;
   try { r = await fetch(path, init); } catch { throw new Error("Can't reach Second. Is it running? Reload the page in a moment."); }
   const data = await r.json().catch(() => ({}));

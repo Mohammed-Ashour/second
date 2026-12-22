@@ -6,12 +6,23 @@ const QUEEN_OR_ROOK = /[qrQR]/;
 export const IDLE_CHANCE = 0.12;
 const BLUNDER = 0.15;
 
-// A portrait over an initial on the bot's colour: when the SVG is missing the image is dropped and the initial shows.
-// Bots you made may have no portrait (just the initial) or an emblem ("emblems/anchor.svg").
+// Where a bot's picture is: the server's portrait_url (/api/bots says where each one is), else a portrait or emblem
+// that ships with the app. An uploaded picture ("upload:<ext>:<version>") is only reachable through portrait_url.
+export function portraitSrc(bot) {
+  if (bot.portrait_url) return bot.portrait_url;
+  const p = String(bot.portrait || "");
+  return p && !p.startsWith("upload:") ? `/static/bots/${p}` : "";
+}
+
+// A portrait over an initial on the bot's colour: when the picture is missing the image is dropped and the initial
+// shows. Bots you made may have no portrait (just the initial), an emblem ("emblems/anchor.svg") or a picture you
+// uploaded.
 export function avatar(bot, esc, size = 40) {
-  const emblem = String(bot.portrait || "").startsWith("emblems/") ? " emblem" : "";
-  return `<span class="bot-av${emblem}" style="--bot:${esc(bot.color)};--size:${size}px" aria-hidden="true"><span>${esc((bot.name || "?").slice(0, 1))}</span>` +
-    (bot.portrait ? `<img src="/static/bots/${esc(bot.portrait)}" alt="" width="${size}" height="${size}">` : "") + `</span>`;
+  const p = String(bot.portrait || "");
+  const kind = p.startsWith("emblems/") ? " emblem" : p.startsWith("upload:") ? " upload" : "";
+  const src = portraitSrc(bot);
+  return `<span class="bot-av${kind}" style="--bot:${esc(bot.color)};--size:${size}px" aria-hidden="true"><span>${esc((bot.name || "?").slice(0, 1))}</span>` +
+    (src ? `<img src="${esc(src)}" alt="" width="${size}" height="${size}">` : "") + `</span>`;
 }
 
 // Missing portraits: error events don't bubble, so listen in the capture phase on the container.

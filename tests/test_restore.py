@@ -39,17 +39,20 @@ def _valid_db(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def _archive(tmp_path: Path, db_bytes: bytes, teacher: dict[str, str] | None = None) -> Path:
+def _archive(
+    tmp_path: Path, db_bytes: bytes, teacher: dict[str, str] | None = None, pictures: dict[str, str] | None = None
+) -> Path:
     archive = tmp_path / "backup.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         info = tarfile.TarInfo("coach.db")
         info.size = len(db_bytes)
         tar.addfile(info, io.BytesIO(db_bytes))
-        for name, content in (teacher or {}).items():
-            info = tarfile.TarInfo(f"teacher/{name}")
-            data = content.encode()
-            info.size = len(data)
-            tar.addfile(info, io.BytesIO(data))
+        for folder, files in (("teacher", teacher), ("bot-pictures", pictures)):
+            for name, content in (files or {}).items():
+                info = tarfile.TarInfo(f"{folder}/{name}")
+                data = content.encode()
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
     return archive
 
 
@@ -88,6 +91,8 @@ def test_restore_of_real_backup_into_fresh_dir(tmp_path: Path, monkeypatch: pyte
     _valid_db(data / "coach.db")
     (data / "teacher").mkdir()
     (data / "teacher" / "s.jsonl").write_text("hello")
+    (data / "bot-pictures").mkdir()
+    (data / "bot-pictures" / "u-a-0000.webp").write_bytes(b"picture")
     archive = cli.backup(tmp_path / "b.tar.gz")
 
     fresh = _data_dir(tmp_path, monkeypatch, "fresh")
@@ -102,10 +107,11 @@ def test_restore_of_real_backup_into_fresh_dir(tmp_path: Path, monkeypatch: pyte
     assert account == ("lichess", "alice")
     assert game == (None, "e2e4 e7e5")
     assert (fresh / "teacher" / "s.jsonl").read_text() == "hello"
+    assert (fresh / "bot-pictures" / "u-a-0000.webp").read_bytes() == b"picture"
     assert _tmp_leftovers(fresh) == []
 
 
-@pytest.mark.parametrize("fail_at", range(1, 7))
+@pytest.mark.parametrize("fail_at", range(1, 9))  # db, -wal, -shm, new db, teacher out and in, bot-pictures out and in
 def test_restore_swap_failure_rolls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_at: int) -> None:
     data = _data_dir(tmp_path, monkeypatch)
     (data / "coach.db").write_bytes(b"original db")
@@ -113,7 +119,10 @@ def test_restore_swap_failure_rolls_back(tmp_path: Path, monkeypatch: pytest.Mon
     (data / "coach.db-shm").write_bytes(b"original shm")
     (data / "teacher").mkdir()
     (data / "teacher" / "s.jsonl").write_text("original teacher")
-    archive = _archive(tmp_path, _valid_db(tmp_path / "seed.db"), teacher={"s.jsonl": "restored teacher"})
+    (data / "bot-pictures").mkdir()
+    (data / "bot-pictures" / "u-a-0000.png").write_text("original picture")
+    archive = _archive(tmp_path, _valid_db(tmp_path / "seed.db"), teacher={"s.jsonl": "restored teacher"},
+                       pictures={"u-b-0000.webp": "restored picture"})  # fmt: skip
 
     real_replace = Path.replace
     calls = [0]
@@ -132,5 +141,6 @@ def test_restore_swap_failure_rolls_back(tmp_path: Path, monkeypatch: pytest.Mon
     assert (data / "coach.db-wal").read_bytes() == b"original wal"
     assert (data / "coach.db-shm").read_bytes() == b"original shm"
     assert (data / "teacher" / "s.jsonl").read_text() == "original teacher"
+    assert sorted(p.name for p in (data / "bot-pictures").iterdir()) == ["u-a-0000.png"]
     assert _tmp_leftovers(data) == []
     assert not list(data.glob("*.bak-*"))

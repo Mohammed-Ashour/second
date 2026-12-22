@@ -221,6 +221,13 @@ The dashed **Create a bot** card at the end of the bot list opens the designer:
 3. **Try it and save.** Every field is editable (one line per row). **Say hello** tries the greeting before
    you save. After saving, the new bot is selected in Play; start a game.
 
+For the picture, pick its coloured initial, an emblem, or **Upload…** your own: a PNG, JPEG, WebP or GIF (its
+first frame) of up to 5 MB. You can also paste a picture or drop it on the bot's card. Drag it inside the circle
+to frame it and zoom with the slider, the mouse wheel or a pinch (on the keyboard: arrow keys move, + and −
+zoom, 0 resets); the card and the chat header show the result as you go. Second keeps a 256×256 copy of the
+circle (WebP, without the photo's metadata), never the original file. **Remove picture** goes back to the
+initial. The picture travels with the bot when you export it, and `second backup` includes it.
+
 Your bots get a ⋯ menu on their card: **Edit** (change anything, or have the voice written again),
 **Export as a file** and **Delete**. To share one, send the exported `.second-bot.json` file; the other
 person opens Create a bot › *Import it instead* and chooses the file or pastes it. A bot that clashes with

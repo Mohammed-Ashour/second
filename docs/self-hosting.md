@@ -29,14 +29,14 @@ second backup [PATH]        # default: ./second-backup-YYYY-MM-DD.tar.gz
 second restore FILE [--force]
 ```
 
-`second backup` saves a snapshot of the database and your teacher chats into a `.tar.gz`. The database is
-copied with SQLite's online backup, so it is safe to run while Second is serving. Pass a file or directory to
-choose where the archive goes; otherwise it is written to the current directory.
+`second backup` saves a snapshot of the database, your teacher chats and the pictures of your bots into a
+`.tar.gz`. The database is copied with SQLite's online backup, so it is safe to run while Second is serving. Pass
+a file or directory to choose where the archive goes; otherwise it is written to the current directory.
 
 `second restore FILE` unpacks a backup into the data directory. It refuses to replace an existing database
 unless you add `--force`; with `--force`, the old database is kept beside it as `coach.db.bak-<time>` (and the
-old teacher folder as `teacher.bak-<time>` when the archive has teacher chats). Restart Second if it is
-running.
+old teacher folder as `teacher.bak-<time>` when the archive has teacher chats, and the old bot pictures as
+`bot-pictures.bak-<time>` when it has bot pictures). Restart Second if it is running.
 
 pi logins in `~/.pi/agent` are not in the backup. On the new machine, sign in again with
 `second setup teacher`. Both commands also accept `--data-dir` if your data lives somewhere other than the
