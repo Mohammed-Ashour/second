@@ -84,6 +84,17 @@ def test_stockfish_lookup_order(clean_env: Path, monkeypatch: pytest.MonkeyPatch
     assert paths.find_stockfish(str(clean_env / "missing")) == str(downloaded)
 
 
+def test_stockfish_from_the_default_data_dir_when_another_is_set(clean_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installer downloads Stockfish into the default data dir; a server with SECOND_DATA_DIR elsewhere uses it."""
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    monkeypatch.setenv("PATH", str(clean_env / "empty"))
+    default = _exe(clean_env / "home" / ".local" / "share" / "second" / "bin" / "stockfish")
+    monkeypatch.setenv("SECOND_DATA_DIR", str(clean_env / "profile"))
+    assert paths.find_stockfish() == str(default)
+    own = _exe(clean_env / "profile" / "bin" / "stockfish")
+    assert paths.find_stockfish() == str(own)  # the profile's own copy still comes first
+
+
 def test_weights_ship_inside_the_package() -> None:
     assert paths.weights_ok()
     from coach.pawn_model import DEFAULT_WEIGHTS
@@ -163,10 +174,24 @@ def test_launchd_plist(tmp_path: Path) -> None:
 
 
 def test_service_path_env_puts_local_bin_first(clean_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PATH", os.pathsep.join(["/x/bin", "/usr/bin", "/x/bin"]))
+    tool = "/usr/sbin"  # a real directory outside the temp dirs (pytest's own tmp_path is filtered out)
+    monkeypatch.setenv("PATH", os.pathsep.join([tool, "/usr/bin", tool]))
     parts = cli._service_path_env().split(os.pathsep)
     assert parts[0] == str(clean_env / "home" / ".local" / "bin")
-    assert parts.count("/x/bin") == 1 and parts.count("/usr/bin") == 1
+    assert parts.count(tool) == 1 and parts.count("/usr/bin") == 1
+
+
+def test_service_path_env_drops_temporary_and_missing_dirs(clean_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import tempfile
+
+    sandbox = Path(tempfile.mkdtemp())  # like a tool's sandbox dir: gone by the next login
+    try:
+        monkeypatch.setenv("PATH", os.pathsep.join([str(sandbox), "/no/such/dir", "relative/bin", "/usr/bin"]))
+        parts = cli._service_path_env().split(os.pathsep)
+        assert str(sandbox) not in parts and "/no/such/dir" not in parts and "relative/bin" not in parts
+        assert "/usr/bin" in parts
+    finally:
+        sandbox.rmdir()
 
 
 def test_cli_defaults_to_serve(monkeypatch: pytest.MonkeyPatch) -> None:

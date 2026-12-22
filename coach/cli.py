@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import webbrowser
@@ -237,7 +238,12 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
             line = line.encode(enc, "replace").decode(enc)
         print(line)
     print()
-    print("Ready." if ok else "Some essentials are missing (see above).")
+    if not ok:
+        print("Some essentials are missing (see above).")
+    elif all(good for good, _label, _detail in checks):
+        print("Ready.")
+    else:
+        print("Ready. The parts marked " + _mark(False) + " are optional; set them up whenever you like.")
     return 0 if ok else 1
 
 
@@ -323,6 +329,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 print(f"Download failed ({e}). Game analysis stays off until Stockfish is installed.")
         else:
             print("Skipping. Run `second setup stockfish` later; game analysis stays off until then.")
+    elif analysis.stockfish_path() is None:
+        print("Stockfish not found: game analysis and hints are off and bots play without it. "
+              "Run `second setup stockfish`.", flush=True)  # fmt: skip
 
     import uvicorn
 
@@ -372,10 +381,19 @@ def _service_path_env() -> str:
         "/usr/bin",
         "/bin",
     ]
+    temp = {str(Path(t).resolve()) for t in (tempfile.gettempdir(), "/tmp", "/private/tmp", "/var/tmp")}
+    always = (str(Path.home() / ".local" / "bin"), "/usr/local/bin", "/usr/bin", "/bin")
     seen: list[str] = []
     for p in parts:
-        if p and p not in seen:
-            seen.append(p)
+        if not p or p in seen or not os.path.isabs(p):
+            continue
+        if p not in always:  # only this shell's own PATH is filtered
+            real = str(Path(p).resolve())
+            if any(real == t or real.startswith(t + os.sep) for t in temp):
+                continue  # a temporary dir (a sandbox, a test) won't be there at the next login
+            if not os.path.isdir(p):
+                continue
+        seen.append(p)
     return os.pathsep.join(seen)
 
 
@@ -438,7 +456,7 @@ def cmd_service(args: argparse.Namespace) -> int:
             print(f"Second starts at login on http://127.0.0.1:{args.port}. Logs: tail -f {log}")
             return 0 if ok else 1
         if LAUNCHD_PLIST.exists():
-            _run(["launchctl", "unload", "-w", str(LAUNCHD_PLIST)])
+            _run(["launchctl", "unload", str(LAUNCHD_PLIST)])  # without -w: no "disabled" override left behind
             LAUNCHD_PLIST.unlink()
             print(f"Removed {LAUNCHD_PLIST}")
         else:

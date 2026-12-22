@@ -30,6 +30,7 @@ esac
 
 step() { printf '\n  %s[%s/4]%s %s%s%s\n' "$BRASS" "$1" "$RESET" "$IVORY" "$2" "$RESET"; }
 done_step() { printf '    %s%s%s  %s\n' "$GREEN" "$OK" "$RESET" "$1"; }
+skip_step() { printf '    %s-%s  %s\n' "$DIM" "$RESET" "$1"; }
 warn() { printf '    %s%s%s  %s\n' "$BRASS" "$FAIL" "$RESET" "$1"; }
 die() { warn "$1" >&2; exit 1; }
 
@@ -101,7 +102,7 @@ latest_release() {
 SOURCE="git+https://github.com/$REPO"
 [ -n "$REF" ] && SOURCE="$SOURCE@$REF"
 step 2 "Installing Second${REF:+ ($REF)}"
-run uv tool install --python 3.13 --force --reinstall "$SOURCE" || die "uv tool install failed"
+run uv tool install --quiet --python 3.13 --force --reinstall "$SOURCE" || die "uv tool install failed"
 
 SECOND=$(command -v second 2>/dev/null || true)
 [ -n "$SECOND" ] || SECOND="$BIN_DIR/second"
@@ -123,7 +124,7 @@ step 4 "Teacher (optional)"
 if command -v pi >/dev/null 2>&1; then
     done_step "Found $(command -v pi)"
 else
-    done_step "Skipped for now. Setup needs Node 22.19+ and pi."
+    skip_step "Not set up (optional). Later: second setup teacher (needs Node 22.19+)"
 fi
 
 path_command="export PATH=\"\$HOME/.local/bin:\$PATH\""

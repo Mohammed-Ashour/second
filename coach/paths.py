@@ -56,12 +56,15 @@ def bin_dir() -> Path:
 
 
 def stockfish_candidates() -> list[Path]:
-    """Files we look at (in order) before falling back to $PATH."""
-    return [bin_dir() / "stockfish", REPO_ROOT / "bin" / "stockfish"]
+    """Files we look at (in order) before falling back to $PATH. The installer puts Stockfish in the default data
+    dir, so a server started with another SECOND_DATA_DIR (a second profile, a service, a test) still finds it."""
+    found = [bin_dir() / "stockfish", _platform_data_dir() / "bin" / "stockfish", REPO_ROOT / "bin" / "stockfish"]
+    return list(dict.fromkeys(found))
 
 
 def find_stockfish(configured: str = "") -> str | None:
-    """Settings path -> <data>/bin/stockfish -> legacy <checkout>/bin/stockfish -> `stockfish` on $PATH."""
+    """Settings path -> <data>/bin/stockfish -> <default data dir>/bin/stockfish -> legacy <checkout>/bin/stockfish ->
+    `stockfish` on $PATH."""
     configured = configured.strip()
     if configured and Path(configured).expanduser().exists():
         return str(Path(configured).expanduser())
