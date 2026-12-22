@@ -2,8 +2,8 @@
 
 Each bot (coach.bots.choose_move on its own Stockfish) plays games against fixed anchors:
 
-- Stockfish with UCI_LimitStrength at UCI_Elo 1320, 1500, 1700, 1900, 2100 and 2300 (about 100 ms a move), the levels
-  within ~450 of the bot's label (at least the nearest one);
+- Stockfish with UCI_LimitStrength at UCI_Elo 1320, 1500, 1700, 1900, 2100, 2300, 2500, 2700, 2900 and 3100 (about
+  100 ms a move; UCI_Elo stops at 3190), the levels within ~450 of the bot's label (at least the two nearest);
 - below 1500, Pawn's "beginner" and "casual" levels too (they are fitted like the bots, through games against
   Stockfish 1320), because Stockfish can't play weaker than 1320;
 - the neighbouring bots in the file.
@@ -52,7 +52,7 @@ from coach.pawn_engine import LEVELS, PawnEngine  # noqa: E402
 
 STOCKFISH = Path.home() / ".local/share/second/bin/stockfish"
 OUT = Path("/tmp/second-bot-calibration")
-ANCHORS = (1320, 1500, 1700, 1900, 2100, 2300)
+ANCHORS = (1320, 1500, 1700, 1900, 2100, 2300, 2500, 2700, 2900, 3100)
 PAWN_LEVELS = ("beginner", "casual")
 ANCHOR_WINDOW = 450  # Stockfish levels this close to a bot's label are its anchors
 RESIGN_CP = 600
@@ -111,7 +111,8 @@ def schedule(roster: dict[str, dict], only: set[str] | None, games: int, bot_gam
         if only and bot_id not in only:
             continue
         r = roster[bot_id]["rating"]
-        near = [e for e in ANCHORS if abs(e - r) <= ANCHOR_WINDOW] or [min(ANCHORS, key=lambda e: abs(e - r))]
+        nearest = sorted(ANCHORS, key=lambda e: abs(e - r))[:2]
+        near = sorted({e for e in ANCHORS if abs(e - r) <= ANCHOR_WINDOW} | set(nearest))
         out += [Pairing(f"bot:{bot_id}", f"sf:{e}", games) for e in near]
         if r < 1500:
             uses_pawn = True
