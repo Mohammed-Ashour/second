@@ -56,6 +56,13 @@ Things to know:
   illegal line or one that can't be placed, the app sends the check results back to the model and shows
   the corrected answer instead. That answer is slower and costs about twice as much.
 - **Teacher memory** is off by default. In Study › Teacher chats, preview the profile and edit your goals. When enabled, new chats and position changes include notes, recent error counts, practice misses and up to five saved line names with training results. A separate switch adds up to 150 characters from each of the last four questions. This is shared across the installation. Clearing notes and disabling memory does not erase chats, practice data or earlier model sessions.
+## Bots
+
+The bots on the Play page use the same pi for their chat, with their own settings under Settings › Bots:
+**Chat** (on or off), **Model** (empty picks a fast cheap one, like a "flash" or "haiku" model) and
+**Lines per day** (300 by default, 0 for no limit; the count resets when the server restarts). Each line is
+a single short call with no tools or session. Without pi, the bots use their own lines.
+
 ## What leaves your machine
 
 The position, the moves, your question, relevant lesson or repertoire context and any enabled profile data go to the selected model provider. Avoid including private details in notes, questions and line names. Settings has a daily answer limit as a spending guard. A typical answer

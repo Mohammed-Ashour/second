@@ -574,6 +574,45 @@ summary:hover { text-decoration: underline; }
 }
 @media (prefers-reduced-motion: reduce) { .yb-grid .yb-sq { animation: none; } }
 
+/* ---------------------------------------------------------------- bots (Play page): picker cards and the chat panel.
+   Each bot brings its accent as --bot; it only ever tints (borders, a low-opacity wash), so text keeps the theme's ink. */
+.bot-pick { margin: 0 0 12px; }
+.bot-pick > summary { cursor: pointer; padding: 4px 0 8px; font: 500 17px/1.4 var(--serif); color: var(--ink); }
+.bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px; }
+.bot-card { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 9px 10px; background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 8px; font-weight: 400; white-space: normal; }
+.bot-card:hover { border-color: color-mix(in srgb, var(--bot) 60%, var(--rule-2)); background: color-mix(in srgb, var(--bot) 6%, var(--sheet)); }
+.bot-card[aria-pressed="true"] { border-color: var(--bot); background: color-mix(in srgb, var(--bot) 13%, var(--sheet)); box-shadow: inset 3px 0 0 var(--bot); }
+.bot-meta { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.bot-name { display: flex; align-items: baseline; gap: 8px; }
+.bot-name b { font: 600 16px/1.2 var(--serif); color: var(--ink); }
+.bot-rating { font: 600 12px/1 var(--cond); font-variant-numeric: tabular-nums; color: var(--muted); }
+.bot-title { font-size: 12.5px; color: color-mix(in srgb, var(--bot) 55%, var(--ink-2)); }
+.bot-tag { font-size: 13px; line-height: 1.35; color: var(--ink-2); }
+.bot-av { position: relative; flex: none; width: var(--size, 40px); height: var(--size, 40px); border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--bot) 30%, var(--sheet)); box-shadow: 0 0 0 1.5px var(--bot); }
+.bot-av > span { font: 600 calc(var(--size, 40px) * .45)/1 var(--serif); color: var(--ink); }
+.bot-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bot-chat { margin-top: 16px; border: 1px solid var(--rule-2); border-radius: 10px; background: var(--sheet); overflow: hidden; }
+.bot-chat-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--rule); background: color-mix(in srgb, var(--bot) 8%, var(--sheet)); }
+.bot-chat-head > div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.bot-chat-head b { font: 600 17px/1.2 var(--serif); color: var(--ink); }
+.bot-offline { border: 1px dashed var(--rule-2); border-radius: 10px; padding: 0 7px; cursor: help; }
+.bot-msgs { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; max-height: 260px; min-height: 64px; overflow-y: auto; }
+.bot-msg { max-width: 85%; padding: 6px 11px; border-radius: 12px; font: 400 15.5px/1.45 var(--serif); color: var(--ink); overflow-wrap: anywhere; }
+.bot-msg.bot { align-self: flex-start; background: color-mix(in srgb, var(--bot) 16%, var(--sheet)); border: 1px solid color-mix(in srgb, var(--bot) 35%, transparent); border-bottom-left-radius: 3px; }
+.bot-msg.you { align-self: flex-end; background: var(--sheet-2); border: 1px solid var(--rule-2); border-bottom-right-radius: 3px; }
+.bot-empty { margin: 0; }
+.bot-typing { padding: 0 12px 6px; font-style: italic; }
+.bot-typing::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--bot); animation: tcpulse 1s infinite alternate; }
+.bot-input { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--rule); }
+.bot-input input { flex: 1; min-width: 0; }
+@media (max-width: 700px) {
+  .bot-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
+  .bot-input input, .bot-input button { min-height: 40px; }
+  .bot-msgs { max-height: 220px; }
+}
+@media (prefers-reduced-motion: reduce) { .bot-typing::before { animation: none; } }
+
 /* ---------------------------------------------------------------- themes (set on <html data-theme>, see index.html)
    Each theme sets the same tokens. Contrast is kept moderate: body text about 7-9:1, never pure black or white. */
 :root[data-theme="mocha"] {
