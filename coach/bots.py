@@ -1159,7 +1159,7 @@ def designer_options() -> dict:
 class DesignIn(BaseModel):
     name: str = Field(max_length=40)
     description: str = Field(default="", max_length=600)
-    strength: Literal["beginner", "casual", "club", "strong", "expert"] = "club"
+    strength: Literal["beginner", "casual", "club", "strong", "expert"] = "casual"
     style: Literal["balanced", "attacker", "solid", "chaotic"] = "balanced"
     color: str | None = None
     portrait: str | None = None
