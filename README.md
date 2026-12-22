@@ -140,10 +140,19 @@ in the answer to play through the line Stockfish checked. The teacher can still 
 
 Try winning a position you drew. Play it against Pawn at one of five levels or against Stockfish
 at a depth you choose. Turn on the blunder check for a warning before you commit to a move.
-Or play one of the bots: characters with their own rating, openings and style, who chat with you
-while you play (through pi if it's set up, with their own lines if not).
 
 ![Playing against Pawn](docs/screenshots/play.webp)
+
+### Play the bots
+
+Pick one of five opponents, each with a rating and favourite openings, or design your own bot.
+Try bringing your queen out early and ask Rico what he thinks. With pi set up, the bots reply
+in character, and without it they use stock lines.
+
+<p align="center">
+  <img src="docs/media/bots.gif" alt="Picking Rico, playing an early queen move and chatting about it" width="100%"><br>
+  <a href="docs/media/bots.mp4">Watch as MP4</a>
+</p>
 
 ## The teacher (optional)
 
