@@ -95,3 +95,29 @@ def test_create_a_bot_and_play_it(page: Page, no_pi_server: dict[str, Any], asse
     expect(page.get_by_role("heading", name="Edit Captain Barnacle")).to_be_visible()
     expect(page.locator("#bd-l-greet")).not_to_have_value("")
     assert_no_errors(page)
+
+
+def test_resigning_counts_toward_the_record(page: Page, no_pi_server: dict[str, Any], assert_no_errors: Callable[[Page], None]) -> None:
+    """Your record against a bot: on its card and in the chat header, updated as soon as a game ends."""
+    base = no_pi_server["base"]
+    page.goto(f"{base}/#/play", wait_until="load")
+    page.locator("#p-opp").select_option("bot")
+    card = page.locator(".bot-card").nth(2)  # one the other tests don't play
+    expect(card).to_be_visible()
+    name = card.locator(".bot-name b").inner_text()
+    expect(card.locator(".bot-rec")).to_have_text("Not played yet")
+    card.click()
+
+    page.get_by_role("button", name="New game as White").click()
+    chat = page.locator(".bot-chat")
+    expect(chat.locator("#bc-record")).to_have_text(f"Your first game against {name}")
+    page.locator('#pboard [data-sq="e2"]').click()
+    page.locator('#pboard [data-sq="e4"]').click()
+    expect(page.locator("#p-moves .mv[data-ply='2']")).to_be_visible(timeout=15000)
+    page.get_by_role("button", name="Resign").click()
+
+    expect(chat.locator("#bc-record")).to_have_text(f"You're 0–0–1 against {name}", timeout=15000)
+    expect(chat.locator("#bc-record")).to_have_attribute("title", "0 wins, 0 draws, 1 loss")
+    page.locator("#p-bots-sum").click()
+    expect(page.locator(f'.bot-card[data-bot="{card.get_attribute("data-bot")}"] .bot-rec')).to_have_text("You: 0W 0D 1L")
+    assert_no_errors(page)

@@ -684,9 +684,11 @@ def play_save(body: SaveIn) -> dict:
     gid = f"local:{uuid.uuid4().hex[:12]}"
     depth = _sf_depth(body.level)
     character = bots.from_level(body.level)
+    bot_id = None  # games.bot: the bot's current id (an old id from before a rename counts for the renamed bot)
     if body.level.startswith("bot:"):
         name = character["name"] if character else body.level[4:][:40] or "Bot"
         bot, opening = f"{name} (bot)", f"vs {name}"
+        bot_id = character["id"] if character else body.level[4:][:40] or None
     elif depth:
         bot, opening = f"Stockfish (depth {depth})", "vs Stockfish"
     else:
@@ -696,8 +698,8 @@ def play_save(body: SaveIn) -> dict:
     c = db.connect()
     c.execute(
         """INSERT INTO games(id, platform, played_at, white, black, user_color, result, user_score, time_class,
-               rated, termination, opening, start_fen, moves, ply_count)
-           VALUES (?, 'local', ?, ?, ?, ?, ?, ?, 'local', 0, ?, ?, ?, ?, ?)""",
+               rated, termination, opening, start_fen, moves, ply_count, bot)
+           VALUES (?, 'local', ?, ?, ?, ?, ?, ?, 'local', 0, ?, ?, ?, ?, ?, ?)""",
         (
             gid,
             int(time.time()),
@@ -711,6 +713,7 @@ def play_save(body: SaveIn) -> dict:
             start,
             " ".join(body.moves),
             len(body.moves),
+            bot_id,
         ),
     )
     index_moves(gid, start, body.moves, body.color)

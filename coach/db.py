@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS games (
     ply_count INTEGER NOT NULL,
     analysed INTEGER NOT NULL DEFAULT 0,-- 0 pending, 1 done, -1 failed
     accuracy REAL,
-    n_inaccuracy INTEGER, n_mistake INTEGER, n_blunder INTEGER
+    n_inaccuracy INTEGER, n_mistake INTEGER, n_blunder INTEGER,
+    bot TEXT                            -- the bot's id for games against a bot (Play > Bots), else NULL
 );
 CREATE INDEX IF NOT EXISTS games_played ON games(played_at DESC);
 CREATE INDEX IF NOT EXISTS games_analysed ON games(analysed, played_at DESC);
@@ -259,6 +260,7 @@ MIGRATIONS = [
     ("teacher_messages", "diagrams", "TEXT"),
     ("teacher_messages", "revised", "INTEGER NOT NULL DEFAULT 0"),  # 1: rewritten after failing the Stockfish check
     ("accounts", "synced_through", "INTEGER"),
+    ("games", "bot", "TEXT"),
 ]
 
 DEFAULT_SETTINGS = {
@@ -418,6 +420,7 @@ def init() -> None:
             "UPDATE accounts SET synced_through = (SELECT MAX(played_at) FROM games WHERE account_id = accounts.id) "
             "WHERE synced_through IS NULL"
         )
+    c.execute("CREATE INDEX IF NOT EXISTS games_bot ON games(bot, played_at DESC)")  # after the migration adds bot
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
     if not c.execute("SELECT 1 FROM settings WHERE key = 'events_backfilled'").fetchone():
@@ -428,6 +431,36 @@ def init() -> None:
         )
         c.execute("INSERT INTO settings(key, value) VALUES ('events_backfilled', '1')")
     c.commit()
+    if not c.execute("SELECT 1 FROM settings WHERE key = 'game_bots_backfilled'").fetchone():
+        _backfill_game_bots(c)
+        c.execute("INSERT INTO settings(key, value) VALUES ('game_bots_backfilled', '1')")
+        c.commit()
+
+
+# The built-in bots' names before they were renamed (their ids moved too, see coach.bots.RENAMED).
+OLD_BOT_NAMES = {"Pip": "private", "Puddle": "psyduk", "Boom": "rico", "Professor Fizz": "kowalski", "Captain Flint": "skipper"}
+
+
+def _backfill_game_bots(c: sqlite3.Connection) -> None:
+    """Games against a bot saved before games.bot existed: find the bot by the opponent's name ("Rico (bot)"), the
+    current names first, then the built-ins' old ones. Unknown names stay NULL."""
+    found = c.execute(
+        """SELECT id, CASE user_color WHEN 'w' THEN black ELSE white END AS opponent FROM games
+           WHERE bot IS NULL AND platform = 'local' AND opening LIKE 'vs %'"""
+    ).fetchall()
+    if not found:
+        return
+    from coach import bots  # bots reads the database, so only import it when there is something to map
+
+    by_name: dict[str, str] = {}
+    for bot_id, bot in bots.load().items():
+        by_name.setdefault(bot["name"], bot_id)
+    for name, bot_id in OLD_BOT_NAMES.items():
+        by_name.setdefault(name, bot_id)
+    for r in found:
+        opponent = r["opponent"] or ""
+        if opponent.endswith(" (bot)") and (bot_id := by_name.get(opponent[: -len(" (bot)")])):
+            c.execute("UPDATE games SET bot = ? WHERE id = ?", (bot_id, r["id"]))
 
 
 def get_settings() -> dict[str, str]:
