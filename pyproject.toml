@@ -1,6 +1,6 @@
 [project]
 name = "my-second"
-version = "0.2.0"
+version = "0.2.1"
 description = "Second - your personal chess second. A self-hosted chess coach: import your Lichess / Chess.com games, find repeated mistakes, drill them, and learn with an AI teacher."
 requires-python = ">=3.13"
 dependencies = [
