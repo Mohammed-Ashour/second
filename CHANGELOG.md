@@ -2,6 +2,19 @@
 
 All notable changes to Second are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-12-22
+
+### Added
+
+- Your record against each bot: wins, draws and losses on the bot cards and in the chat header, updated when a game ends. Bots know the record and may bring it up.
+- Upload your own picture for a bot you design: crop it in the designer, or paste or drag it in. Exported bots carry the picture, and backups include it.
+- The calibration script measures against Stockfish levels up to 3100.
+
+### Changed
+
+- Bot ratings measured against stronger opponents: Rico 2200, Kowalski 3050 and Skipper 3400. The designer's strength choices match them, and new bots default to Casual (1500).
+- Games against a bot remember which bot it was, including games played before the bots were renamed.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
