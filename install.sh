@@ -5,7 +5,7 @@
 #
 # Environment:
 #   SECOND_REPO=owner/repo   install from a fork (default Mohammed-Ashour/second)
-#   SECOND_REF=branch|tag    install a specific git ref (default: the default branch)
+#   SECOND_REF=branch|tag    install a specific git ref (default: the latest release; main for the newest code)
 #   SECOND_NO_STOCKFISH=1    don't download Stockfish
 #
 # Re-running it upgrades Second in place. Your games live in the data dir and are never touched.
@@ -85,10 +85,22 @@ fi
 
 done_step "$(uv --version)"
 
-# 2. Second itself (an isolated tool environment with Python 3.13)
+# 2. Second itself (an isolated tool environment with Python 3.13), from the latest release unless SECOND_REF says
+latest_release() {
+    api="https://api.github.com/repos/$REPO/releases/latest"
+    if command -v curl >/dev/null 2>&1; then
+        json=$(curl -fsSL "$api" 2>/dev/null) || return 0
+    elif command -v wget >/dev/null 2>&1; then
+        json=$(wget -qO- "$api" 2>/dev/null) || return 0
+    else
+        return 0
+    fi
+    printf '%s\n' "$json" | tr ',' '\n' | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+}
+[ -n "$REF" ] || REF=$(latest_release)
 SOURCE="git+https://github.com/$REPO"
 [ -n "$REF" ] && SOURCE="$SOURCE@$REF"
-step 2 "Installing Second"
+step 2 "Installing Second${REF:+ ($REF)}"
 run uv tool install --python 3.13 --force --reinstall "$SOURCE" || die "uv tool install failed"
 
 SECOND=$(command -v second 2>/dev/null || true)

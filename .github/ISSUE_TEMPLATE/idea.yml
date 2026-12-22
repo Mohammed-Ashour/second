@@ -1,0 +1,11 @@
+name: Idea or request
+description: Suggest something Second could do
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Second to do?
+      description: Describe the problem it solves for you, not only the solution.
+    validations:
+      required: true

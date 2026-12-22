@@ -23,6 +23,8 @@ In chess, a second helps a player review games and prepare for the next opponent
 Second looks through your Lichess and Chess.com games for mistakes you keep making.
 Say you left a bishop hanging yesterday. Today you get the same position as a puzzle,
 just before you made the mistake. What would you play this time?
+When you want a game, play one of the bots: five characters from about 1300 to 3400
+who chat with you while they play, or one you design yourself.
 
 <p align="center">
   <img src="docs/media/daily-session.gif" alt="Starting a daily session, finding Rxe8 and moving to the next puzzle" width="100%"><br>
@@ -32,6 +34,7 @@ just before you made the mistake. What would you play this time?
 ## Get started
 
 On Linux or macOS, open a terminal and paste this line to install Second and the Stockfish chess engine.
+On Windows, use the Docker setup below, or run the same line inside [WSL](https://learn.microsoft.com/windows/wsl/install).
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/Mohammed-Ashour/second/main/install.sh | sh
@@ -141,7 +144,7 @@ in the answer to play through the line Stockfish checked. The teacher can still 
 Try winning a position you drew. Play it against Pawn at one of five levels or against Stockfish
 at a depth you choose. Turn on the blunder check for a warning before you commit to a move.
 
-![Playing against Pawn](docs/screenshots/play.webp)
+![Playing against Pawn, with Stockfish's hint and Pawn's instinct shown](docs/screenshots/play.webp)
 
 ### Play the bots
 
@@ -212,6 +215,8 @@ Install Second there and run `second restore FILE`, replacing `FILE` with the [b
 | [Self-hosting](docs/self-hosting.md) | Updates, starting at login and backups |
 | [Remote access](docs/remote-access.md) | Private access from other devices |
 | [Contributing](CONTRIBUTING.md) | Development setup and checks |
+| [Security](SECURITY.md) | How to report a vulnerability privately |
+| [Changelog](CHANGELOG.md) | What changed in each release |
 | [Architecture](ARCHITECTURE.md) | How the code fits together |
 
 ## Credits
