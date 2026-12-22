@@ -125,7 +125,7 @@ def test_design_with_the_model_is_cleaned_filled_and_validated(client: TestClien
     assert all(4 <= len(line) <= 12 for line in bot["book"])  # the long line is cut to 12 plies
     # How it plays comes from the strength and style, never from the model.
     assert bot["play"] == bots.play_for("club", "attacker") and bot["rating"] == 2100
-    assert bot["play"]["depth"] == 4  # from Testy (1200), the built-in nearest to club (1400)
+    assert bot["play"]["depth"] == 12  # from Ace (2000), the built-in nearest to club (2100)
     assert bot["voice"]["max_words"] == 35 and bot["voice"]["rules"] == ["Talk about the sea."]
     assert len(bot["voice"]["catchphrases"]) == 3  # topped up from the style's
     assert bot["title"] == "The Attacker"  # the name again isn't a title
