@@ -24,10 +24,10 @@ All notable changes to Second are documented here. The format is based on [Keep 
 - Measured bot ratings from 1300 to 3100, and `scripts/calibrate_bots.py` to measure them again.
 - Bot designer to create your own bot with a name, strength, style, colour, emblem and voice, with export and import.
 - CI jobs for engine tests, the installed wheel, a backup and restore round trip, and browser end-to-end tests.
-- Python 3.13 or newer is required.
 
 ### Changed
 
+- Second now needs Python 3.13 or newer.
 - Guided review explains costly moves in plain language and lets you try another move first.
 - Branching opening practice and lessons for more openings.
 - Play page: play Pawn at five levels or Stockfish at a chosen depth, with a blunder check.
