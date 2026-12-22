@@ -37,6 +37,10 @@ dev = [
     "ty>=1.4,<2",
 ]
 
+[tool.uv]
+# Same version CI and the Dockerfile use. Older uv rewrites uv.lock in an older format.
+required-version = ">=0.13.12"
+
 [tool.ruff]
 line-length = 130
 
