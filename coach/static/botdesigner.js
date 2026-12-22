@@ -15,9 +15,10 @@ export async function designerView($view, parts, X) {
   const { api, post, esc, toast, Bots } = X;
   const editId = parts[0] && parts[0] !== "new" ? decodeURIComponent(parts[0]) : null;
   $view.innerHTML = `<p class="bd-back"><a href="#/play">← Play</a></p><h1>${editId ? "Edit bot" : "Create a bot"}</h1><p class="small">Loading…</p>`;
-  let opts, chat, existing = null;
+  let opts, chat, existing = null, listed = [];
   try {
     const list = await api("/api/bots");
+    listed = list.bots || [];
     opts = list.designer;
     chat = list.chat || {};
     if (editId) existing = (await api(`/api/bots/${encodeURIComponent(editId)}/export`)).bot;
@@ -36,6 +37,7 @@ export async function designerView($view, parts, X) {
     draft: existing,
   };
   const full = !own && opts.count >= opts.max_bots;
+  const record = own ? listed.find((b) => b.id === existing.id)?.record : undefined; // your record against it, on its card
   const heading = own ? `Edit ${esc(existing.name)}` : existing ? `A bot based on ${esc(existing.name)}` : "Create a bot";
   const strengthOpts = [...opts.strengths, ...(keepPlay ? [{ id: "keep", label: "As imported", rating: existing.rating }] : [])];
   const pictures = ["", ...opts.emblems.map((e) => `emblems/${e}.svg`)];
@@ -124,7 +126,7 @@ export async function designerView($view, parts, X) {
     const first = desc.split(/(?<=[.!?])\s/)[0];
     const tagline = written ? val("bd-tagline") : first ? (first.length > 70 ? `${first.slice(0, 69).replace(/\s+\S*$/, "")}…` : first) : "Describe your bot and it shows up here.";
     return { id: "preview", name: name() || "Your bot", color: st.color, portrait: st.portrait, rating: strengthOf().rating,
-      title: written ? val("bd-title") : st.strength === "keep" ? existing.title : styleOf().title, tagline };
+      title: written ? val("bd-title") : st.strength === "keep" ? existing.title : styleOf().title, tagline, record };
   }
 
   function renderPreview() {
@@ -238,7 +240,7 @@ export async function designerView($view, parts, X) {
     btn.disabled = true;
     status.textContent = `${name()} is typing…`;
     try {
-      const r = await post("/api/bots/say", { bot: "draft", event: "greet", moves: [], user_color: "w", draft: collect() });
+      const r = await post("/api/bots/say", { bot: own ? existing.id : "draft", event: "greet", moves: [], user_color: "w", draft: collect() });
       const msgs = $("bd-msgs");
       msgs.querySelector(".bot-empty")?.remove();
       msgs.insertAdjacentHTML("beforeend", `<div class="bot-msg bot">${esc(r.text)}</div>`);
