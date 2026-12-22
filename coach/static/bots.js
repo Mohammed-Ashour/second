@@ -7,9 +7,11 @@ export const IDLE_CHANCE = 0.12;
 const BLUNDER = 0.15;
 
 // A portrait over an initial on the bot's colour: when the SVG is missing the image is dropped and the initial shows.
+// Bots you made may have no portrait (just the initial) or an emblem ("emblems/anchor.svg").
 export function avatar(bot, esc, size = 40) {
-  return `<span class="bot-av" style="--bot:${esc(bot.color)};--size:${size}px" aria-hidden="true"><span>${esc(bot.name.slice(0, 1))}</span>` +
-    `<img src="/static/bots/${esc(bot.portrait)}" alt="" width="${size}" height="${size}"></span>`;
+  const emblem = String(bot.portrait || "").startsWith("emblems/") ? " emblem" : "";
+  return `<span class="bot-av${emblem}" style="--bot:${esc(bot.color)};--size:${size}px" aria-hidden="true"><span>${esc((bot.name || "?").slice(0, 1))}</span>` +
+    (bot.portrait ? `<img src="/static/bots/${esc(bot.portrait)}" alt="" width="${size}" height="${size}">` : "") + `</span>`;
 }
 
 // Missing portraits: error events don't bubble, so listen in the capture phase on the container.
@@ -17,14 +19,68 @@ export function dropBrokenPortraits(el) {
   el.addEventListener("error", (e) => { if (e.target.matches?.(".bot-av img")) e.target.remove(); }, true);
 }
 
-export function picker(bots, selected, esc) {
-  if (!bots.length) return `<p class="small">No bots found. Check coach/data/bots.json.</p>`;
-  return `<div class="bot-grid" role="group" aria-label="Choose a bot">${bots.map((b) => `
-    <button type="button" class="bot-card" data-bot="${esc(b.id)}" aria-pressed="${b.id === selected}" style="--bot:${esc(b.color)}">
+export function card(b, selected, esc) {
+  return `<button type="button" class="bot-card" data-bot="${esc(b.id)}" aria-pressed="${b.id === selected}" style="--bot:${esc(b.color)}">
       ${avatar(b, esc, 44)}
       <span class="bot-meta"><span class="bot-name"><b>${esc(b.name)}</b><span class="bot-rating" title="Approximate rating">${b.rating}</span></span>
         <span class="bot-title">${esc(b.title)}</span><span class="bot-tag">${esc(b.tagline)}</span></span>
-    </button>`).join("")}</div>`;
+    </button>`;
+}
+
+// The built-ins, then your bots (each with a small menu: edit, export, delete), then the dashed "Create a bot" card.
+export function picker(bots, selected, esc) {
+  const items = bots.map((b) => (b.custom
+    ? `<div class="bot-slot">${card(b, selected, esc)}<button type="button" class="bot-more" data-more="${esc(b.id)}" aria-haspopup="true" aria-expanded="false" aria-label="More for ${esc(b.name)}" title="Edit, export or delete">⋯</button></div>`
+    : card(b, selected, esc)));
+  items.push(`<a class="bot-new" href="#/bot/new"><span class="bot-new-plus" aria-hidden="true">+</span><span class="bot-meta"><b>Create a bot</b><span class="bot-tag">Describe a character: it plays your way and talks while it plays.</span></span></a>`);
+  return `<div class="bot-grid" role="group" aria-label="Choose a bot">${items.join("")}</div>`;
+}
+
+// The menu on one of your bots. Delete takes two steps (no browser dialog): "Delete for good" or "Keep it".
+export function cardMenu(btn, bot, { api, esc, toast, onDeleted }) {
+  const slot = btn.closest(".bot-slot");
+  const open = slot.querySelector(".share-pop");
+  if (open) { open._close(); return; }
+  const pop = document.createElement("div");
+  pop.className = "share-pop bot-pop";
+  pop.setAttribute("role", "group");
+  pop.setAttribute("aria-label", `${bot.name}: edit, export or delete`);
+  pop.innerHTML = `<a class="share-item" href="#/bot/${encodeURIComponent(bot.id)}">Edit</a>
+    <a class="share-item" href="/api/bots/${encodeURIComponent(bot.id)}/export?download=1" download>Export as a file</a>
+    <button type="button" class="share-item bot-del">Delete…</button>`;
+  slot.appendChild(pop);
+  if (slot.getBoundingClientRect().bottom + pop.offsetHeight + 12 > innerHeight && slot.getBoundingClientRect().top > pop.offsetHeight + 12) pop.classList.add("up");
+  btn.setAttribute("aria-expanded", "true");
+  const close = (focus = true) => {
+    pop.remove();
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", onEsc, true);
+    if (focus) btn.focus();
+  };
+  pop._close = close;
+  const outside = (e) => { if (!slot.contains(e.target)) close(false); };
+  const onEsc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", onEsc, true);
+  pop.querySelectorAll("a").forEach((a) => (a.onclick = () => setTimeout(() => close(false), 0)));
+  pop.querySelector(".bot-del").onclick = () => {
+    pop.innerHTML = `<p class="small">Delete ${esc(bot.name)}? Games you played against it stay.</p>
+      <div class="row bot-pop-row"><button type="button" class="danger">Delete for good</button><button type="button" class="ghost">Keep it</button></div>`;
+    const [del, keep] = pop.querySelectorAll("button");
+    keep.onclick = () => close();
+    del.onclick = async () => {
+      del.disabled = true;
+      try {
+        await api(`/api/bots/${encodeURIComponent(bot.id)}`, { method: "DELETE" });
+        close(false);
+        toast(`${bot.name} deleted.`);
+        onDeleted(bot.id);
+      } catch (e) { del.disabled = false; toast(e.message); }
+    };
+    keep.focus();
+  };
+  pop.querySelector(".share-item").focus();
 }
 
 export function chatPanel(bot, esc) {

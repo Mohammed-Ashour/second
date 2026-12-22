@@ -193,7 +193,7 @@ const TABSETS = {
   insights: [["dashboard", "#/insights", "Overview"], ["mistakes", "#/mistakes", "Repeated mistakes"]],
   repertoire: [["repertoire", "#/repertoire", "My repertoire"], ["branches", "#/branches", "Move tree"], ["openings", "#/openings", "Explorer"]],
 };
-const NAV_OF = { review: "games", game: "games", line: "repertoire", lesson: "repertoire", openings: "repertoire", dashboard: "insights", mistakes: "insights", insights: "insights" };
+const NAV_OF = { bot: "play", review: "games", game: "games", line: "repertoire", lesson: "repertoire", openings: "repertoire", dashboard: "insights", mistakes: "insights", insights: "insights" };
 const REDIRECT = { today: "#/home" };
 
 function route() {
@@ -941,12 +941,18 @@ routes.play = async (_, params) => {
   function renderPicker() {
     const grid = document.getElementById("p-bots-grid");
     if (!grid) return;
-    if (!botList.length && botChat === null) return;
+    if (botChat === null) return;
     grid.innerHTML = Bots.picker(botList, botId, esc);
     const b = botList.find((x) => x.id === botId);
     document.getElementById("p-bots-sum").innerHTML = b ? `Playing ${esc(b.name)} <span class="small">(about ${b.rating}) · change</span>` : "Choose a bot";
   }
   document.getElementById("p-bots").addEventListener("click", (e) => {
+    const more = e.target.closest(".bot-more");
+    if (more) {
+      const bot = botList.find((b) => b.id === more.dataset.more);
+      if (bot) Bots.cardMenu(more, bot, { api, esc, toast, onDeleted: botDeleted });
+      return;
+    }
     const card = e.target.closest(".bot-card");
     if (!card) return;
     botId = card.dataset.bot;
@@ -956,6 +962,15 @@ routes.play = async (_, params) => {
   });
   Bots.dropBrokenPortraits(document.getElementById("p-bots"));
   Bots.dropBrokenPortraits(document.getElementById("p-chat"));
+  function botDeleted(id) {
+    botList = botList.filter((b) => b.id !== id);
+    if (botId === id) {
+      botId = botList[0]?.id || "";
+      localStorage.setItem("play-bot", botId);
+      if (oppSel.value === "bot") changeLevel();
+    }
+    renderPicker();
+  }
 
   function renderChat() {
     const box = document.getElementById("p-chat");
@@ -1023,10 +1038,19 @@ routes.play = async (_, params) => {
   api("/api/bots").then((d) => {
     botList = d.bots || [];
     botChat = d.chat || null;
-    if (!botList.some((b) => b.id === botId)) botId = botList[0]?.id || "";
     if (!document.getElementById("p-bots")) return; // left the page
+    // #/play?bot=<id>: just saved or imported in the designer. Choose it, like a click on its card.
+    const asked = params.bot && botList.some((b) => b.id === params.bot) ? params.bot : null;
+    if (asked) {
+      botId = asked;
+      localStorage.setItem("play-bot", botId);
+      oppSel.value = "bot";
+      document.getElementById("p-bots").open = true;
+      history.replaceState(null, "", "#/play");
+    }
+    if (!botList.some((b) => b.id === botId)) botId = botList[0]?.id || "";
     renderPicker();
-    if (oppSel.value === "bot" && !isBot(g.level)) changeLevel();
+    if (asked || (oppSel.value === "bot" && !isBot(g.level))) changeLevel();
     renderChat();
     if (state) render(state);
   }).catch(() => {
@@ -1094,6 +1118,12 @@ routes.play = async (_, params) => {
     await sync(false);
     if (!g.over && !state.over && state.turn !== g.color) await sync(true);
   }
+};
+
+// ------------------------------------------------------------------ design your own bot (coach/static/botdesigner.js)
+routes.bot = async (parts) => {
+  const { designerView } = await import("./botdesigner.js");
+  await designerView($view, parts, { api, post, esc, toast, Bots });
 };
 
 // ------------------------------------------------------------------ games list
