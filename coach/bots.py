@@ -25,11 +25,12 @@ from typing import Any, Literal, Protocol
 
 import chess
 import chess.engine
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-from coach import db, pi_setup, teacher
+from coach import bot_pictures, db, pi_setup, teacher
 from coach.analysis import Analyser, win_probability
 
 log = logging.getLogger(__name__)
@@ -224,9 +225,18 @@ def from_level(level: str) -> dict | None:
 PUBLIC = ("id", "name", "title", "species", "rating", "color", "portrait", "tagline", "bio")
 
 
+def portrait_url(bot: dict) -> str | None:
+    """Where the browser finds the bot's picture: a portrait or emblem that ships with the app, or the picture you
+    uploaded (versioned, so a new one is fetched at once). None for just the coloured initial."""
+    value = bot["portrait"]
+    if m := bot_pictures.PORTRAIT.fullmatch(value):
+        return f"/api/bots/{bot['id']}/picture?v={m[2]}"
+    return f"/static/bots/{value}" if value else None
+
+
 def public(bot: dict) -> dict:
     """What the browser sees: no persona, rules or prompts. "custom" marks the bots you made."""
-    return {**{k: bot[k] for k in PUBLIC}, "custom": bool(bot.get("custom"))}
+    return {**{k: bot[k] for k in PUBLIC}, "portrait_url": portrait_url(bot), "custom": bool(bot.get("custom"))}
 
 
 def bots() -> list[dict]:
@@ -311,6 +321,7 @@ USER_PREFIX = "u-"
 USER_ID = re.compile(r"u-[a-z0-9-]{1,30}-[0-9a-f]{4}")
 MAX_USER_BOTS = 50
 MAX_BOT_BYTES = 64 * 1024
+MAX_IMPORT_BYTES = 512 * 1024  # an exported bot with its picture (a data URL of up to 256 KB)
 EMBLEMS = ("pawn", "rook", "crown", "anchor", "star", "flame")
 PORTRAITS = Path(__file__).parent / "static" / "bots"
 
@@ -326,10 +337,13 @@ def load() -> dict[str, dict]:
     return found
 
 
-def _portrait(value: object) -> str:
-    """A user bot's picture: one of the emblems, a built-in portrait, or "" (its coloured initial)."""
+def _portrait(value: object, bot_id: str = "") -> str:
+    """A user bot's picture: one of the emblems, a built-in portrait, a picture you uploaded ("upload:<ext>:<version>",
+    only while its file is there) or "" (its coloured initial)."""
     if not isinstance(value, str):
         return ""
+    if value.startswith("upload:"):
+        return value if bot_id and bot_pictures.find(bot_id, value) else ""
     if m := re.fullmatch(r"emblems/([a-z]+)\.svg", value):
         return value if m[1] in EMBLEMS else ""
     return value if re.fullmatch(r"[a-z0-9_-]+\.svg", value) and (PORTRAITS / value).is_file() else ""
@@ -356,7 +370,7 @@ def user_bot(raw: object, bot_id: str) -> dict:
     bot["voice"]["catchphrases"] = bot["voice"]["catchphrases"][:8]
     bot["lines"] = {k: _cap_lines(v) for k, v in bot["lines"].items()}
     bot["book"] = [line[:16] for line in bot["book"][:6]]
-    bot["portrait"] = _portrait(raw.get("portrait"))
+    bot["portrait"] = _portrait(raw.get("portrait"), bot_id)
     bot["design"] = design
     bot["custom"] = True
     return bot
@@ -1240,6 +1254,7 @@ def designer_options() -> dict:
         "styles": [{"id": k, "label": v["label"], "about": v["about"], "title": STYLE_VOICE[k]["title"]} for k, v in STYLES.items()],
         "palette": [{"color": c, "name": n} for c, n in PALETTE.items()],
         "emblems": list(EMBLEMS),
+        "picture": {"size": bot_pictures.SIZE, "max_bytes": bot_pictures.MAX_BYTES},
         "max_bots": MAX_USER_BOTS,
         "count": len(user_bots()),
     }
@@ -1313,11 +1328,13 @@ def draft_bot(raw: dict) -> dict:
 
 
 class ImportIn(BaseModel):
-    text: str = Field(max_length=MAX_BOT_BYTES)
+    text: str = Field(max_length=MAX_IMPORT_BYTES)
 
 
 def _checked(raw: object, bot_id: str) -> dict:
-    if len(json.dumps(raw, ensure_ascii=False).encode()) > MAX_BOT_BYTES:
+    """The bot, validated. A "picture" (an export's data URL) doesn't count toward the size: it's checked on its own."""
+    sized = {k: v for k, v in raw.items() if k != "picture"} if isinstance(raw, dict) else raw
+    if len(json.dumps(sized, ensure_ascii=False).encode()) > MAX_BOT_BYTES:
         raise HTTPException(413, "That bot is too big (64 KB at most).")
     try:
         return user_bot(raw, bot_id)
@@ -1325,19 +1342,30 @@ def _checked(raw: object, bot_id: str) -> dict:
         raise HTTPException(400, f"That isn't a valid bot: {e}") from e
 
 
-def _insert(raw: object, bot_id: str | None = None) -> dict:
+def _insert(raw: object, bot_id: str | None = None, picture: bytes | None = None) -> dict:
+    """Save a new bot (and its picture, already checked). A new bot never points at a picture file it didn't bring:
+    an "upload:" portrait in the JSON is dropped, and the designer uploads the picture once the bot exists."""
     taken = set(load_builtin()) | set(user_bots())
     if len(user_bots()) >= MAX_USER_BOTS:
         raise HTTPException(400, f"You have {MAX_USER_BOTS} bots already. Delete one to make room.")
     name = raw.get("name") if isinstance(raw, dict) else None
     if bot_id is None or bot_id in taken or not USER_ID.fullmatch(bot_id):
         bot_id = new_id(name if isinstance(name, str) else "bot", taken)
+    if isinstance(raw, dict) and isinstance(raw.get("portrait"), str) and raw["portrait"].startswith("upload:"):
+        raw = {**raw, "portrait": ""}
     bot = _checked(raw, bot_id)
     now = int(time.time())
+    bot_pictures.remove(bot_id)  # nothing left over under this id
+    if picture is not None:
+        bot["portrait"] = bot_pictures.write(bot_id, picture)
     c = db.connect()
-    with c:
-        c.execute("INSERT INTO user_bots(id, data, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                  (bot_id, json.dumps(stored(bot), ensure_ascii=False), now, now))  # fmt: skip
+    try:
+        with c:
+            c.execute("INSERT INTO user_bots(id, data, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                      (bot_id, json.dumps(stored(bot), ensure_ascii=False), now, now))  # fmt: skip
+    except BaseException:
+        bot_pictures.remove(bot_id)
+        raise
     _changed()
     return public(bot)
 
@@ -1362,15 +1390,26 @@ def create_bot(body: dict) -> dict:
     return {"bot": _insert(body)}
 
 
-@router.put("/{bot_id}")
-def update_bot(bot_id: str, body: dict) -> dict:
-    _user_or_error(bot_id)
-    bot = _checked(body, bot_id)
+def _save(bot_id: str, bot: dict) -> None:
     c = db.connect()
     with c:
         c.execute("UPDATE user_bots SET data = ?, updated_at = ? WHERE id = ?",
                   (json.dumps(stored(bot), ensure_ascii=False), int(time.time()), bot_id))  # fmt: skip
     _changed()
+
+
+@router.put("/{bot_id}")
+def update_bot(bot_id: str, body: dict) -> dict:
+    """Save your edits. The uploaded picture is the server's to change (POST/DELETE .../picture): any "upload:"
+    portrait keeps the current picture, and choosing an emblem or the initial instead removes it."""
+    current = _user_or_error(bot_id)
+    uploaded = current["portrait"] if current["portrait"].startswith("upload:") else ""
+    asked = body.get("portrait")
+    keep = isinstance(asked, str) and asked.startswith("upload:")
+    bot = _checked({**body, "portrait": uploaded} if keep else body, bot_id)
+    _save(bot_id, bot)
+    if not bot["portrait"].startswith("upload:"):
+        bot_pictures.remove(bot_id)
     return {"bot": public(bot)}
 
 
@@ -1381,12 +1420,87 @@ def delete_bot(bot_id: str) -> dict:
     with c:
         c.execute("DELETE FROM user_bots WHERE id = ?", (bot_id,))
     _changed()
+    bot_pictures.remove(bot_id)
     return {"ok": True}
 
 
+# ------------------------------------------------------------------------------ your bots' pictures
+# The designer crops and shrinks the picture in the browser and POSTs the bytes (256x256 WebP or PNG) as the request
+# body, Content-Type image/webp or image/png (ignored: the bytes decide). See coach/bot_pictures.py for the checks.
+
+
+def _picture_bytes(bot: dict) -> tuple[bytes, str] | None:
+    found = bot_pictures.find(bot["id"], bot["portrait"]) if bot.get("custom") else None
+    if not found:
+        return None
+    try:
+        return found.read_bytes(), found.suffix[1:]
+    except OSError:
+        return None
+
+
+def save_picture(bot_id: str, data: bytes) -> dict:
+    bot = _user_or_error(bot_id)
+    try:
+        value = bot_pictures.write(bot_id, data)
+    except bot_pictures.PictureError as e:
+        raise HTTPException(400, str(e)) from e
+    bot = {**bot, "portrait": value}
+    _save(bot_id, bot)
+    return {"bot": public(bot)}
+
+
+@router.post("/{bot_id}/picture")
+async def upload_picture(bot_id: str, request: Request) -> dict:
+    """Store your bot's picture: the request body is the image itself."""
+    if bot_id in load_builtin():
+        raise HTTPException(403, "The built-in bots keep their own pictures.")
+    limit = bot_pictures.MAX_BYTES
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise HTTPException(413, f"The picture is too big ({limit // 1024} KB at most).")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(413, f"The picture is too big ({limit // 1024} KB at most).")
+    return await run_in_threadpool(save_picture, bot_id, bytes(data))
+
+
+@router.get("/{bot_id}/picture")
+def get_picture(bot_id: str, v: str = "") -> Response:
+    """The picture, never sniffed or run as anything else; cached for good under its version (?v=)."""
+    bot = get(bot_id)
+    found = _picture_bytes(bot) if bot else None
+    if not bot or not found:
+        raise HTTPException(404, "This bot has no picture.")
+    data, ext = found
+    current = bot_pictures.PORTRAIT.fullmatch(bot["portrait"])
+    fresh = bool(current) and v == current[2]
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+        "Cache-Control": "private, max-age=31536000, immutable" if fresh else "no-cache",
+        "ETag": f'"{bot_pictures.version(data)}"',
+    }
+    return Response(data, media_type=bot_pictures.TYPES[ext], headers=headers)
+
+
+@router.delete("/{bot_id}/picture")
+def delete_picture(bot_id: str) -> dict:
+    """Back to the coloured initial."""
+    bot = _user_or_error(bot_id)
+    if bot["portrait"].startswith("upload:"):
+        bot = {**bot, "portrait": ""}
+        _save(bot_id, bot)
+    bot_pictures.remove(bot_id)
+    return {"bot": public(bot)}
+
+
 @router.get("/{bot_id}/export")
-def export_bot(bot_id: str, download: bool = False) -> JSONResponse:
-    """{"second_bot": 1, "bot": {...}}: any bot, in the bots.json format. The designer reads it to edit a bot."""
+def export_bot(bot_id: str, download: bool = False, picture: bool = True) -> JSONResponse:
+    """{"second_bot": 1, "bot": {...}}: any bot, in the bots.json format, with an uploaded picture as a data URL in
+    "picture" (skipped with ?picture=false). The designer reads it to edit a bot."""
     bot = get(bot_id)
     if not bot:
         raise HTTPException(404, "No such bot.")
@@ -1394,14 +1508,21 @@ def export_bot(bot_id: str, download: bool = False) -> JSONResponse:
     if download:
         stem = re.sub(r"[^a-z0-9]+", "-", bot["name"].lower()).strip("-")[:40] or "bot"
         headers["Content-Disposition"] = f'attachment; filename="{stem}.second-bot.json"'
-    return JSONResponse({"second_bot": 1, "bot": stored(bot)}, headers=headers)
+    out = stored(bot)
+    found = _picture_bytes(bot) if picture else None
+    if found:
+        out["picture"] = bot_pictures.to_data_url(*found)
+    return JSONResponse({"second_bot": 1, "bot": out}, headers=headers)
 
 
 @router.post("/import")
 def import_bot(body: ImportIn) -> dict:
-    """A bot from an exported file or pasted JSON. It keeps its id unless that's taken, then gets a new one."""
-    if len(body.text.encode()) > MAX_BOT_BYTES:
-        raise HTTPException(413, "That file is too big for a bot (64 KB at most).")
+    """A bot from an exported file or pasted JSON. It keeps its id unless that's taken, then gets a new one. A picture
+    in it is checked like an upload; only a file with a picture may be bigger than 64 KB (512 KB at most)."""
+    size = len(body.text.encode())
+    too_big = HTTPException(413, "That file is too big for a bot (64 KB at most, 512 KB with a picture).")
+    if size > MAX_IMPORT_BYTES:
+        raise too_big
     try:
         data = json.loads(body.text)
     except ValueError as e:
@@ -1409,5 +1530,14 @@ def import_bot(body: ImportIn) -> dict:
     raw = data.get("bot") if isinstance(data, dict) and "second_bot" in data else data
     if not isinstance(raw, dict) or "lines" not in raw or "voice" not in raw:
         raise HTTPException(400, "That isn't a bot file: export one from Play > Bots to see the format.")
+    if size > MAX_BOT_BYTES and not raw.get("picture"):
+        raise too_big
+    picture = None
+    if raw.get("picture") is not None:
+        try:
+            picture = bot_pictures.from_data_url(raw["picture"])
+            bot_pictures.check(picture)
+        except bot_pictures.PictureError as e:
+            raise HTTPException(400, f"That bot's picture can't be used: {e}") from e
     old_id = raw.get("id")
-    return {"bot": _insert(raw, old_id if isinstance(old_id, str) else None)}
+    return {"bot": _insert(raw, old_id if isinstance(old_id, str) else None, picture)}

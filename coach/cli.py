@@ -482,9 +482,14 @@ def _set_data_dir(args: argparse.Namespace) -> None:
         os.environ["SECOND_DATA_DIR"] = str(Path(args.data_dir).expanduser().resolve())
 
 
+# The folders next to coach.db that a backup carries: the teacher's sessions and your bots' pictures.
+BACKUP_DIRS = ("teacher", "bot-pictures")
+
+
 def backup(dest: Path | None = None) -> Path:
     """A consistent copy of the database (SQLite online backup, safe while the server runs) plus the teacher's
-    session folder, as second-backup-YYYY-MM-DD.tar.gz in dest (a directory, default the current one) or at dest."""
+    session folder and your bots' pictures, as second-backup-YYYY-MM-DD.tar.gz in dest (a directory, default the
+    current one) or at dest."""
     import sqlite3
     import tempfile
     from datetime import date
@@ -516,16 +521,18 @@ def backup(dest: Path | None = None) -> Path:
         partial = out.with_name(out.name + ".partial")
         with tarfile.open(partial, "w:gz") as tar:
             tar.add(copy, arcname="coach.db")
-            teacher = db_file.parent / "teacher"
-            if teacher.is_dir():
-                tar.add(teacher, arcname="teacher")
+            for name in BACKUP_DIRS:
+                folder = db_file.parent / name
+                if folder.is_dir():
+                    tar.add(folder, arcname=name)
         partial.replace(out)
     return out
 
 
 def _backup_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
-    """Only coach.db and teacher/..., plain files and directories, no absolute paths or '..'. Symlinks and hard
-    links inside the archive are skipped (not extracted) rather than rejecting the whole backup."""
+    """Only coach.db, teacher/... and bot-pictures/<file> (flat), plain files and directories, no absolute paths or
+    '..'. Symlinks and hard links inside the archive are skipped (not extracted) rather than rejecting the whole
+    backup."""
     members = []
     for m in tar.getmembers():
         parts = Path(m.name).parts
@@ -536,7 +543,11 @@ def _backup_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
             continue
         if not (m.isfile() or m.isdir()):
             raise ValueError(f"Unsupported entry in backup: {m.name}")
-        if parts[0] not in ("coach.db", "teacher") or (parts[0] == "coach.db" and len(parts) > 1):
+        if (
+            parts[0] not in ("coach.db", *BACKUP_DIRS)
+            or (parts[0] == "coach.db" and len(parts) > 1)
+            or (parts[0] == "bot-pictures" and (len(parts) > 2 or (len(parts) == 2 and not m.isfile())))
+        ):
             raise ValueError(f"Not a Second backup (unexpected {m.name})")
         members.append(m)
     if not any(m.name == "coach.db" and m.isfile() for m in members):
@@ -588,18 +599,19 @@ def restore(archive: Path, force: bool = False) -> Path:
     db_file.parent.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     db_tmp = db_file.with_name(f"{db_file.name}.tmp-{stamp}")
-    teacher = db_file.parent / "teacher"
-    teacher_tmp = db_file.parent / f"teacher.tmp-{stamp}"
+    folders = {name: (db_file.parent / name, db_file.parent / f"{name}.tmp-{stamp}") for name in BACKUP_DIRS}
+    present: list[str] = []  # the folders in the archive, in BACKUP_DIRS order
     try:
         with tarfile.open(archive, "r:gz") as tar:
             members = _backup_members(tar)
-            has_teacher = any(m.name == "teacher" or m.name.startswith("teacher/") for m in members)
+            present = [n for n in BACKUP_DIRS if any(Path(m.name).parts[0] == n for m in members)]
             for m in members:
+                top = Path(m.name).parts[0]
                 if m.name == "coach.db":
                     target = db_tmp
-                elif has_teacher:
-                    target = teacher_tmp / Path(m.name).relative_to("teacher")
-                else:  # pragma: no cover - _backup_members only allows coach.db and teacher/
+                elif top in folders:
+                    target = folders[top][1] / Path(m.name).relative_to(top)
+                else:  # pragma: no cover - _backup_members only allows coach.db and BACKUP_DIRS
                     continue
                 if m.isdir():
                     target.mkdir(parents=True, exist_ok=True)
@@ -632,11 +644,12 @@ def restore(archive: Path, force: bool = False) -> Path:
                 if side.exists():
                     swap(side, db_file.with_name(f"{db_file.name}{suffix}.bak-{stamp}"))
             swap(db_tmp, db_file)
-            if has_teacher:
-                if teacher.exists():
-                    swap(teacher, db_file.parent / f"teacher.bak-{stamp}")
-                if teacher_tmp.exists():
-                    swap(teacher_tmp, teacher)
+            for name in present:
+                live, tmp = folders[name]
+                if live.exists():
+                    swap(live, db_file.parent / f"{name}.bak-{stamp}")
+                if tmp.exists():
+                    swap(tmp, live)
         except Exception:
             for src, dst in reversed(done):
                 try:
@@ -646,8 +659,9 @@ def restore(archive: Path, force: bool = False) -> Path:
             raise
     finally:
         db_tmp.unlink(missing_ok=True)
-        if teacher_tmp.exists():
-            shutil.rmtree(teacher_tmp, ignore_errors=True)
+        for _live, tmp in folders.values():
+            if tmp.exists():
+                shutil.rmtree(tmp, ignore_errors=True)
     return db_file
 
 
@@ -709,7 +723,7 @@ def build_parser() -> argparse.ArgumentParser:
     doc = sub.add_parser("doctor", help="check the install")
     doc.set_defaults(func=cmd_doctor)
 
-    bk = sub.add_parser("backup", help="save the database and teacher sessions to a .tar.gz")
+    bk = sub.add_parser("backup", help="save the database, teacher sessions and bot pictures to a .tar.gz")
     bk.add_argument("path", nargs="?", help="file or directory (default: ./second-backup-YYYY-MM-DD.tar.gz)")
     bk.add_argument("--data-dir", help="data dir to back up (default: $SECOND_DATA_DIR or the platform data dir)")
     bk.set_defaults(func=cmd_backup)

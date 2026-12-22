@@ -1,6 +1,9 @@
 // The bot designer (#/bot/new, #/bot/<id>): describe a character, let the server write its voice and lines (with pi,
 // or from templates without it), edit them, try a greeting and save. The server decides how the bot plays from the
-// strength and style, so nothing here touches play numbers.
+// strength and style, so nothing here touches play numbers. A picture you upload is cropped here (botpicture.js) and
+// kept in the page until Save, then sent to /api/bots/<id>/picture once the bot exists.
+
+import { cropper, readPicture } from "./botpicture.js";
 
 const LINES = [
   ["greet", "Greeting"], ["bot_good", "After its good move"], ["bot_blunder", "After its blunder"],
@@ -21,7 +24,7 @@ export async function designerView($view, parts, X) {
     listed = list.bots || [];
     opts = list.designer;
     chat = list.chat || {};
-    if (editId) existing = (await api(`/api/bots/${encodeURIComponent(editId)}/export`)).bot;
+    if (editId) existing = (await api(`/api/bots/${encodeURIComponent(editId)}/export?picture=false`)).bot;
   } catch (e) {
     $view.innerHTML = `<p class="bd-back"><a href="#/play">← Play</a></p><h1>${editId ? "Edit bot" : "Create a bot"}</h1><p class="c-blunder">${esc(e.message)}</p>`;
     return;
@@ -35,14 +38,22 @@ export async function designerView($view, parts, X) {
     color: existing?.color || opts.palette[0].color,
     portrait: existing?.portrait ?? "",
     draft: existing,
+    pending: null, // a new picture: the cropped Blob, not uploaded until Save ("upload:new" while chosen)
+    pendingUrl: "",
   };
   const full = !own && opts.count >= opts.max_bots;
   const record = own ? listed.find((b) => b.id === existing.id)?.record : undefined; // your record against it, on its card
   const heading = own ? `Edit ${esc(existing.name)}` : existing ? `A bot based on ${esc(existing.name)}` : "Create a bot";
   const strengthOpts = [...opts.strengths, ...(keepPlay ? [{ id: "keep", label: "As imported", rating: existing.rating }] : [])];
   const pictures = ["", ...opts.emblems.map((e) => `emblems/${e}.svg`)];
-  if (st.portrait && !pictures.includes(st.portrait)) pictures.push(st.portrait);
-  const pictureName = (p) => (p ? p.replace(/^emblems\//, "").replace(/\.svg$/, "") : "initial");
+  if (st.portrait && !pictures.includes(st.portrait) && !st.portrait.startsWith("upload:")) pictures.push(st.portrait);
+  let uploaded = own && st.portrait.startsWith("upload:") ? st.portrait : ""; // the picture it has on the server
+  if (st.portrait.startsWith("upload:") && !uploaded) st.portrait = "";
+  const choices = () => [...pictures, ...(uploaded ? [uploaded] : []), ...(st.pending ? ["upload:new"] : [])];
+  const pictureName = (p) => (p === "upload:new" ? "new picture" : p.startsWith("upload:") ? "your picture"
+    : p ? p.replace(/^emblems\//, "").replace(/\.svg$/, "") : "initial");
+  const pictureUrl = (p) => (p === "upload:new" ? st.pendingUrl
+    : p.startsWith("upload:") ? `/api/bots/${encodeURIComponent(existing.id)}/picture?v=${p.split(":")[2]}` : Bots.portraitSrc({ portrait: p }));
 
   $view.innerHTML = `<p class="bd-back"><a href="#/play">← Play</a></p>
     <h1>${heading}</h1>
@@ -68,8 +79,11 @@ export async function designerView($view, parts, X) {
           <div class="bd-pair">
             <fieldset class="bd-field"><legend>Colour</legend><div class="bd-swatches">${opts.palette.map((p) => `
               <label class="bd-sw" style="--c:${esc(p.color)}" title="${esc(p.name)}"><input type="radio" name="color" value="${esc(p.color)}" aria-label="${esc(p.name)}"${p.color === st.color ? " checked" : ""}><i></i></label>`).join("")}</div></fieldset>
-            <fieldset class="bd-field"><legend>Picture</legend><div class="bd-avatars" id="bd-avatars"></div></fieldset>
+            <fieldset class="bd-field bd-pics"><legend>Picture</legend><div class="bd-avatars" id="bd-avatars"></div>
+              <input type="file" id="bd-pic-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></fieldset>
           </div>
+          <div class="bd-pic-row"><p class="small" id="bd-pic-st" aria-live="polite"></p><button type="button" class="ghost" id="bd-pic-rm" hidden>Remove picture</button></div>
+          <div class="bd-crop" id="bd-crop" hidden></div>
           <div class="row bd-go"><button type="button" class="primary" id="bd-write">Write its voice</button><span class="small" id="bd-write-st" aria-live="polite"></span></div>
         </section>
 
@@ -125,7 +139,7 @@ export async function designerView($view, parts, X) {
     const desc = val("bd-desc");
     const first = desc.split(/(?<=[.!?])\s/)[0];
     const tagline = written ? val("bd-tagline") : first ? (first.length > 70 ? `${first.slice(0, 69).replace(/\s+\S*$/, "")}…` : first) : "Describe your bot and it shows up here.";
-    return { id: "preview", name: name() || "Your bot", color: st.color, portrait: st.portrait, rating: strengthOf().rating,
+    return { id: "preview", name: name() || "Your bot", color: st.color, portrait: st.portrait, portrait_url: pictureUrl(st.portrait), rating: strengthOf().rating,
       title: written ? val("bd-title") : st.strength === "keep" ? existing.title : styleOf().title, tagline, record };
   }
 
@@ -136,7 +150,11 @@ export async function designerView($view, parts, X) {
     const chatBox = $("bd-chat");
     chatBox.style.setProperty("--bot", b.color);
     $("bd-chat-head").innerHTML = `${Bots.avatar(b, esc, 40)}<div><b>${esc(b.name)}</b><span class="small">${esc(b.title)}${b.title ? " · " : ""}about ${b.rating}</span></div>`;
-    $("bd-avatars").innerHTML = pictures.map((p) => `<label class="bd-av" title="${esc(pictureName(p))}"><input type="radio" name="portrait" value="${esc(p)}" aria-label="Picture: ${esc(pictureName(p))}"${p === st.portrait ? " checked" : ""}>${Bots.avatar({ ...b, portrait: p }, esc, 40)}</label>`).join("");
+    $("bd-avatars").innerHTML = choices().map((p) => `<label class="bd-av" title="${esc(pictureName(p))}"><input type="radio" name="portrait" value="${esc(p)}" aria-label="Picture: ${esc(pictureName(p))}"${p === st.portrait ? " checked" : ""}>${Bots.avatar({ ...b, portrait: p, portrait_url: pictureUrl(p) }, esc, 40)}</label>`).join("") +
+      `<button type="button" class="bd-up" id="bd-up" title="Upload a PNG, JPEG, WebP or GIF (5 MB at most). You can also paste one or drop it on the card."><span aria-hidden="true">↑</span>Upload…</button>`;
+    $("bd-crop").hidden = !(st.portrait === "upload:new" && crop.loaded);
+    $("bd-crop").style.setProperty("--bot", b.color);
+    $("bd-pic-rm").hidden = !st.portrait.startsWith("upload:");
     $("bd-count").textContent = `${$("bd-desc").value.length} / 600`;
     form.querySelectorAll('input[name="style"]').forEach((r) => (r.disabled = st.strength === "keep"));
   }
@@ -167,6 +185,93 @@ export async function designerView($view, parts, X) {
     el.textContent = text || "";
   }
 
+  // ---------------------------------------------------------------- your own picture
+  const crop = cropper($("bd-crop"), () => queueRender());
+  let renderTimer = 0, rendering = null;
+  const picStatus = (text) => ($("bd-pic-st").textContent = text || "");
+  // The crop as a Blob for the card, the chat header and the picture tile (a moment after the last move or zoom).
+  function queueRender() {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(renderNow, 160);
+  }
+  function renderNow() {
+    clearTimeout(renderTimer);
+    rendering = crop.blob().then((blob) => {
+      if (!blob || !st.pending) return st.pending;
+      if (st.pendingUrl) URL.revokeObjectURL(st.pendingUrl);
+      st.pending = blob;
+      st.pendingUrl = URL.createObjectURL(blob);
+      renderPreview();
+      return blob;
+    });
+    return rendering;
+  }
+  async function takePicture(file) {
+    picStatus("");
+    let bmp;
+    try { bmp = await readPicture(file); } catch (e) { picStatus(e.message); return; }
+    if (!document.body.contains(form)) { bmp.close?.(); return; }
+    st.pending = st.pending || new Blob();
+    st.portrait = "upload:new";
+    crop.load(bmp);
+    renderPreview();
+    crop.redraw(); // now that the stage is visible and has a size
+    await renderNow();
+    crop.stage.focus();
+  }
+  // Back to the initial (or pick an emblem). A picture already on the server goes when you save.
+  function removePicture() {
+    if (st.portrait === "upload:new") {
+      crop.clear();
+      if (st.pendingUrl) URL.revokeObjectURL(st.pendingUrl);
+      st.pending = null;
+      st.pendingUrl = "";
+    } else uploaded = "";
+    st.portrait = "";
+    picStatus("");
+    renderPreview();
+    form.querySelector('input[name="portrait"][value=""]')?.focus();
+  }
+  $("bd-avatars").addEventListener("click", (e) => { if (e.target.closest("#bd-up")) $("bd-pic-file").click(); });
+  $("bd-pic-file").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) takePicture(f);
+  });
+  $("bd-crop").addEventListener("click", (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "reset") crop.reset();
+    else if (act === "other") $("bd-pic-file").click();
+  });
+  $("bd-pic-rm").onclick = removePicture;
+  // Drop a picture on the card, the picture choices or the cropper; or paste one anywhere in the designer.
+  for (const zone of [$("bd-card"), $("bd-avatars").closest("fieldset"), $("bd-crop")]) {
+    zone.addEventListener("dragover", (e) => {
+      if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      zone.classList.add("bd-drop-over");
+    });
+    zone.addEventListener("dragleave", (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove("bd-drop-over"); });
+    zone.addEventListener("drop", (e) => {
+      zone.classList.remove("bd-drop-over");
+      const f = e.dataTransfer?.files?.[0];
+      if (!f) return;
+      e.preventDefault();
+      takePicture(f);
+    });
+  }
+  const onPaste = (e) => {
+    if (!document.body.contains(form)) { document.removeEventListener("paste", onPaste); return; }
+    const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+    if (!file) return;
+    const editing = e.target.closest?.("input:not([type]), input[type=text], textarea");
+    if (editing && e.clipboardData.getData("text/plain")) return; // pasting text into a field
+    e.preventDefault();
+    takePicture(file);
+  };
+  document.addEventListener("paste", onPaste);
+
   function collect() {
     const lines = Object.fromEntries(LINES.map(([k]) => [k, rows($(`bd-l-${k}`).value).slice(0, 8)]));
     const bot = {
@@ -176,6 +281,7 @@ export async function designerView($view, parts, X) {
       lines, book: st.draft?.book || [],
     };
     delete bot.id;
+    delete bot.picture; // an export's picture: pictures go to /api/bots/<id>/picture
     if (st.strength === "keep") delete bot.design;
     else bot.design = { strength: st.strength, style: st.style, description: val("bd-desc") };
     return bot;
@@ -259,15 +365,35 @@ export async function designerView($view, parts, X) {
     const btn = $("bd-save");
     btn.disabled = true;
     status.textContent = "Saving…";
+    let picture = null;
+    if (st.portrait === "upload:new") {
+      picture = await renderNow();
+      if (!picture?.size || picture.size > opts.picture.max_bytes) {
+        status.textContent = `This picture can't be saved in this browser (${Math.ceil((picture?.size || 0) / 1024)} KB as ${picture?.type || "nothing"}; ${opts.picture.max_bytes / 1024} KB at most). Try another picture.`;
+        btn.disabled = false;
+        return;
+      }
+    }
+    let r;
     try {
       const body = collect();
-      const r = own ? await api(`/api/bots/${encodeURIComponent(existing.id)}`, { method: "PUT", body }) : await post("/api/bots", body);
-      toast(`${r.bot.name} is saved. Start a game to play it.`);
-      location.hash = `#/play?bot=${encodeURIComponent(r.bot.id)}`;
+      r = own ? await api(`/api/bots/${encodeURIComponent(existing.id)}`, { method: "PUT", body }) : await post("/api/bots", body);
     } catch (e) {
       status.textContent = e.message;
       btn.disabled = false;
+      return;
     }
+    let note = "Start a game to play it.";
+    if (picture) {
+      status.textContent = "Saving its picture…";
+      try {
+        await api(`/api/bots/${encodeURIComponent(r.bot.id)}/picture`, { method: "POST", body: picture, headers: { "Content-Type": picture.type } });
+      } catch (e) { note = `Its picture wasn't saved: ${e.message}`; }
+    }
+    if (st.pendingUrl) URL.revokeObjectURL(st.pendingUrl);
+    crop.clear();
+    toast(`${r.bot.name} is saved. ${note}`, picture && !note.startsWith("Start") ? 7000 : 3500);
+    location.hash = `#/play?bot=${encodeURIComponent(r.bot.id)}`;
   };
 
   // Import: a file a friend exported, or pasted JSON. The server checks it and gives it a new id if needed.
@@ -283,7 +409,7 @@ export async function designerView($view, parts, X) {
     $("bd-file").onchange = async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      if (f.size > 64 * 1024) { toast("That file is too big for a bot (64 KB at most)."); return; }
+      if (f.size > 512 * 1024) { toast("That file is too big for a bot (512 KB at most, with its picture)."); return; }
       importText(await f.text());
     };
   }
