@@ -14,7 +14,7 @@ const SIDE_NAME = { w: "White", b: "Black" };
 const STATUS = { new: "New", duplicate: "Already have", extends: "Extends yours" };
 const OPENINGS_SHOWN = 8;
 
-let X = null; // helpers from app.js: api, post, esc, san, toast, tagColor, tagLabel, styleTags, own, reload
+let X = null; // helpers from app.js: api, post, esc, san, toast, tagLabel, styleTags, own, reload
 
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -492,8 +492,8 @@ export function mountRepertoire(ctx) {
           <p class="small">In these positions you have more than one move. That's fine for variety, but you'll be quizzed on all of them.</p>
           <ul>${p.conflicts.map((c) => `<li>${conflictText(c, p.chapters, merge)}</li>`).join("")}</ul></section>` : ""}
         ${merge ? "" : `<div class="rep-tags"><span class="rep-label">Style <span class="small">(optional, helps you filter)</span></span>
-          <div class="otags">${moveTags.map((t) => `<span class="otag mv rep-fixed" style="--c:${X.tagColor(t)}">${X.tagLabel(t)}</span>`).join("")}
-          ${X.styleTags.map((t) => `<button type="button" class="otag st${state.styles.has(t) ? " on" : ""}" data-style="${esc(t)}" aria-pressed="${state.styles.has(t)}" style="--c:${X.tagColor(t)}">${esc(t)}</button>`).join("")}</div></div>`}
+          <div class="otags">${moveTags.map((t) => `<span class="otag mv rep-fixed">${X.tagLabel(t)}</span>`).join("")}
+          ${X.styleTags.map((t) => `<button type="button" class="otag st${state.styles.has(t) ? " on" : ""}" data-style="${esc(t)}" aria-pressed="${state.styles.has(t)}">${esc(t)}</button>`).join("")}</div></div>`}
         <label class="rep-check"><input type="checkbox" id="rep-train" checked> Add ${merge ? "the new chapters" : "all chapters"} to daily training</label>
         <div class="rep-foot">
           <button type="button" data-back>Back</button>

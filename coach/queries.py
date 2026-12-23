@@ -10,6 +10,7 @@ import chess
 from coach import db
 from coach.analysis import MISTAKE, wp_white_from_row
 from coach.motifs import MOTIFS
+from coach.repertoire import opening_name
 from coach.tags import move_tags, uci_to_san
 
 
@@ -143,17 +144,44 @@ def games(
     rows = db.rows(
         f"""SELECT id, platform, url, played_at, white, black, white_elo, black_elo, user_color, result, user_score,
                time_class, time_control, opening, eco, ply_count, analysed, accuracy, n_inaccuracy, n_mistake, n_blunder,
-               termination
+               termination, start_fen, moves
             FROM games g WHERE {w} ORDER BY played_at DESC LIMIT ? OFFSET ?""",
         a + [limit, offset],
     )
+    for r in rows:
+        name_local_opening(r)
+        r.pop("start_fen")
+        r.pop("moves")
     return {"total": total, "games": rows}
+
+
+def name_local_opening(g: dict) -> None:
+    """Games played here store "vs <opponent>" as their opening. For lists, put the real opening (from the moves) in
+    `opening` and `eco`, or None, so the opponent only shows in the opponent column."""
+    if g.get("platform") != "local" or not str(g.get("opening") or "").startswith("vs "):
+        return
+    g["opening"], g["eco"] = None, None
+    if g.get("start_fen") or not g.get("moves"):
+        return  # from a set-up position: no opening name applies
+    b = chess.Board()
+    sans = []
+    try:
+        for u in g["moves"].split()[:40]:
+            m = chess.Move.from_uci(u)
+            sans.append(b.san(m))
+            b.push(m)
+    except (ValueError, AssertionError):
+        pass
+    hit = opening_name(sans) if sans else None
+    if hit:
+        g["eco"], g["opening"] = hit
 
 
 def game_detail(game_id: str) -> dict | None:
     g = db.one("SELECT * FROM games WHERE id = ?", (game_id,))
     if not g:
         return None
+    name_local_opening(g)
     moves = db.rows("SELECT * FROM moves WHERE game_id = ? ORDER BY ply", (game_id,))
     pos = {}
     if moves:

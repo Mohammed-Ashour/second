@@ -98,6 +98,7 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
   body[data-page="game"] #view .boardpage { --allowance: 276px; }
   body:is([data-page="analysis"], [data-page="branches"]) #view .boardpage { --allowance: 300px; }
   body[data-page="line"] #view .boardpage { --allowance: 245px; }
+  body[data-page="vision"] #view .boardpage { --allowance: 250px; }
   body[data-page="lesson"] #view .boardpage { --allowance: 342px; }
   body[data-page="lesson"] #view > p.small { margin: 0 0 6px; }
   body[data-page="lesson"] #view > h1 { margin-bottom: 0; }
