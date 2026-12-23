@@ -83,7 +83,7 @@ def reconcile_drills(epds: Iterable[str]) -> None:
         chunk = unique[start : start + 500]
         marks = ",".join("?" * len(chunk))
         drills = c.execute(
-            f"SELECT id, epd, game_id, reps, lapses, times_seen, suspended FROM drills WHERE source = 'game' AND epd IN ({marks})", chunk
+            f"SELECT id, epd, fen, game_id, reps, lapses, times_seen, suspended FROM drills WHERE source = 'game' AND epd IN ({marks})", chunk
         ).fetchall()
         if not drills:
             continue
@@ -107,25 +107,36 @@ def reconcile_drills(epds: Iterable[str]) -> None:
             for r in c.execute(f"SELECT DISTINCT ref FROM events WHERE kind = 'puzzle' AND ref IN ({id_marks})", ids)
             if r["ref"] is not None
         }
-        qualifying: dict[str, set[str]] = {}
-        latest: dict[str, str] = {}
+        qualifying: dict[str, dict[str, int]] = {}  # epd -> {game_id: ply of the position in that game}
+        latest: dict[str, tuple[str, int]] = {}
         for r in c.execute(
-            f"""SELECT m.epd, m.game_id FROM moves m JOIN games g ON g.id = m.game_id
+            f"""SELECT m.epd, m.game_id, m.ply FROM moves m JOIN games g ON g.id = m.game_id
                 WHERE m.by_user = 1 AND m.loss >= ? AND m.epd IN ({marks})
-                ORDER BY g.played_at DESC, m.game_id DESC""",
+                ORDER BY g.played_at DESC, m.game_id DESC, m.ply""",
             [DRILL_MIN_LOSS, *chunk],
         ):
-            qualifying.setdefault(r["epd"], set()).add(r["game_id"])
-            latest.setdefault(r["epd"], r["game_id"])
+            qualifying.setdefault(r["epd"], {}).setdefault(r["game_id"], r["ply"])
+            latest.setdefault(r["epd"], (r["game_id"], r["ply"]))
         for d in drills:
             count = counts.get(d["epd"], 0)
             if count > 0:
-                gid = d["game_id"] if d["game_id"] in qualifying.get(d["epd"], set()) else latest.get(d["epd"])
+                games_here = qualifying.get(d["epd"], {})
+                if d["game_id"] in games_here:
+                    gid, ply = d["game_id"], games_here[d["game_id"]]
+                else:
+                    gid, ply = latest[d["epd"]]
+                start_fen = c.execute("SELECT start_fen FROM games WHERE id = ?", (gid,)).fetchone()[0]
+                start_board = chess.Board(start_fen or chess.STARTING_FEN)
+                fullmove = start_board.fullmove_number + (ply + int(start_board.turn == chess.BLACK)) // 2
+                fen_parts = d["fen"].split()
+                fen_parts[5] = str(fullmove)
+                source_fen = " ".join(fen_parts)
                 # times_seen = 0 on a suspended drill means reconcile retired it (not the user): bring it back
                 revive = d["suspended"] and d["times_seen"] == 0
                 c.execute(
-                    "UPDATE drills SET times_seen = ?, game_id = ?, suspended = CASE WHEN ? THEN 0 ELSE suspended END WHERE id = ?",
-                    (count, gid, int(revive), d["id"]),
+                    """UPDATE drills SET times_seen = ?, game_id = ?, ply = ?, fen = ?,
+                           suspended = CASE WHEN ? THEN 0 ELSE suspended END WHERE id = ?""",
+                    (count, gid, ply, source_fen, int(revive), d["id"]),
                 )
             elif d["id"] in saved_ids or d["epd"] in saved_epds:
                 continue  # a saved position keeps its drill, however the analysis moved
@@ -332,7 +343,9 @@ class Analyser:
                    ON CONFLICT(epd) DO UPDATE SET times_seen = excluded.times_seen,
                        loss = MAX(drills.loss, excluded.loss), best = excluded.best,
                        played = CASE WHEN drills.source = 'line' THEN excluded.played ELSE drills.played END,
-                       game_id = COALESCE(drills.game_id, excluded.game_id), motif = excluded.motif""",
+                       game_id = COALESCE(drills.game_id, excluded.game_id),
+                       ply = CASE WHEN drills.game_id IS NULL THEN excluded.ply ELSE drills.ply END,
+                       motif = excluded.motif""",
                 (key, b.fen(), u, best, loss, ply, "pattern" if pawn_found else "calculation", gid, missed, now, now, motif),
             )
 

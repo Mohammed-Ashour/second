@@ -145,13 +145,76 @@ def get_habits(color: str = "", tc: str = "", days: str = "", platform: str = ""
 
 
 def _game_brief(gid: str | None) -> dict | None:
+    """A game's header for Home. Games against a bot carry "bot_card": the bot as the browser sees it (name, rating,
+    colour, portrait), or None when the bot has since been deleted."""
     if not gid:
         return None
-    return db.one(
-        """SELECT id, platform, played_at, white, black, user_color, result, user_score, opening, accuracy,
-                  n_mistake, n_blunder FROM games WHERE id = ?""",
+    g = db.one(
+        """SELECT id, platform, played_at, white, black, white_elo, black_elo, user_color, result, user_score, opening,
+                  accuracy, n_mistake, n_blunder, time_class, bot FROM games WHERE id = ?""",
         (gid,),
     )
+    if g and g["bot"]:
+        from coach import bots
+
+        found = bots.get(g["bot"])
+        g["bot_card"] = bots.public(found) if found else None
+    return g
+
+
+def _session_items(ids: list[int]) -> list[dict]:
+    """Each position in today's session with how you rated in the game: the class of the move you played there
+    (blunder, mistake or inaccuracy), or None for saved lines and positions whose game move has no class."""
+    if not ids:
+        return []
+    marks = {
+        r["id"]: r
+        for r in db.rows(
+            f"""SELECT d.id, d.source, m.class FROM drills d
+                LEFT JOIN moves m ON m.game_id = d.game_id AND m.ply = d.ply AND d.source = 'game'
+                WHERE d.id IN ({",".join("?" * len(ids))})""",
+            ids,
+        )
+    }
+    out = []
+    for i in ids:
+        r = marks.get(i) or {}
+        cls = r.get("class")
+        out.append({"id": i, "source": r.get("source"), "class": cls if cls in ("inaccuracy", "mistake", "blunder") else None})
+    return out
+
+
+def _preview(drill_id: int) -> dict | None:
+    """The first position of the session, and the game it came from when there is one."""
+    d = db.one("SELECT fen, ply, game_id, source FROM drills WHERE id = ?", (drill_id,))
+    if not d:
+        return None
+    game = _game_brief(d["game_id"]) if d["source"] == "game" else None
+    return {"fen": d["fen"], "game": game, "move_no": _move_no(d["fen"], d["ply"]) if game else None}
+
+
+def _move_no(fen: str, ply: int) -> int:
+    """The move number shown for a position: its FEN's fullmove number (right for games from a set-up position too),
+    or the ply count when the FEN has none."""
+    parts = fen.split()
+    if len(parts) >= 6 and parts[5].isdigit():
+        return int(parts[5])
+    return ply // 2 + 1
+
+
+# One query; each game's EXISTS probe is a lookup in the partial index moves_user_motif (db.init), not a scan of
+# every move you've played (moves_user_class).
+FOCUS_RECENT_SQL = """SELECT g.id, g.played_at, g.white, g.black, g.white_elo, g.black_elo, g.user_color, g.user_score, g.bot,
+           EXISTS (SELECT 1 FROM moves m WHERE m.game_id = g.id AND m.by_user = 1 AND m.motif = ?) AS hit
+    FROM games g WHERE g.analysed = 1 ORDER BY g.played_at DESC, g.id LIMIT 30"""
+
+
+def _focus_recent(motif: str) -> list[dict]:
+    """Your last 30 analysed games, oldest first, each marked when the training focus showed up in it."""
+    rows = db.rows(FOCUS_RECENT_SQL, (motif,))
+    for r in rows:
+        r["hit"] = bool(r["hit"])
+    return rows[::-1]
 
 
 @router.get("/today")
@@ -214,11 +277,14 @@ def today() -> dict:
         (now,),
     )
     h = habits()
+    focus = tactical[0] if tactical else None
     return {
         "session": picked,
-        "preview": db.one("SELECT fen FROM drills WHERE id = ?", (picked[0],)) if picked else None,
-        "focus": tactical[0] if tactical else None,
+        "session_items": _session_items(picked),
+        "preview": _preview(picked[0]) if picked else None,
+        "focus": focus,
         "focus_games": recent["games"],
+        "focus_recent": _focus_recent(focus["motif"]) if focus else [],
         "streak": streak(),
         "goal": SESSION_SIZE,
         "due": due["n"] or 0,

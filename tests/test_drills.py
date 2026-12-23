@@ -277,3 +277,81 @@ def test_analyse_game_reanalysis_to_mistake_creates_drill(monkeypatch: pytest.Mo
 
     row = drill(start_epd)
     assert row is not None and row["times_seen"] == 1 and row["game_id"] == game_id
+
+
+# ------------------------------------------------------------------------------ review fixes
+
+
+def test_reconcile_moves_ply_with_game_id() -> None:
+    """When the drill's game no longer qualifies, it points at the other game *and* that game's ply."""
+    epd = epd_after("e4", "e5")
+    account = add_account("alice")
+    add_game("game-a", account, 100)
+    add_game("game-b", account, 200)
+    add_move("game-a", 0, epd)
+    add_move("game-b", 6, epd)
+    add_drill(epd, "game-a", reps=1, times_seen=2)
+    db.connect().execute("UPDATE moves SET loss = 0.01 WHERE game_id = 'game-a'")
+    analysis.reconcile_drills([epd])
+    row = drill(epd)
+    assert row is not None and row["game_id"] == "game-b" and row["ply"] == 6
+    assert chess.Board(row["fen"]).fullmove_number == 4
+
+
+def test_preview_move_number_from_fen_and_session_mark() -> None:
+    """A game from a set-up position: the move number comes from the FEN, and the strip finds the move's class."""
+    from coach import training
+
+    fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 30"
+    epd = chess.Board(fen).epd()
+    account = add_account("alice")
+    add_game("game-a", account, 100)
+    add_move("game-a", 2, epd)
+    db.connect().execute("UPDATE moves SET class = 'blunder' WHERE game_id = 'game-a'")
+    cur = db.connect().execute(
+        """INSERT INTO drills(epd, fen, played, best, loss, ply, kind, game_id, due_at, created_at)
+           VALUES (?, ?, 'e2e4', 'e2e3', 0.3, 2, 'calculation', 'game-a', 0, 0)""",
+        (epd, fen),
+    )
+    drill_id = cur.lastrowid
+    assert drill_id is not None
+    preview = training._preview(drill_id)
+    assert preview is not None and preview["move_no"] == 30
+    assert training._session_items([drill_id])[0]["class"] == "blunder"
+
+
+def test_focus_recent_uses_partial_motif_index() -> None:
+    from coach import training
+
+    assert db.one("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'moves_user_motif'")
+    plan = " ".join(r[3] for r in db.connect().execute("EXPLAIN QUERY PLAN " + training.FOCUS_RECENT_SQL, ("fork",)))
+    assert "moves_user_motif" in plan and "moves_user_class" not in plan
+    account = add_account("alice")
+    add_game("game-a", account, 100)
+    add_move("game-a", 0, epd_after("e4"))
+    db.connect().execute("UPDATE games SET analysed = 1")
+    db.connect().execute("UPDATE moves SET motif = 'fork'")
+    assert [r["hit"] for r in training._focus_recent("fork")] == [True]
+    assert [r["hit"] for r in training._focus_recent("pin")] == [False]
+
+
+def test_unsuspend_only_undoes_your_own_suspension() -> None:
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app.app)
+    mine = add_drill(epd_after("e4"), "game-gone", reps=1, times_seen=2)
+    db.connect().commit()
+    assert client.post(f"/api/drills/{mine}/suspend").json() == {"ok": True}
+    assert client.post(f"/api/drills/{mine}/unsuspend").json() == {"ok": True}
+    assert db.required("SELECT suspended FROM drills WHERE id = ?", (mine,))["suspended"] == 0
+
+    retired_epd = epd_after("d4")
+    retired = add_drill(retired_epd, "game-gone", reps=2, times_seen=1)
+    db.connect().commit()
+    analysis.reconcile_drills([retired_epd])  # the game is gone: retired, history kept
+    db.connect().commit()
+    r = client.post(f"/api/drills/{retired}/unsuspend")
+    assert r.status_code == 409
+    assert db.required("SELECT suspended FROM drills WHERE id = ?", (retired,))["suspended"] == 1
+
+    assert client.post("/api/drills/999999/unsuspend").status_code == 404

@@ -285,6 +285,30 @@ def records() -> dict[str, dict]:
     return {bot_id: _tally(found) for bot_id, found in scores.items()}
 
 
+# The engines on the Play page aren't bots: their games have no games.bot, and the opponent is stored by name
+# ("Pawn (club)", "Stockfish (depth 4)"), so they count by that name, every level or depth together.
+ENGINES = {"pawn": "Pawn (", "stockfish": "Stockfish ("}
+
+
+def engine_records() -> dict[str, dict]:
+    """"pawn" / "stockfish" -> your record against that engine (games played here, any level or depth), in one query
+    over the games played here (the games_local index keeps imported games out of it)."""
+    scores: dict[str, list[float]] = {key: [] for key in ENGINES}
+    rows = db.rows(
+        _FINISHED.format(
+            cols="CASE WHEN user_color = 'w' THEN black ELSE white END AS opponent, user_score",
+            where="platform = 'local' AND bot IS NULL",
+        )
+    )
+    for r in rows:
+        opponent = r["opponent"] or ""
+        for key, prefix in ENGINES.items():
+            if opponent.startswith(prefix):
+                scores[key].append(r["user_score"])
+                break
+    return {key: _tally(found) for key, found in scores.items()}
+
+
 def record_facts(rec: dict, this_game: Literal["before", "included"] = "before") -> str:
     """The record as a FACTS line, from the bot's point of view. `this_game`: whether the game being talked about is
     already counted (it is once the game is over and saved)."""
@@ -826,7 +850,7 @@ def ask_pi(model: str, system: str, prompt: str, timeout: int = PI_TIMEOUT) -> t
 @router.get("")
 def list_bots() -> dict:
     model, reason = chat_model()
-    return {"bots": bots(), "chat": {"llm": model is not None, "model": model, "reason": reason}, "designer": designer_options()}
+    return {"bots": bots(), "engines": engine_records(), "chat": {"llm": model is not None, "model": model, "reason": reason}, "designer": designer_options()}
 
 
 @router.get("/{bot_id}/record")

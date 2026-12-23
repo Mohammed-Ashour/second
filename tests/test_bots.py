@@ -303,7 +303,7 @@ def test_saved_game_names_the_bot(client: TestClient) -> None:
     r = client.post("/api/play/save", json={"moves": ["e2e4", "e7e5", "g1f3"], "color": "b", "level": "bot:testy", "result": "1-0"})
     assert r.json()["saved"]
     g = db.required("SELECT white, black, opening FROM games WHERE id = ?", (r.json()["id"],))
-    assert g == {"white": "Testy (bot)", "black": "You", "opening": "vs Testy"}
+    assert g == {"white": "Testy (bot)", "black": "You", "opening": "King's Knight Opening"}
 
 
 # ------------------------------------------------------------------------------ /api/bots/say

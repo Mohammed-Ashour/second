@@ -4,6 +4,28 @@ All notable changes to Second are documented here. The format is based on [Keep 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+### Added
+
+- Keyboard controls for every chessboard, with square names and move announcements for screen readers.
+- Home session strip with mistake marks, puzzle source links, recent training-focus history and week-over-week stats.
+- Opponent strip with bots, custom bots, engines and your record against each.
+- Chat beside the moves in Play, random colour selection and inline confirmations for destructive actions.
+
+### Changed
+
+- Refined Study design with shared spacing, buttons, clearer navigation and readable board coordinates across themes.
+- Analysis and Board vision put the board higher on the page; mobile Home puts training first.
+- Puzzle labels use plain language and removed puzzles can be restored with Undo.
+
+### Fixed
+
+- Games played here store their real opening for filters and statistics; existing games are backfilled.
+- Reanalysis keeps puzzle source games, positions and move numbers together; Undo keeps retired puzzles retired.
+- Home focus and engine-record queries avoid scanning imported game histories unnecessarily.
+- Bot strip overflow, clipped custom-bot menus, capture counts for custom starting positions, and keyboard handling behind dialogs.
+
 ## [0.2.2] - 2026-12-22
 
 ### Added

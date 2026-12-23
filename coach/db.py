@@ -421,6 +421,12 @@ def init() -> None:
             "WHERE synced_through IS NULL"
         )
     c.execute("CREATE INDEX IF NOT EXISTS games_bot ON games(bot, played_at DESC)")  # after the migration adds bot
+    # Games played here only (records against Pawn and Stockfish), so imported games stay out of those scans.
+    c.execute("CREATE INDEX IF NOT EXISTS games_local ON games(bot, played_at DESC) WHERE platform = 'local'")
+    # Your moves with a motif, per game (Home's training-focus strip asks "did this motif show up in game X?").
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS moves_user_motif ON moves(game_id, motif) WHERE by_user = 1 AND motif IS NOT NULL"
+    )
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
     if not c.execute("SELECT 1 FROM settings WHERE key = 'events_backfilled'").fetchone():
@@ -434,6 +440,11 @@ def init() -> None:
     if not c.execute("SELECT 1 FROM settings WHERE key = 'game_bots_backfilled'").fetchone():
         _backfill_game_bots(c)
         c.execute("INSERT INTO settings(key, value) VALUES ('game_bots_backfilled', '1')")
+        c.commit()
+    # After the bot backfill, which finds games against a bot by their "vs <name>" opening.
+    if not c.execute("SELECT 1 FROM settings WHERE key = 'local_openings_backfilled'").fetchone():
+        _backfill_local_openings(c)
+        c.execute("INSERT INTO settings(key, value) VALUES ('local_openings_backfilled', '1')")
         c.commit()
 
 
@@ -461,6 +472,22 @@ def _backfill_game_bots(c: sqlite3.Connection) -> None:
         opponent = r["opponent"] or ""
         if opponent.endswith(" (bot)") and (bot_id := by_name.get(opponent[: -len(" (bot)")])):
             c.execute("UPDATE games SET bot = ? WHERE id = ?", (bot_id, r["id"]))
+
+
+def _backfill_local_openings(c: sqlite3.Connection) -> None:
+    """Games played here used to store "vs <opponent>" as their opening: name the real opening from the moves (NULL
+    for set-up positions or moves no opening covers), so filters and opening stats see it."""
+    found = c.execute(
+        "SELECT id, start_fen, moves FROM games WHERE platform = 'local' AND opening LIKE 'vs %'"
+    ).fetchall()
+    if not found:
+        return
+    from coach.queries import local_opening  # loads the opening book, so only when there is something to name
+
+    for r in found:
+        hit = local_opening(r["start_fen"], r["moves"])
+        eco, name = hit if hit else (None, None)
+        c.execute("UPDATE games SET opening = ?, eco = ? WHERE id = ?", (name, eco, r["id"]))
 
 
 def get_settings() -> dict[str, str]:

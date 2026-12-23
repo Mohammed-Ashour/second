@@ -51,8 +51,8 @@ export async function visionView(root, params, ctx) {
 
   root.innerHTML = `<h1>Board vision</h1>
     <p class="sub">Know every square by name and colour, and see how pieces move without counting. A couple of 30-second runs a day is enough.</p>
-    <div class="vision-modes">${Object.entries(MODES).map(([k, m]) => `<button data-mode="${k}">${m.title}<small>${m.hint}</small></button>`).join("")}</div>
-    <div class="row" style="margin-bottom:14px">
+    <div class="row vision-bar">
+      <div class="vision-modes" role="group" aria-label="Drill">${Object.entries(MODES).map(([k, m]) => `<button type="button" data-mode="${k}" aria-pressed="false" title="${m.hint}">${m.title}</button>`).join("")}</div>
       <label class="small" id="v-side-wrap">Play as <select id="v-side"><option value="w">White</option><option value="b">Black</option><option value="random">Random</option></select></label>
       <label class="small" id="v-pieces-wrap"><input type="checkbox" id="v-pieces"> Show the pieces</label>
     </div>
@@ -100,7 +100,7 @@ export async function visionView(root, params, ctx) {
   const sideKey = () => (mode === "colour" || mode === "bishop" ? "w" : sidePref);
 
   function setup() {
-    root.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+    root.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
     $("v-pieces-wrap").style.display = mode === "find" || mode === "name" ? "" : "none";
     $("v-side-wrap").style.display = mode === "colour" || mode === "bishop" ? "none" : "";
     const blind = mode === "colour" || mode === "bishop";

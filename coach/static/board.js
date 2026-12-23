@@ -1,5 +1,7 @@
-// Minimal interactive chess board: click-click or drag, promotion picker, arrows, last move and check marks.
+// Minimal interactive chess board: click-click, drag or keyboard, promotion picker, arrows, last move and check marks.
 // Legality comes from the server (a list of UCI moves), so there is no client-side move generator.
+// Keyboard: the board is one tab stop (a roving tabindex over the squares). Arrow keys move between squares,
+// Enter or Space picks up a piece and puts it down, Escape cancels. Moves are announced in a shared live region.
 
 const FILES = "abcdefgh";
 const PIECE_IMG = (p) => `/static/pieces/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`;
@@ -14,6 +16,29 @@ export function parseFen(fen) {
     else { map[FILES[file] + (rank + 1)] = ch; file++; }
   }
   return { map, turn };
+}
+
+const PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+const pieceName = (p) => `${p === p.toUpperCase() ? "white" : "black"} ${PIECE_NAME[p.toLowerCase()]}`;
+const MARK_WORD = { good: "correct", bad: "wrong", hint: "hint", target: "target" };
+
+// One visually hidden live region and one instruction text, shared by every board on the page.
+function a11yNodes() {
+  let live = document.getElementById("board-live");
+  if (!live) {
+    live = document.createElement("div");
+    live.id = "board-live";
+    live.className = "sr-only";
+    live.setAttribute("aria-live", "polite");
+    live.setAttribute("aria-atomic", "true");
+    document.body.appendChild(live);
+    const help = document.createElement("div");
+    help.id = "board-help";
+    help.className = "sr-only";
+    help.textContent = "Arrow keys move between squares. Enter or Space picks up a piece, and again on a square puts it down. Escape cancels.";
+    document.body.appendChild(help);
+  }
+  return live;
 }
 
 function squareOrder(orientation) {
@@ -54,22 +79,28 @@ function arrowsSvg(arrows, orientation, circles = []) {
 }
 
 // Material: what each side has captured, and who is ahead (pawn = 1, knight and bishop = 3, rook = 5, queen = 9).
+// Captures count against the full set, or against `startMap` (the start position's map) for a game from a set-up FEN.
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const FULL_SET = { p: 8, n: 2, b: 2, r: 2, q: 1 };
-export function material(map) {
+const countPieces = (map) => {
   const have = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
   for (const ch of Object.values(map)) {
     const t = ch.toLowerCase();
     if (t !== "k") have[ch === t ? "b" : "w"][t]++;
   }
+  return have;
+};
+export function material(map, startMap = null) {
+  const have = countPieces(map);
+  const base = startMap ? countPieces(startMap) : { w: FULL_SET, b: FULL_SET };
   const missing = (c) => {
     const out = {};
     let promoted = 0;
     for (const t of ["n", "b", "r", "q"]) {
-      out[t] = Math.max(0, FULL_SET[t] - have[c][t]);
-      promoted += Math.max(0, have[c][t] - FULL_SET[t]);
+      out[t] = Math.max(0, base[c][t] - have[c][t]);
+      promoted += Math.max(0, have[c][t] - base[c][t]);
     }
-    out.p = Math.max(0, FULL_SET.p - have[c].p - promoted); // a promoted pawn wasn't captured
+    out.p = Math.max(0, base[c].p - have[c].p - promoted); // a promoted pawn wasn't captured
     return out;
   };
   const points = (c) => Object.entries(have[c]).reduce((s, [t, n]) => s + VALUE[t] * n, 0);
@@ -127,8 +158,13 @@ export class Board {
     this.drawn = []; // right-click arrows [{uci, color}]
     this.circles = []; // right-click circles [{sq, color}]
     this.rdrag = null;
+    this.focusSq = null; // the square holding the board's single tab stop
+    this._pending = []; // announcements collected this tick, spoken together
     el.classList.add("board-wrap");
     el.addEventListener("pointerdown", (e) => this._down(e));
+    el.addEventListener("keydown", (e) => this._key(e));
+    // A click must not move focus into the board, or the page's arrow keys (step through moves) would stop working.
+    el.addEventListener("mousedown", (e) => { if (e.target.closest(".board")) e.preventDefault(); });
     // Window listeners remove themselves once the board has left the page.
     this._onMove = (e) => (this.el.isConnected ? this._move(e) : this.destroy());
     this._onUp = (e) => (this.el.isConnected ? this._up(e) : this.destroy());
@@ -139,8 +175,10 @@ export class Board {
   }
 
   set({ fen, legal, movable, last, arrows, marks } = {}) {
+    const prevMap = this.map, prevLast = this.last;
+    const moved = fen !== undefined && fen.split(" ")[0] !== this.fen.split(" ")[0];
     if (marks !== undefined) this.marks = marks || {};
-    if (fen !== undefined && fen.split(" ")[0] !== this.fen.split(" ")[0]) this.clearDrawings(false);
+    if (moved) this.clearDrawings(false);
     if (fen !== undefined) this.fen = fen;
     if (legal !== undefined) this.legal = legal || [];
     if (movable !== undefined) this.movable = movable;
@@ -148,6 +186,10 @@ export class Board {
     if (arrows !== undefined) this.arrows = arrows || [];
     this.selected = null;
     this.render();
+    // Speak a move that arrived from outside (the opponent's reply, stepping through a game), not our own echo.
+    if (moved && this.last && this.last !== prevLast && (this.onMove || this._hasFocus())) {
+      this._say(this._describe(this.last, prevMap, this.map));
+    }
   }
 
   destroy() {
@@ -165,6 +207,124 @@ export class Board {
     if (had && render) this.render();
   }
 
+  _hasFocus() {
+    return !!(this.boardEl && this.boardEl.contains(document.activeElement));
+  }
+
+  // "White knight g1 to f3", "Black pawn e7 takes d6", "promotes to queen". prev is the position before, when known.
+  _describe(uci, prev, map) {
+    const from = uci.slice(0, 2), to = uci.slice(2, 4);
+    const p = map[to];
+    if (!p) return `${from} to ${to}`;
+    const mover = uci.length === 5 ? (p === p.toUpperCase() ? "P" : "p") : p;
+    const sure = prev && prev[from] === mover; // prev really is the position one move back
+    const took = sure ? prev[to] || (mover.toLowerCase() === "p" && from[0] !== to[0] ? (mover === "P" ? "p" : "P") : null) : null;
+    let text = `${pieceName(mover)} ${from} ${took ? `takes ${PIECE_NAME[took.toLowerCase()]} on` : "to"} ${to}`;
+    if (mover.toLowerCase() === "k" && Math.abs(FILES.indexOf(from[0]) - FILES.indexOf(to[0])) === 2) text += to[0] === "g" ? ", castles short" : ", castles long";
+    if (uci.length === 5) text += `, promotes to ${PIECE_NAME[uci[4]]}`;
+    return text;
+  }
+
+  // Collect what to say this tick, then speak it once (a move and "check" arrive from separate calls).
+  _say(msg) {
+    if (!msg) return;
+    this._pending.push(msg);
+    if (this._pending.length > 1) return;
+    queueMicrotask(() => {
+      const text = this._pending.join(". ");
+      this._pending = [];
+      const live = a11yNodes();
+      live.textContent = "";
+      setTimeout(() => { live.textContent = text; }, 30);
+    });
+  }
+
+  _label(sq, map, targets, inCheck) {
+    const p = map[sq];
+    const bits = [sq, p ? pieceName(p) : "empty"];
+    if (this.selected === sq) bits.push("picked up");
+    if (targets.has(sq)) bits.push(p ? "can capture" : "can move here");
+    if (this.last && (this.last.slice(0, 2) === sq || this.last.slice(2, 4) === sq)) bits.push("last move");
+    if (inCheck === sq) bits.push("in check");
+    if (this.marks[sq]) bits.push(MARK_WORD[this.marks[sq]] || this.marks[sq]);
+    return bits.join(", ");
+  }
+
+  _key(e) {
+    const cell = e.target.closest && e.target.closest("[data-sq]");
+    if (!cell || !this.boardEl || !this.boardEl.contains(cell)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const order = squareOrder(this.orientation);
+    const i = order.indexOf(cell.dataset.sq);
+    let to = null;
+    switch (e.key) {
+      case "ArrowUp": to = i >= 8 ? i - 8 : i; break;
+      case "ArrowDown": to = i < 56 ? i + 8 : i; break;
+      case "ArrowLeft": to = i % 8 ? i - 1 : i; break;
+      case "ArrowRight": to = i % 8 < 7 ? i + 1 : i; break;
+      case "Home": to = i - (i % 8); break;
+      case "End": to = i - (i % 8) + 7; break;
+      case "Enter": case " ": this._activate(cell.dataset.sq); break;
+      case "Escape":
+        if (!this.selected) return; // let the page use Escape (leave focus mode, close panels)
+        this.selected = null;
+        this.render();
+        this._say("Cancelled");
+        break;
+      default: return;
+    }
+    // Handled here: keep page shortcuts (arrow keys step through moves, Space shows the answer) out of it.
+    e.preventDefault();
+    e.stopPropagation();
+    if (to !== null) this._focusSquare(order[to]);
+  }
+
+  // Move the board's single tab stop to `sq`; returns the square's cell.
+  _rovingTo(sq) {
+    this.focusSq = sq;
+    const cell = this.boardEl && this.boardEl.querySelector(`[data-sq="${sq}"]`);
+    if (!cell) return null;
+    const old = this.boardEl.querySelector('[data-sq][tabindex="0"]');
+    if (old && old !== cell) old.tabIndex = -1;
+    cell.tabIndex = 0;
+    return cell;
+  }
+
+  _focusSquare(sq) {
+    this._rovingTo(sq)?.focus();
+  }
+
+  // Enter or Space on a square: the keyboard version of a click.
+  _activate(sq) {
+    if (this.onSquare) { this.onSquare(sq); return; }
+    const p = this.map[sq];
+    if (this.selected === sq) {
+      this.selected = null;
+      this.render();
+      this._say(`${pieceName(p)} put back on ${sq}`);
+      return;
+    }
+    if (this.selected && this._targets(this.selected).includes(sq)) { this._try(this.selected, sq); return; }
+    if (this._canMoveFrom(sq)) {
+      this.selected = sq;
+      this.render();
+      const n = this._targets(sq).length;
+      this._say(`${pieceName(p)} on ${sq} picked up, ${n} legal ${n === 1 ? "move" : "moves"}. Choose a square and press Enter.`);
+      return;
+    }
+    if (this.selected) {
+      const from = this.selected;
+      this.selected = null;
+      this.render();
+      this._say(`Can't move from ${from} to ${sq}. Piece put back.`);
+      return;
+    }
+    if (!this.movable || !this.legal.length) this._say("No moves can be played on this board right now");
+    else if (!p) this._say(`${sq} is empty. Pick up one of your pieces first`);
+    else if ((p === p.toUpperCase() ? "w" : "b") !== this.movable || this.movable !== this.turn) this._say(`The ${pieceName(p)} on ${sq} isn't yours to move`);
+    else this._say(`The ${pieceName(p)} on ${sq} has no legal moves`);
+  }
+
   _targets(from) {
     return this.legal.filter((u) => u.startsWith(from)).map((u) => u.slice(2, 4));
   }
@@ -176,6 +336,8 @@ export class Board {
     const inCheck = this.checkSquare || null;
     const targets = this.selected ? new Set(this._targets(this.selected)) : new Set();
     const order = squareOrder(this.orientation);
+    const hadFocus = this._hasFocus();
+    if (!this.focusSq || !order.includes(this.focusSq)) this.focusSq = order[56]; // bottom-left from the player's side
     const cells = order.map((sq, i) => {
       const dark = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 1; // a1 (0 + 1) is dark, h1 light
       const cls = ["sq", dark ? "dark" : "light"];
@@ -188,7 +350,10 @@ export class Board {
       const fileLabel = this.coords && i >= 56 ? `<span class="coord f">${sq[0]}</span>` : "";
       const rankLabel = this.coords && i % 8 === 0 ? `<span class="coord r">${sq[1]}</span>` : "";
       const hidden = this.drag && this.drag.from === sq && this.drag.moved ? " style=\"opacity:.25\"" : "";
-      return `<div class="${cls.join(" ")}" data-sq="${sq}">${fileLabel}${rankLabel}${p ? `<img src="${PIECE_IMG(p)}" alt="" draggable="false"${hidden}>` : ""}</div>`;
+      const a11y = `role="gridcell" tabindex="${sq === this.focusSq ? 0 : -1}" aria-label="${this._label(sq, map, targets, inCheck)}"`;
+      const cell = `<div class="${cls.join(" ")}" data-sq="${sq}" ${a11y}>${fileLabel}${rankLabel}${p ? `<img src="${PIECE_IMG(p)}" alt="" draggable="false"${hidden}>` : ""}</div>`;
+      // Ranks are rows for assistive tech; display: contents keeps the board one 8x8 CSS grid.
+      return (i % 8 === 0 ? `<div class="rank" role="row">` : "") + cell + (i % 8 === 7 ? "</div>" : "");
     });
     let top = "", bottom = "";
     if (this.showMaterial) {
@@ -197,8 +362,11 @@ export class Board {
       top = materialStrip(m, away);
       bottom = materialStrip(m, this.orientation);
     }
-    this.el.innerHTML = `${top}<div class="board">${cells.join("")}${this._overlay()}</div>${bottom}`;
+    a11yNodes();
+    const side = this.orientation === "w" ? "White" : "Black";
+    this.el.innerHTML = `${top}<div class="board" role="grid" aria-label="Chess board, ${side} at the bottom" aria-describedby="board-help">${cells.join("")}${this._overlay()}</div>${bottom}`;
     this.boardEl = this.el.querySelector(".board");
+    if (hadFocus) this.boardEl.querySelector(`[data-sq="${this.focusSq}"]`)?.focus({ preventScroll: true });
   }
 
   _overlay() {
@@ -247,6 +415,7 @@ export class Board {
     const k = turn === "w" ? "K" : "k";
     this.checkSquare = Object.keys(map).find((s) => map[s] === k) || null;
     this.render();
+    if (this._pending.length) this._say("Check");
   }
 
   _sqAt(e) {
@@ -270,6 +439,7 @@ export class Board {
     if (e.button !== 0) return;
     const sq = this._sqAt(e);
     if (!sq) return;
+    this._rovingTo(sq); // the tab stop follows the pointer, at once (not only on the next render)
     if (this.onSquare) { e.preventDefault(); this.onSquare(sq); return; }
     this.clearDrawings();
     if (this.selected && this._targets(this.selected).includes(sq)) {
@@ -351,27 +521,43 @@ export class Board {
     parts[0] = mapToPlacement(map);
     parts[1] = this.turn === "w" ? "b" : "w";
     this.fen = parts.join(" ");
+    const prev = this.map;
     this.last = uci;
     this.legal = [];
     this.checkSquare = null;
     this.render();
+    this._say(`You played ${this._describe(uci, prev, map)}`);
     if (this.onMove) this.onMove(uci);
   }
 
   _promote(from, to, cands) {
     const white = this.map[from] === this.map[from].toUpperCase();
+    const keyboard = this._hasFocus();
     const div = document.createElement("div");
     div.className = "promo";
+    div.setAttribute("role", "group");
+    div.setAttribute("aria-label", "Promote to");
     div.innerHTML = ["q", "r", "b", "n"].filter((p) => cands.some((c) => c[4] === p)).map((p) =>
-      `<button data-p="${p}"><img src="${PIECE_IMG(white ? p.toUpperCase() : p)}" alt="${p}"></button>`).join("");
-    div.addEventListener("pointerdown", (e) => {
-      e.stopPropagation();
-      const b = e.target.closest("button");
+      `<button type="button" data-p="${p}" aria-label="${PIECE_NAME[p]}"><img src="${PIECE_IMG(white ? p.toUpperCase() : p)}" alt=""></button>`).join("");
+    const done = (b) => {
+      if (!div.isConnected) return;
       div.remove();
       if (b) this._commit(from + to + b.dataset.p);
-      else this.render();
+      else { this.render(); this._say("Promotion cancelled"); }
+      if (keyboard) this.boardEl.querySelector(`[data-sq="${this.focusSq}"]`)?.focus({ preventScroll: true });
+    };
+    div.addEventListener("pointerdown", (e) => { e.stopPropagation(); done(e.target.closest("button")); });
+    div.addEventListener("click", (e) => { e.stopPropagation(); done(e.target.closest("button")); }); // Enter/Space on a button
+    div.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      const bs = [...div.querySelectorAll("button")];
+      const i = bs.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); done(null); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
     });
     this.el.appendChild(div);
+    if (keyboard) { div.querySelector("button").focus(); this._say("Promote to: queen, rook, bishop or knight"); }
   }
 }
 
