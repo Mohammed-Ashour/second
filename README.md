@@ -27,7 +27,7 @@ When you want a game, play one of the bots: five characters from about 1300 to 3
 who chat with you while they play, or one you design yourself.
 
 <p align="center">
-  <img src="docs/media/daily-session.gif" alt="Starting a daily session, finding Rxe8 and moving to the next puzzle" width="100%"><br>
+  <img src="docs/media/daily-session.gif" alt="Starting a daily session from Home, solving a puzzle from a public game and continuing to the next position" width="100%"><br>
   <a href="docs/media/daily-session.mp4">Watch as MP4</a>
 </p>
 
@@ -42,7 +42,7 @@ curl -LsSf https://raw.githubusercontent.com/Mohammed-Ashour/second/main/install
 
 <p align="center">
   <img src="docs/media/install.gif" alt="Running the installer on a fresh Linux machine: it installs uv, Second and Stockfish 19, then second doctor reports Ready" width="100%"><br>
-  <a href="docs/media/install.mp4">Watch as MP4</a> · a real run on a fresh machine, about 20 seconds
+  <a href="docs/media/install.mp4">Watch as MP4</a> · a real v0.3.0 run on a fresh Linux container
 </p>
 
 If your terminal says `second: command not found` afterwards, open a new terminal, or run
@@ -106,8 +106,11 @@ Paste any PGN or FEN into the analysis board to explore lines with Stockfish's t
 
 Second looks at your last 30 analysed games and suggests what to practise on Home.
 If you often miss a double attack, you can work on those positions together.
-A daily session has up to ten exercises. Miss a puzzle and you'll get another try at the end.
-Solve it and the gap between reviews grows.
+Home shows up to ten positions with the marks from your games, a link to each source game,
+and your recent training focus. A daily session has up to ten exercises. Miss a puzzle and you'll get another try at the end.
+Solve it and the gap between reviews grows. Remove a puzzle with **Don't show again**,
+or use **Undo** if you change your mind. You can play every board with the keyboard:
+arrow keys move between squares, Enter or Space selects a piece and its destination, and Escape cancels.
 
 **Patterns** shows the position you get wrong most often, your record and where in the game your errors happen.
 
@@ -122,7 +125,7 @@ from those games, import a PGN or share your lines with a friend.
 Lichess study search uses an undocumented endpoint and can stop working.
 If it does, paste the study link into the Lichess study tab.
 
-![The Openings page with lessons for White and Black](docs/screenshots/repertoire.webp)
+![The Openings page with your repertoire, move tree and explorer](docs/screenshots/repertoire.webp)
 
 <p align="center">
   <img src="docs/media/add-repertoire.gif" alt="Searching openings and Lichess studies, previewing the London System and saving it as a lesson" width="100%"><br>
@@ -135,25 +138,27 @@ If it does, paste the study link into the Lichess study tab.
 in the answer to play through the line Stockfish checked. The teacher can still get the explanation wrong.
 
 <p align="center">
-  <img src="docs/media/teacher.gif" alt="The teacher explains a knight move and replays the capture on e3" width="100%"><br>
+  <img src="docs/media/teacher.gif" alt="The teacher explains a public game position and replays a Stockfish-checked line" width="100%"><br>
   <a href="docs/media/teacher.mp4">Watch as MP4</a>
 </p>
 
 ### Play
 
-Try winning a position you drew. Play it against Pawn at one of five levels or against Stockfish
-at a depth you choose. Turn on the blunder check for a warning before you commit to a move.
+Choose an opponent from the strip: one of the five bots, a bot you designed, Pawn at one of five levels,
+or Stockfish at a depth you choose. Your record appears on each card. Set your colour and blunder check
+in the setup sentence, or start from a FEN to try winning a position you drew.
 
-![Playing against Pawn, with Stockfish's hint and Pawn's instinct shown](docs/screenshots/play.webp)
+![Playing Rico in the new Study layout, with chat beside the moves and Stockfish and Pawn hints](docs/screenshots/play.webp)
 
 ### Play the bots
 
 Pick one of five opponents, each with a rating and favourite openings, or design your own bot.
 Try bringing your queen out early and ask Rico what he thinks. With pi set up, the bots reply
-in character, and without it they use stock lines.
+in character, and without it they use stock lines. Chat stays beside the move it belongs to.
+Your own bots can have an uploaded picture, and their exports include it.
 
 <p align="center">
-  <img src="docs/media/bots.gif" alt="Picking Rico, playing an early queen move and chatting about it" width="100%"><br>
+  <img src="docs/media/bots.gif" alt="Choosing Rico from the opponent strip and playing an early queen move, with bot chat beside the moves" width="100%"><br>
   <a href="docs/media/bots.mp4">Watch as MP4</a>
 </p>
 
