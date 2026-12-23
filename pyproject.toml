@@ -1,6 +1,6 @@
 [project]
 name = "my-second"
-version = "0.2.1"
+version = "0.2.2"
 description = "Second - your personal chess second. A self-hosted chess coach: import your Lichess / Chess.com games, find repeated mistakes, drill them, and learn with an AI teacher."
 requires-python = ">=3.13"
 dependencies = [
@@ -36,6 +36,10 @@ dev = [
     "ruff>=0.6",
     "ty>=1.4,<2",
 ]
+
+[tool.uv]
+# Same version CI and the Dockerfile use. Older uv rewrites uv.lock in an older format.
+required-version = ">=0.13.12"
 
 [tool.ruff]
 line-length = 130

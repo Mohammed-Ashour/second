@@ -2,7 +2,7 @@
 
 ## Development
 
-Run the same checks as CI from the project root. Install `uv` and Node.js (for JavaScript syntax checks). The tests use temporary databases and do not require a Stockfish binary, teacher credentials or a chess account.
+Run the same checks as CI from the project root. Install `uv` 0.13.12 or newer (`uv self update`; `pyproject.toml` enforces it so an older uv cannot rewrite `uv.lock` in an older format) and Node.js (for JavaScript syntax checks). The tests use temporary databases and do not require a Stockfish binary, teacher credentials or a chess account.
 
 ```bash
 sh scripts/check.sh

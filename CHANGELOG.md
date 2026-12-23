@@ -2,6 +2,28 @@
 
 All notable changes to Second are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+## [0.2.2] - 2026-12-22
+
+### Added
+
+- The installer installs the latest release. Set `SECOND_REF=main` for the newest code, or a tag such as `SECOND_REF=v0.2.2` to pin a version.
+- A security policy with private reporting through GitHub, and issue templates for bugs and ideas.
+- A macOS CI job, run on release tags and by hand. It runs the real installer, `second doctor` and the server, plays a bot move, checks a Stockfish hint, and installs and removes the launchd service.
+
+### Changed
+
+- `second doctor` says the parts marked ✗ are optional, instead of printing "Ready." next to them with no explanation.
+- The installer is quieter: uv no longer lists every package, and the skipped teacher step says how to set it up later.
+- `second serve` says at startup when Stockfish is missing, instead of failing only on the first hint.
+- `second service install` leaves temporary and missing directories from the installing shell out of the service's PATH.
+
+### Fixed
+
+- A custom `SECOND_DATA_DIR` (a second instance, or `second service install` with one) now finds the Stockfish the installer downloaded. Before, it reported "Stockfish not found" and bots played without it.
+- `second service uninstall` on macOS no longer leaves a "disabled" entry for the service in launchd.
+
 ## [0.2.1] - 2026-12-22
 
 ### Added
