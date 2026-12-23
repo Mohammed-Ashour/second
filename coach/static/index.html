@@ -24,7 +24,7 @@
 <aside class="side">
   <div class="rail-head"><a class="brand" href="#/home" aria-label="Second, home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M16 77C16 65 12 54 16 40Q23 16 51 12Q53.5 6 60 3Q61 10 59 14Q65 15 68 18L73 25L72 29C74 35 80 43 85 51Q87 54 85 58L80 62Q78 64 75 62L71 60L69 54L56 47C49 47 45 43 43 37C40 56 65 60 74 77ZM22 71C17 43 29 24 49 17C32 28 25 46 22 71ZM19 80H73A2.5 2.5 0 0 1 73 85H69Q70 88 77 89Q82 90 82 96H10Q10 90 15 89Q22 88 23 85H19A2.5 2.5 0 0 1 19 80Z"/></svg><b>Second</b></a>
     <button id="collapse" title="Toggle sidebar" aria-label="Toggle sidebar">‹</button></div>
-  <nav>
+  <nav aria-label="Main">
     <a href="#/home" data-route="home">Home</a>
     <span class="nav-group">Train</span>
     <a href="#/drills" data-route="drills">Puzzles <span id="due-badge" class="badge" hidden></span></a>
@@ -39,10 +39,12 @@
     <a href="#/games" data-route="games">Games</a>
     <a href="#/insights" data-route="insights">Patterns</a>
     <a href="#/progress" data-route="progress">Progress</a>
-    <span class="nav-group"></span>
-    <a href="#/settings" data-route="settings">Settings</a>
   </nav>
-  <div class="status" id="status"></div>
+  <div class="rail-foot">
+    <div class="rail-week" id="rail-week" hidden></div>
+    <div class="status" id="status" aria-live="polite"></div>
+    <a class="rail-link" href="#/settings" data-route="settings">Settings</a>
+  </div>
 </aside>
 <div id="bottom-nav" role="navigation" aria-label="Main"></div>
 <dialog id="destinations"></dialog>
@@ -54,6 +56,7 @@
     <button id="zen" title="Focus mode (Z)" aria-pressed="false">Focus</button>
     <a id="preferences" href="#/settings" aria-label="Settings"></a>
   </header>
+  <div class="tabs" id="tabs" hidden></div>
   <div class="filters" id="filters">
     <span>Showing</span>
     <select data-f="color" aria-label="Colour"><option value="">games with either colour</option><option value="w">games as White</option><option value="b">games as Black</option></select>
@@ -61,7 +64,6 @@
     <select data-f="days" aria-label="Period"><option value="">from all time</option><option value="30">from the last 30 days</option><option value="90">from the last 90 days</option><option value="365">from the last year</option></select>
     <select data-f="platform" aria-label="Site"><option value="">on every site</option><option value="lichess">on Lichess</option><option value="chesscom">on Chess.com</option><option value="chessup">on ChessUp</option><option value="local">played here</option></select>
   </div>
-  <div class="tabs" id="tabs" hidden></div>
   <div id="view"></div>
 </main>
 <div id="toast" class="toast" hidden></div>

@@ -119,7 +119,7 @@ export function chatPanel(bot, esc) {
     <div class="bot-msgs" id="bc-msgs" aria-live="polite"></div>
     <div class="bot-typing small" id="bc-typing" hidden></div>
     <form class="bot-input" id="bc-form"><input id="bc-in" maxlength="500" autocomplete="off" aria-label="Message to ${esc(bot.name)}" placeholder="Say something to ${esc(bot.name)}…">
-      <button class="primary" id="bc-send">Send</button></form>
+      <button id="bc-send">Send</button></form>
   </section>`;
 }
 

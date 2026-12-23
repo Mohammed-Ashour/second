@@ -84,7 +84,7 @@ export async function designerView($view, parts, X) {
           </div>
           <div class="bd-pic-row"><p class="small" id="bd-pic-st" aria-live="polite"></p><button type="button" class="ghost" id="bd-pic-rm" hidden>Remove picture</button></div>
           <div class="bd-crop" id="bd-crop" hidden></div>
-          <div class="row bd-go"><button type="button" class="primary" id="bd-write">Write its voice</button><span class="small" id="bd-write-st" aria-live="polite"></span></div>
+          <div class="row bd-go"><button type="button" id="bd-write">Write its voice</button><span class="small" id="bd-write-st" aria-live="polite"></span></div>
         </section>
 
         <section class="bd-step" id="bd-step2" aria-labelledby="bd-h2" hidden>

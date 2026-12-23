@@ -39,7 +39,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
       <input type="checkbox" id="tc-strict"> Check every line with Stockfish</label>
     <form class="tc-input" id="tc-form">
       <textarea id="tc-q" rows="2" placeholder="Ask about this position… (Enter to send, Shift+Enter for a new line)"></textarea>
-      <button class="primary" id="tc-send">Ask</button>
+      <button id="tc-send">Ask</button>
     </form>
     <div class="tc-foot small" id="tc-foot"></div>`;
   document.body.appendChild(el);

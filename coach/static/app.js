@@ -62,7 +62,7 @@ const THEMES = [
   { id: "study", name: "Study", note: "Warm ink on dark paper, a walnut board. The default.", sw: ["#1a1714", "#efe6d8", "#e0a458", "#d6c39d", "#8a6e4b"] },
   { id: "study-light", name: "Study Light", note: "The same study by daylight: cream paper and dark ink.", sw: ["#f6f1e7", "#2a231c", "#8d5114", "#ead9b6", "#b38f63"] },
   { id: "mocha", name: "Mocha", note: "Cool and dark, with a lavender-grey board.", sw: ["#1e1e2e", "#cdd6f4", "#b4befe", "#adb4d0", "#6d7499"] },
-  { id: "frappe", name: "Frappé", note: "A softer dark: less contrast between page and text.", sw: ["#303446", "#c6d0f5", "#babbf1", "#a9b0cd", "#707798"] },
+  { id: "frappe", name: "Frappé", note: "A softer dark: less contrast between page and text.", sw: ["#303446", "#c6d0f5", "#babbf1", "#a9b0cd", "#6a7192"] },
   { id: "everforest", name: "Everforest", note: "Warm greens and sand, with less blue light. Good late at night.", sw: ["#2d353b", "#d3c6aa", "#a7c080", "#c4b998", "#7d8f6d"] },
   { id: "latte", name: "Latte", note: "Light, for daytime and bright rooms.", sw: ["#eff1f5", "#4c4f69", "#5a6fe0", "#dde1ee", "#9aa2c4"] },
   { id: "auto", name: "Auto", note: "Study Light when your system is light, Study when it's dark.", sw: ["#f6f1e7", "#2a231c", "#1a1714", "#efe6d8", "#e0a458"] },
@@ -90,6 +90,21 @@ document.querySelectorAll("#filters select").forEach((s) => {
 
 // ------------------------------------------------------------------ status
 let lastStatus = null;
+const CHECK = `<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7"/></svg>`;
+// The rail footer: the last 7 days of practice (from /api/drills/stats .week) as a strip, one cell per day.
+function railWeek(week) {
+  const el = document.getElementById("rail-week");
+  if (!el || !Array.isArray(week) || week.length !== 7) return;
+  const done = week.filter((d) => d.n > 0).length;
+  const cells = week.map((d, i) => {
+    const day = new Date(`${d.day}T12:00:00`);
+    const name = day.toLocaleDateString(undefined, { weekday: "long" });
+    const label = `${name}: ${d.n ? `${d.n} exercise${d.n === 1 ? "" : "s"}` : "no practice"}`;
+    return `<li class="${d.n ? "done" : ""}${i === 6 ? " today" : ""}" title="${esc(label)}"><i></i><span aria-hidden="true">${esc(name.slice(0, 1))}</span><span class="sr-only">${esc(label)}</span></li>`;
+  }).join("");
+  el.innerHTML = `<div class="rail-week-head"><span>Last 7 days</span><b>${done} of 7</b></div><ul class="rail-days" aria-label="Practice, last 7 days">${cells}</ul>`;
+  el.hidden = false;
+}
 async function pollStatus() {
   try {
     const s = await api("/api/status");
@@ -97,20 +112,26 @@ async function pollStatus() {
     lastStatus = s;
     const total = s.games || 0;
     const done = s.analysed || 0;
-    let html = `<div>${done} / ${total} games analysed</div><div class="prog"><i style="width:${total ? (done / total) * 100 : 0}%"></i></div>`;
+    let html = total && done >= total
+      ? `<div class="ok">${CHECK}<span>All <b>${total}</b> games analysed</span></div>`
+      : `<div><b>${done}</b> of <b>${total}</b> games analysed</div><div class="prog"><i style="width:${total ? (done / total) * 100 : 0}%"></i></div>`;
     if (s.pending) html += `<div>${s.pending} queued</div>`;
     if (s.sync_running || s.sync_message) html += `<div>${esc(s.sync_message)}</div>`;
     if (!s.stockfish) html += `<div class="err">Stockfish not found: analysis paused. See Settings.</div>`;
     if (s.failed) html += `<div class="err">${s.failed} failed <a href="#" id="retry-failed">retry</a></div>`;
     if (s.last_error) html += `<div class="err small" title="${esc(s.last_error)}">${esc(s.last_error.slice(0, 120))}</div>`;
-    document.getElementById("status").innerHTML = html;
+    const status = document.getElementById("status");
+    if (status.innerHTML !== html) status.innerHTML = html;
     const rf = document.getElementById("retry-failed");
     if (rf) rf.onclick = async (e) => { e.preventDefault(); await post("/api/reanalyse-failed"); };
-    const badge = document.getElementById("due-badge");
+    railWeek(d.week);
     const left = Math.max(0, (d.goal || 10) - (d.done_today || 0));
-    badge.hidden = !(left && d.due);
-    badge.textContent = left;
-    badge.title = `${left} exercises left in today's session`;
+    for (const badge of [document.getElementById("due-badge"), document.getElementById("due-badge-m")]) {
+      if (!badge) continue;
+      badge.hidden = !(left && d.due);
+      badge.textContent = left;
+      badge.title = `${left} exercises left in today's session`;
+    }
   } catch { /* server restarting */ }
 }
 setInterval(pollStatus, 4000);
@@ -210,7 +231,7 @@ function route() {
   const set = TABSETS[navName];
   tabs.hidden = !set || ["line", "lesson"].includes(name);
   if (set) tabs.innerHTML = set.map(([k, href, label]) => `<a href="${href}" class="${k === page ? "on" : ""}">${label}</a>`).join("");
-  document.querySelectorAll("nav a").forEach((a) => {
+  document.querySelectorAll(".side a[data-route]").forEach((a) => {
     a.classList.toggle("on", a.dataset.route === navName);
     if (a.dataset.route === navName) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
@@ -324,7 +345,7 @@ routes.dashboard = async () => {
       ${hb.motifs.length ? `<div class="grid cols-2 habits-grid"><div>${habitBars(hb.motifs, 8)}</div>
         <div><p class="explain">Every mistake and blunder is labelled by what went wrong: something you <b>allowed</b> (your opponent had a tactic after your move) or something you <b>missed</b> (you had a tactic). Without a short tactic, it's a deeper tactic, a won game let slip, a weakened king, endgame technique, an opening inaccuracy or, if none fit, a strategic error. In a game review, <b>Why?</b> asks the teacher about any one move.</p>
         ${hb.timeouts ? `<p class="explain"><b>${hb.timeouts} of your ${hb.losses} losses were on time.</b> That's a habit too: play your known openings quickly and keep time for the critical moments.</p>` : ""}
-        <a href="#/home"><button class="primary">Practise today's session</button></a></div></div>` : `<div class="empty small">Waiting for analysis.</div>`}
+        <a href="#/home"><button>Practise today's session</button></a></div></div>` : `<div class="empty small">Waiting for analysis.</div>`}
     </div>
     <div class="card" style="margin-top:40px"><h2>Other positions that keep costing you</h2>${leakCards(d.leaks.slice(1))}
       <p><a href="#/mistakes">See all repeated mistakes</a></p></div>
@@ -379,7 +400,7 @@ routes.openings = async (_, params) => {
     <h1>Opening explorer</h1><p class="sub">Every position you reached in your own games, the moves you chose there, how they scored, and what the engines prefer.</p>
     <div class="row" style="margin-bottom:12px">
       <span class="small">Playing as</span>
-      <button data-c="w" class="${color === "w" ? "primary" : ""}">White</button><button data-c="b" class="${color === "b" ? "primary" : ""}">Black</button>
+      <button data-c="w" aria-pressed="${color === "w"}">White</button><button data-c="b" aria-pressed="${color === "b"}">Black</button>
       ${filters.color ? `<span class="small">(set by the color filter above)</span>` : ""}
     </div>
     <div class="boardpage"><div><div id="tboard"></div>
@@ -575,7 +596,7 @@ routes.drills = async (_, params) => {
     if (!drill && session) { session.i++; setSession(session); return next(); }
     if (!drill) {
       board.set({ fen: START, legal: [], movable: null, arrows: [] });
-      side.innerHTML = `<h3>Nothing due</h3><p class="small">${st.total
+      side.innerHTML = `<h2 class="t-subsection">Nothing due</h2><p class="small">${st.total
         ? (st.next_due ? `Next review: ${new Date(st.next_due * 1000).toLocaleString()}.` : "All caught up.")
         : "Puzzles are made from your mistakes once your games are analysed."}</p>`;
       return;
@@ -587,7 +608,7 @@ routes.drills = async (_, params) => {
     board.setCheck(false);
     const g = drill.game;
     const isLine = drill.source === "line" && !drill.game;
-    side.innerHTML = `<h3>${turn === "w" ? "White" : "Black"} to move: ${isLine ? "play your line's move" : "find the best move"}</h3>
+    side.innerHTML = `<h2 class="t-subsection">${turn === "w" ? "White" : "Black"} to move: ${isLine ? "play your line's move" : "find the best move"}</h2>
       <p class="small">${drill.source === "saved" ? "From your saved positions." : isLine ? `From your saved line${drill.line_name ? ` “${esc(drill.line_name)}”` : ""}.`
         : `Move ${Math.floor(drill.ply / 2) + 1}${g ? ` of your game ${esc(g.white)} vs ${esc(g.black)}, ${date(g.played_at)}` : ""}${g?.opening ? `, ${esc(g.opening)}` : ""}.`}</p>
       <p>${isLine ? `<span class="tag">saved line</span>` : `<span class="tag ${drill.kind}">${drill.kind}</span>`}
@@ -1155,7 +1176,7 @@ routes.games = async (_, params) => {
   const d = await api(`/api/games?${qs(extra)}`);
   const link = (o) => `#/games?${new URLSearchParams({ ...params, ...o })}`;
   $view.innerHTML = `<h1>Games</h1><p class="sub">${d.total} games${opening ? ` in the ${esc(opening)}. <a href="#/games">Show all openings</a>` : ""}</p>
-    <div class="row" style="margin-bottom:12px">${["", "win", "draw", "loss"].map((r) => `<a href="${link({ result: r, page: 0 })}"><button class="${r === result ? "primary" : ""}">${r || "All"}</button></a>`).join("")}</div>
+    <div class="row" style="margin-bottom:12px">${["", "win", "draw", "loss"].map((r) => `<a href="${link({ result: r, page: 0 })}"><button aria-pressed="${r === result}">${r || "All"}</button></a>`).join("")}</div>
     <div class="card">${gameTable(d.games)}</div>
     <div class="row" style="margin-top:12px">${page > 0 ? `<a href="${link({ page: page - 1 })}"><button>Newer games</button></a>` : ""}
       ${(page + 1) * 50 < d.total ? `<a href="${link({ page: page + 1 })}"><button>Older games</button></a>` : ""}</div>`;
@@ -1227,7 +1248,7 @@ routes.review = async ([id]) => {
       const step = button && moment[button.dataset.path][+button.dataset.offset];
       const fen = step?.fen || moment.fen;
       board.set({ fen, last: step?.uci || null, arrows: step ? [] : [{ uci: played.uci, color: BAD }, { uci: best.uci, color: BEST }] });
-      panel.querySelectorAll("[data-path]").forEach(item => item.classList.toggle("primary", item === button));
+      panel.querySelectorAll("[data-path]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
       panel.querySelector("#review-play").href = `#/play?fen=${encodeURIComponent(fen)}&color=${side}`;
       setTeacher(() => ({ label: `Review · Move ${moment.number}`, context: {
         kind: "game", fen, user_color: side, played: step ? null : played.uci, note: moment.advice,
@@ -1241,7 +1262,7 @@ routes.review = async ([id]) => {
       setTeacher(null);
       const takeaway = answers.reduce((worst, item) => item.moment.loss > worst.moment.loss ? item : worst);
       $view.innerHTML = `<h1>For your next game</h1><p class="lede">${esc(takeaway.moment.advice)}</p>
-        ${answers.map(({ moment, verdict, plan }) => `<section class="card"><h3>Move ${moment.number} · ${esc(moment.label)}</h3>
+        ${answers.map(({ moment, verdict, plan }) => `<section class="card"><h2 class="t-subsection">Move ${moment.number} · ${esc(moment.label)}</h2>
           ${plan ? `<p>Your plan: ${esc(plan)}</p>` : ""}<p>${esc(verdict)}. Compare ${san(moment.better[0].san)} with ${san(moment.played[0].san)}.</p></section>`).join("")}
         <div class="row">${full}<a href="#/home">Home</a></div>`;
       window.scrollTo(0, 0);
@@ -1691,7 +1712,7 @@ routes.chats = async () => {
       <label><input id="memory-on" type="checkbox" ${memory.enabled ? "checked" : ""}> Use my student profile</label>
       <label for="memory-notes">Goals, concepts you've learned and questions to revisit</label>
       <textarea id="memory-notes" rows="3" maxlength="1200" placeholder="I play the Italian. Help me spot when to play d4.">${esc(memory.notes)}</textarea>
-      <h3>Practice summary</h3><ul>${memory.practice.map(fact => `<li>${esc(fact)}</li>`).join("") || "No practice recorded yet."}</ul>
+      <h2 class="t-subsection">Practice summary</h2><ul>${memory.practice.map(fact => `<li>${esc(fact)}</li>`).join("") || "No practice recorded yet."}</ul>
       <label><input id="memory-questions" type="checkbox" ${memory.include_questions ? "checked" : ""}> Also share excerpts from my last four questions</label>
       <ul id="question-preview">${memory.questions.map(question => `<li>${esc(question)}</li>`).join("")}</ul>
       <div class="row"><button id="memory-save" class="primary">Save profile</button><button id="memory-clear">Clear notes and disable</button></div>
@@ -1876,7 +1897,7 @@ routes.repertoire = async () => {
   const own = lessons.filter((l) => l.custom);
   lessons = lessons.filter((l) => !l.custom);
   $view.innerHTML = `<div id="rep-root"><div class="rep-head"><h1>Your repertoire</h1>
-      <button class="primary" id="rep-add-btn" aria-expanded="false" aria-controls="rep-add">Add repertoire</button></div>
+      <button id="rep-add-btn" aria-expanded="false" aria-controls="rep-add">Add repertoire</button></div>
     <p class="sub">Explore your lines as <a href="#/branches?side=w">White</a> or <a href="#/branches?side=b">Black</a>. Try a reply when your opponent leaves the book.</p>
     <section class="rep-add" id="rep-add" hidden aria-labelledby="rep-add-title"></section>
     ${own.length ? `<section class="rep-own" data-tag-group><h2>Your own repertoires</h2>${none}<div class="active-lessons">${lessonCards(own)}</div></section>`
@@ -1896,7 +1917,7 @@ routes.repertoire = async () => {
         ${miniBoard(l.fen, l.side, [{ uci: l.best, color: BEST }])}
         <div>${tagChips(l.tags)}<div class="rep-line">${lineText(l.line_san.slice(0, -1))} <b class="rep-fix">${lineText([l.line_san[l.line_san.length - 1]], l.line_san.length - 1)}</b></div>
           <p class="small">Wrong here ${times(l.missed)}${l.reached > l.missed ? ` out of ${l.reached}` : ""}: you played ${playedList(l)}. ${l.opening ? esc(openingName(l.opening)) + "." : ""}</p>
-          <div class="row">${l.saved ? `<a href="#/line/${l.saved.id}"><button>Train this line</button></a>` : `<button class="primary" data-learn="${esc(l.epd)}">Learn this line</button>`}
+          <div class="row">${l.saved ? `<a href="#/line/${l.saved.id}"><button>Train this line</button></a>` : `<button data-learn="${esc(l.epd)}">Learn this line</button>`}
             <a href="#/analysis?fen=${encodeURIComponent(l.fen)}"><button class="ghost">Analyse</button></a></div></div></div>`).join("")}</div>`
         : `<div class="empty small">No repeated opening mistakes with these filters.</div>`}
     </div>
@@ -2019,7 +2040,7 @@ function lessonCards(list) {
     ${l.summary ? `<p>${esc(l.summary)}</p>` : ""}
     <p class="small">${l.reached ? `In your games: ${l.reached} game${l.reached === 1 ? "" : "s"}, ${pct(l.score)} score${l.left_book ? `; you left the book ${times(l.left_book)}` : ""}.` : "You haven't played into it yet."}
       ${l.chapters} chapters${l.added ? `, ${l.added} in your repertoire` : ""}.</p>
-    <a href="#/lesson/${l.id}"><button class="${l.added ? "" : "primary"}">${l.added ? "Continue" : "Open lesson"}</button></a>
+    <a href="#/lesson/${l.id}"><button>${l.added ? "Continue" : "Open lesson"}</button></a>
     ${l.entry ? `<a href="#/branches?side=${l.side}&path=${encodeURIComponent(l.entry)}">Move tree</a>` : ""}
     ${l.custom ? `<div class="row rep-own-actions" data-rep="${esc(l.rep_id)}"><button type="button" class="ghost" data-act="rename">Rename</button><span class="share-wrap"><button type="button" class="ghost" data-act="share" aria-expanded="false">Share</button></span><button type="button" class="ghost" data-act="delete">Delete</button></div>` : ""}
   </div>`).join("");
@@ -2052,7 +2073,7 @@ routes.lesson = async ([id], params) => {
       </div>
     </div></details>
     <div class="boardpage"><div><div class="ls-stage"><div id="ls-eval" data-side="${side}" role="img"><i></i><span></span></div><div id="lsboard"></div></div>
-      <div class="row lesson-step"><button id="ls-first" aria-label="First move">«</button><button id="ls-prev">‹ Back</button><button id="ls-next" class="primary">Next move ›</button><button id="ls-last" aria-label="Last move">»</button></div>
+      <div class="row lesson-step"><button id="ls-first" aria-label="First move">«</button><button id="ls-prev">‹ Back</button><button id="ls-next">Next move ›</button><button id="ls-last" aria-label="Last move">»</button></div>
     </div><div class="card">
       <div id="ls-fork" hidden></div><div id="ls-study">
       <details id="ls-picker"><summary id="ls-current"></summary>
@@ -2282,7 +2303,7 @@ routes.lesson = async ([id], params) => {
     if (!node.over && node.turn !== side) action("Stockfish reply", async () => {
       const previous = stack.at(-2) || root;
       const result = await post("/api/check-move", {fen: previous.fen, uci: node.path.at(-1)});
-      if (result.reply) action(`Play ${result.reply.san}`, () => play(result.reply.uci), true);
+      if (result.reply) action(`Play ${result.reply.san}`, () => play(result.reply.uci));
     });
     action("Ask teacher", () => openTeacher({question: `${comparison} What changed, what is threatened, and does my original plan still work?`}));
   }
@@ -2645,7 +2666,7 @@ routes.settings = async () => {
         <input id="a-in" aria-label="Account" placeholder="Username or Lichess or Chess.com profile URL" style="flex:1;min-width:min(320px,100%)">
         <select id="a-plat"><option value="auto">Auto-detect</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select>
         <select id="a-max" title="How many of your most recent games to import first"><option value="">All games</option><option value="100">Last 100</option><option value="500" selected>Last 500</option><option value="2000">Last 2000</option></select>
-        <button class="primary" id="a-add">Add &amp; import</button>
+        <button class="${accs.length ? "" : "primary"}" id="a-add">Add &amp; import</button>
       </div>
       <p class="small">With a bare username and "Auto-detect", both sites are checked and every match is added. You can import older games later.</p>
     </div>
@@ -2668,7 +2689,7 @@ routes.settings = async () => {
         <select id="p-src"><option value="chessup">From ChessUp</option><option value="pgn">Other source (OTB, other apps)</option></select>
         <select id="p-color" title="Which side you played"><option value="auto">Detect my side</option><option value="w">I played White in all of them</option><option value="b">I played Black in all of them</option></select>
         <input data-s="pgn_names" id="p-names" value="${esc(s.pgn_names)}" placeholder="your name in these files, e.g. Mohammed" style="flex:1;min-width:220px" title="Comma separated. Used to tell which side you played">
-        <button class="primary" id="p-go">Import games</button>
+        <button id="p-go">Import games</button>
       </div>
       <p class="small">Your side is found from the name box and your account usernames, or as whichever side the ChessUp AI didn't play.</p>
       <div id="p-out"></div>
@@ -2690,7 +2711,7 @@ routes.settings = async () => {
         <div class="help">0 disables automatic import.</div>
         <label>Lichess API token</label><input data-s="lichess_token" type="password" value="${esc(s.lichess_token)}" placeholder="optional: faster Lichess downloads">
         <div class="help">Optional. Create one at lichess.org/account/oauth/token with no scopes.</div>
-        <span></span><div><button class="primary" id="s-save">Save settings</button></div>
+        <span></span><div><button id="s-save">Save settings</button></div>
       </div>
     </div>
     <div class="card" style="margin-top:16px" id="t-card"><h2>Teacher</h2>
@@ -2705,7 +2726,7 @@ routes.settings = async () => {
         <label>Answers per day</label><input data-s="teacher_daily_cap" type="number" min="0" value="${esc(s.teacher_daily_cap)}">
         <div class="help">A spending guard: the teacher stops answering after this many answers a day, counting answers still being written. A corrected answer counts once. 0 = no limit.</div>
         <label>pi path</label><input data-s="teacher_pi_path" value="${esc(s.teacher_pi_path || "")}" placeholder="auto ($SECOND_PI, or pi on PATH)">
-        <span></span><div class="row"><button class="primary" id="t-save">Save settings</button><button id="t-test" title="Save the model and ask it a one-word question">Test connection</button><button class="ghost" id="t-refresh" title="Check pi again, after installing it or logging in">Refresh</button></div>
+        <span></span><div class="row"><button id="t-save">Save settings</button><button id="t-test" title="Save the model and ask it a one-word question">Test connection</button><button class="ghost" id="t-refresh" title="Check pi again, after installing it or logging in">Refresh</button></div>
         <span></span><div class="small" id="t-test-out" aria-live="polite"></div>
       </div>
     </div>
@@ -2717,7 +2738,7 @@ routes.settings = async () => {
         <div class="help">A line is one or two sentences, so the smallest model you have is plenty.</div>
         <label>Lines per day</label><input data-s="bot_daily_cap" type="number" min="0" max="10000" value="${esc(s.bot_daily_cap)}">
         <div class="help">After this many model-written lines in a day, the bots switch to their own lines. 0 = no limit.</div>
-        <span></span><div><button class="primary" id="b-save">Save settings</button></div>
+        <span></span><div><button id="b-save">Save settings</button></div>
       </div>
     </div>`;
   const renderTeacher = (t) => {

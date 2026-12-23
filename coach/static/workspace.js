@@ -15,7 +15,7 @@ const paths = {
 const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
 const rail = document.querySelector(".side");
 const links = {};
-for (const link of rail.querySelectorAll("nav a")) {
+for (const link of rail.querySelectorAll("a[data-route]")) {
   const name = link.dataset.route;
   links[name] = link;
   link.title = link.textContent.trim();
@@ -43,7 +43,9 @@ const menu = document.getElementById("destinations");
 document.getElementById("preferences").innerHTML = icon("settings");
 for (const [label, pages] of Object.entries(groups)) {
   const button = document.createElement(pages.length === 1 ? "a" : "button");
-  button.innerHTML = `${icon(pages[0])}${label}`;
+  // The icon sits in a pill (.bn-ic) that takes the brass tint on the current tab; Train carries the due count.
+  const badge = label === "Train" ? `<span class="badge" id="due-badge-m" hidden></span>` : "";
+  button.innerHTML = `<span class="bn-ic">${icon(pages[0])}${badge}</span>${label}`;
   button.dataset.group = label;
   if (pages.length === 1) button.href = links[pages[0]].hash;
   else {

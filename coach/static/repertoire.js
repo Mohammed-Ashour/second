@@ -335,7 +335,7 @@ export function mountRepertoire(ctx) {
       box.innerHTML = `<ul class="rep-studies"><li class="rep-study">
           <div class="rep-study-main"><b>${esc(title)}</b><div class="small">${esc(u.url)}</div></div>
           <div class="rep-study-act"><a href="${esc(u.url)}" target="_blank" rel="noopener">Open on Lichess ↗</a>
-            <button type="button" class="primary" data-import-url>Import</button></div></li></ul>`;
+            <button type="button" data-import-url>Import</button></div></li></ul>`;
       box.querySelector("[data-import-url]").onclick = () => {
         const direct = u.type === "study" ? { source: "lichess", url: u.url, side: "auto" }
           : { source: "lichess_game", url: u.url, side: "auto" };
@@ -359,7 +359,7 @@ export function mountRepertoire(ctx) {
           <div class="small">by ${esc(st.owner || "someone")} · <span aria-label="${st.likes} likes">♥ ${st.likes ?? 0}</span>${st.chapters != null ? ` · ${plural(st.chapters, "chapter")}` : ""}</div>
           ${st.topics?.length ? `<div class="rep-topics">${st.topics.slice(0, 6).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}</div>
         <div class="rep-study-act"><a href="${esc(st.url)}" target="_blank" rel="noopener">Open on Lichess ↗</a>
-          <button type="button" class="primary" data-import="${i}">Import</button></div></li>`).join("")}</ul>
+          <button type="button" data-import="${i}">Import</button></div></li>`).join("")}</ul>
       ${state.studyNext ? `<button type="button" data-more${state.studyBusy ? " disabled" : ""}>${state.studyBusy ? `<span class="spin" aria-hidden="true"></span>Loading…` : "More studies"}</button>` : ""}`;
     box.querySelectorAll("[data-import]").forEach((b) => (b.onclick = () => {
       const st = state.studies[+b.dataset.import];

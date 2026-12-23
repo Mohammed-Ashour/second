@@ -369,7 +369,9 @@ def drill_stats() -> dict:
         )
         if r["motif"] in MOTIFS
     ]
-    out["done_today"] = streak()["today"]
+    practice = streak()
+    out["done_today"] = practice["today"]
+    out["week"] = practice["week"]  # the last 7 days, oldest first: the rail's practice strip
     out["goal"] = SESSION_SIZE
     return out
 
