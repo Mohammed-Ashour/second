@@ -91,6 +91,7 @@ def test_backfill_maps_current_and_old_names_once(monkeypatch: pytest.MonkeyPatc
     # A database from before games.bot: no column, no backfill yet.
     c = db.connect()
     c.execute("DROP INDEX games_bot")
+    c.execute("DROP INDEX games_local")
     c.execute("ALTER TABLE games DROP COLUMN bot")
     c.execute("DELETE FROM settings WHERE key = 'game_bots_backfilled'")
     c.commit()

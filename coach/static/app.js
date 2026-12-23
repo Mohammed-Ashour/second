@@ -69,16 +69,38 @@ function toast(msg, ms = 3500, action = null) {
 }
 
 // A destructive step asks inline, next to the button, instead of a browser dialog: "Delete this? [Delete] [Keep it]".
-// Resolves true for yes; Keep it or Escape puts the button back.
+// Resolves true for yes; Keep it or Escape puts the button back. After a yes the button's item is usually about to go,
+// so focus moves to the heading of its section (or the page heading) instead of falling to the page body.
+let askSeq = 0;
 function askInline(btn, question, yes = "Delete") {
   return new Promise((resolve) => {
     const box = document.createElement("span");
+    const qid = `ask-q-${++askSeq}`;
     box.className = "ask-inline";
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", question);
-    box.innerHTML = `<span class="small">${esc(question)}</span> <button type="button" class="danger">${esc(yes)}</button> <button type="button" class="ghost">Keep it</button>`;
+    box.setAttribute("aria-label", "Confirm");
+    box.innerHTML = `<span class="small" id="${qid}">${esc(question)}</span> <button type="button" class="danger" aria-describedby="${qid}">${esc(yes)}</button> <button type="button" class="ghost" aria-describedby="${qid}">Keep it</button>`;
     const [ok, keep] = box.querySelectorAll("button");
-    const done = (v) => { box.remove(); btn.hidden = false; if (!v) btn.focus(); resolve(v); };
+    const heading = () => {
+      const scope = btn.closest("section, dialog, .panel") || document.getElementById("view");
+      return scope?.querySelector("h1, h2, h3") || document.querySelector("#view h1, #view h2");
+    };
+    const focusHeading = (h) => {
+      if (!h || !h.isConnected) return;
+      if (!h.hasAttribute("tabindex")) h.tabIndex = -1;
+      h.focus({ preventScroll: true });
+    };
+    const done = (v) => {
+      box.remove();
+      btn.hidden = false;
+      if (!v) btn.focus();
+      else {
+        focusHeading(heading());
+        // The caller may re-render the section: if focus fell to the body, take it back to the page heading.
+        setTimeout(() => { if (document.activeElement === document.body) focusHeading(document.querySelector("#view h1, #view h2")); }, 800);
+      }
+      resolve(v);
+    };
     ok.onclick = (e) => { e.stopPropagation(); done(true); };
     keep.onclick = (e) => { e.stopPropagation(); done(false); };
     box.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); } };
@@ -282,8 +304,8 @@ function needAccounts() {
 
 function kindNote(l) {
   return l.pattern_misses > 0
-    ? `<span class="tag pattern" title="Pawn finds the best move without calculating">pattern</span>`
-    : `<span class="tag calculation" title="Pawn misses it too">calculation</span>`;
+    ? `<span class="tag" title="Pawn finds the best move without calculating">pattern miss</span>`
+    : `<span class="tag" title="Pawn misses it too">calculation miss</span>`;
 }
 
 function playedList(l) {
@@ -533,7 +555,8 @@ function drillSource(drill, linked) {
   if (drill.source === "saved") return "From your saved positions.";
   if (drill.source === "line" && !drill.game) return `From your saved line${drill.line_name ? ` “${esc(drill.line_name)}”` : ""}.`;
   const g = drill.game;
-  const move = `move ${Math.floor(drill.ply / 2) + 1}`;
+  const full = Number.parseInt((drill.fen || "").split(" ")[5], 10); // right for games from a set-up position too
+  const move = `move ${Number.isInteger(full) ? full : Math.floor(drill.ply / 2) + 1}`;
   if (!g) return `From one of your games, ${move}.`;
   const opp = (g.user_color === "b" ? g.white : g.black) || "?";
   const opening = openingName(g.opening) ? `. ${esc(openingName(g.opening))}` : "";
@@ -679,7 +702,7 @@ routes.drills = async (_, params) => {
       await post(`/api/drills/${id}/suspend`);
       advance();
       toast("Puzzle removed. It won't come back.", 7000, { label: "Undo", run: async () => {
-        await post(`/api/drills/${id}/unsuspend`);
+        try { await post(`/api/drills/${id}/unsuspend`); } catch (e) { toast(e.message); return; }
         if (!side.isConnected) { toast("Puzzle restored."); return; }
         if (session) { session.i = Math.max(0, session.i - 1); setSession(session); } else wanted = id;
         next();
@@ -990,7 +1013,7 @@ routes.play = async (_, params) => {
 
   // ---- the player strips: who sits on each side, what they've captured, whose move it is
   function playerHTML(color, fen) {
-    const m = material(parseFen(fen).map);
+    const m = material(parseFen(fen).map, g.start_fen ? parseFen(g.start_fen).map : null); // a set-up start isn't a full set
     const enemy = color === "w" ? "b" : "w";
     const names = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen" };
     const took = ["p", "n", "b", "r", "q"].filter((t) => m.took[color][t]);
@@ -1134,7 +1157,7 @@ routes.play = async (_, params) => {
     renderPlayers(view ? view.fen : state?.fen || g.fen || g.start_fen || START);
   };
   const key = (e) => {
-    if (!state || e.target.closest("input, textarea, select")) return;
+    if (!state || e.target.closest("input, textarea, select, dialog") || document.querySelector("dialog[open]")) return; // not behind a dialog
     if (e.key === "Escape" && !document.getElementById("p-resign-ask").hidden) { askResign(false); e.preventDefault(); return; }
     const cur = view ? view.ply : state.moves.length;
     if (e.key === "ArrowLeft") goPly(cur - 1);
@@ -1146,7 +1169,7 @@ routes.play = async (_, params) => {
     e.preventDefault();
   };
   window.addEventListener("keydown", key);
-  cleanup = () => window.removeEventListener("keydown", key);
+  cleanup = () => { window.removeEventListener("keydown", key); board.destroy(); };
 
   async function finish(result, text) {
     g.over = true;
@@ -2575,6 +2598,7 @@ routes.lesson = async ([id], params) => {
     if (primary) element.className = "primary";
     element.onclick = () => run(action);
     parent.append(element);
+    return element;
   };
   async function run(action) {
     if (busy) return;
@@ -2785,11 +2809,15 @@ routes.lesson = async ([id], params) => {
         }
         explore(start, stack);
       }, false, parent);
-      button("Remove", async () => {
-        if (!confirm("Remove this branch from practice?")) return;
+      const drop = async () => {
         Object.assign(repertoire, await api(endpoint, {method:"DELETE", body:{moves:path.moves}}));
         library();
-      }, false, parent);
+      };
+      const remove = button("Remove", drop, false, parent);
+      // Ask before run() makes the panel inert, so the inline question can still be answered.
+      remove.onclick = async () => {
+        if (!busy && await askInline(remove, "Remove this branch from practice?", "Remove")) run(drop);
+      };
     }
     if (gaps.length) parent.insertAdjacentHTML("beforeend", "<h3>Uncovered replies in your games</h3>");
     for (const {node, item} of gaps.sort((left,right) => right.item.games - left.item.games).slice(0,5)) {

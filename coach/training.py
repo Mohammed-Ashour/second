@@ -190,17 +190,28 @@ def _preview(drill_id: int) -> dict | None:
     if not d:
         return None
     game = _game_brief(d["game_id"]) if d["source"] == "game" else None
-    return {"fen": d["fen"], "game": game, "move_no": d["ply"] // 2 + 1 if game else None}
+    return {"fen": d["fen"], "game": game, "move_no": _move_no(d["fen"], d["ply"]) if game else None}
+
+
+def _move_no(fen: str, ply: int) -> int:
+    """The move number shown for a position: its FEN's fullmove number (right for games from a set-up position too),
+    or the ply count when the FEN has none."""
+    parts = fen.split()
+    if len(parts) >= 6 and parts[5].isdigit():
+        return int(parts[5])
+    return ply // 2 + 1
+
+
+# One query; each game's EXISTS probe is a lookup in the partial index moves_user_motif (db.init), not a scan of
+# every move you've played (moves_user_class).
+FOCUS_RECENT_SQL = """SELECT g.id, g.played_at, g.white, g.black, g.white_elo, g.black_elo, g.user_color, g.user_score, g.bot,
+           EXISTS (SELECT 1 FROM moves m WHERE m.game_id = g.id AND m.by_user = 1 AND m.motif = ?) AS hit
+    FROM games g WHERE g.analysed = 1 ORDER BY g.played_at DESC, g.id LIMIT 30"""
 
 
 def _focus_recent(motif: str) -> list[dict]:
     """Your last 30 analysed games, oldest first, each marked when the training focus showed up in it."""
-    rows = db.rows(
-        """SELECT g.id, g.played_at, g.white, g.black, g.white_elo, g.black_elo, g.user_color, g.user_score, g.bot,
-                  EXISTS (SELECT 1 FROM moves m WHERE m.game_id = g.id AND m.by_user = 1 AND m.motif = ?) AS hit
-           FROM games g WHERE g.analysed = 1 ORDER BY g.played_at DESC, g.id LIMIT 30""",
-        (motif,),
-    )
+    rows = db.rows(FOCUS_RECENT_SQL, (motif,))
     for r in rows:
         r["hit"] = bool(r["hit"])
     return rows[::-1]

@@ -79,22 +79,28 @@ function arrowsSvg(arrows, orientation, circles = []) {
 }
 
 // Material: what each side has captured, and who is ahead (pawn = 1, knight and bishop = 3, rook = 5, queen = 9).
+// Captures count against the full set, or against `startMap` (the start position's map) for a game from a set-up FEN.
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const FULL_SET = { p: 8, n: 2, b: 2, r: 2, q: 1 };
-export function material(map) {
+const countPieces = (map) => {
   const have = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
   for (const ch of Object.values(map)) {
     const t = ch.toLowerCase();
     if (t !== "k") have[ch === t ? "b" : "w"][t]++;
   }
+  return have;
+};
+export function material(map, startMap = null) {
+  const have = countPieces(map);
+  const base = startMap ? countPieces(startMap) : { w: FULL_SET, b: FULL_SET };
   const missing = (c) => {
     const out = {};
     let promoted = 0;
     for (const t of ["n", "b", "r", "q"]) {
-      out[t] = Math.max(0, FULL_SET[t] - have[c][t]);
-      promoted += Math.max(0, have[c][t] - FULL_SET[t]);
+      out[t] = Math.max(0, base[c][t] - have[c][t]);
+      promoted += Math.max(0, have[c][t] - base[c][t]);
     }
-    out.p = Math.max(0, FULL_SET.p - have[c].p - promoted); // a promoted pawn wasn't captured
+    out.p = Math.max(0, base[c].p - have[c].p - promoted); // a promoted pawn wasn't captured
     return out;
   };
   const points = (c) => Object.entries(have[c]).reduce((s, [t, n]) => s + VALUE[t] * n, 0);
@@ -273,14 +279,19 @@ export class Board {
     if (to !== null) this._focusSquare(order[to]);
   }
 
-  _focusSquare(sq) {
+  // Move the board's single tab stop to `sq`; returns the square's cell.
+  _rovingTo(sq) {
+    this.focusSq = sq;
     const cell = this.boardEl && this.boardEl.querySelector(`[data-sq="${sq}"]`);
-    if (!cell) return;
+    if (!cell) return null;
     const old = this.boardEl.querySelector('[data-sq][tabindex="0"]');
     if (old && old !== cell) old.tabIndex = -1;
     cell.tabIndex = 0;
-    this.focusSq = sq;
-    cell.focus();
+    return cell;
+  }
+
+  _focusSquare(sq) {
+    this._rovingTo(sq)?.focus();
   }
 
   // Enter or Space on a square: the keyboard version of a click.
@@ -428,7 +439,7 @@ export class Board {
     if (e.button !== 0) return;
     const sq = this._sqAt(e);
     if (!sq) return;
-    this.focusSq = sq; // the tab stop follows the pointer
+    this._rovingTo(sq); // the tab stop follows the pointer, at once (not only on the next render)
     if (this.onSquare) { e.preventDefault(); this.onSquare(sq); return; }
     this.clearDrawings();
     if (this.selected && this._targets(this.selected).includes(sq)) {

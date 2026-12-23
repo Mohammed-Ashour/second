@@ -499,8 +499,15 @@ def drill_suspend(drill_id: int) -> dict[str, bool]:
 
 @app.post("/api/drills/{drill_id}/unsuspend")
 def drill_unsuspend(drill_id: int) -> dict[str, bool]:
-    """Undo "Don't show again": the puzzle goes back in the queue with its schedule as it was."""
+    """Undo "Don't show again": the puzzle goes back in the queue with its schedule as it was. Only your own
+    suspension is undone: a game drill reconcile retired (suspended with times_seen = 0, after reanalysis or an
+    account deletion) stays retired."""
     c = db.connect()
+    d = c.execute("SELECT source, times_seen, suspended FROM drills WHERE id = ?", (drill_id,)).fetchone()
+    if d is None:
+        raise HTTPException(404, "No such puzzle.")
+    if d["suspended"] and d["source"] == "game" and d["times_seen"] == 0:
+        raise HTTPException(409, "This puzzle was retired after the game was reanalysed or removed.")
     c.execute("UPDATE drills SET suspended = 0 WHERE id = ?", (drill_id,))
     c.commit()
     return {"ok": True}
@@ -710,19 +717,21 @@ def play_save(body: SaveIn) -> dict:
     bot_id = None  # games.bot: the bot's current id (an old id from before a rename counts for the renamed bot)
     if body.level.startswith("bot:"):
         name = character["name"] if character else body.level[4:][:40] or "Bot"
-        bot, opening = f"{name} (bot)", f"vs {name}"
+        bot = f"{name} (bot)"
         bot_id = character["id"] if character else body.level[4:][:40] or None
     elif depth:
-        bot, opening = f"Stockfish (depth {depth})", "vs Stockfish"
+        bot = f"Stockfish (depth {depth})"
     else:
-        bot, opening = f"Pawn ({body.level})", "vs Pawn"
+        bot = f"Pawn ({body.level})"
     me = "You"
     start = body.start_fen if body.start_fen and body.start_fen != chess.STARTING_FEN else None
+    named = queries.local_opening(start, " ".join(body.moves))  # stored, so filters and opening stats find it
+    eco, opening = named if named else (None, None)
     c = db.connect()
     c.execute(
         """INSERT INTO games(id, platform, played_at, white, black, user_color, result, user_score, time_class,
-               rated, termination, opening, start_fen, moves, ply_count, bot)
-           VALUES (?, 'local', ?, ?, ?, ?, ?, ?, 'local', 0, ?, ?, ?, ?, ?, ?)""",
+               rated, termination, opening, eco, start_fen, moves, ply_count, bot)
+           VALUES (?, 'local', ?, ?, ?, ?, ?, ?, 'local', 0, ?, ?, ?, ?, ?, ?, ?)""",
         (
             gid,
             int(time.time()),
@@ -733,6 +742,7 @@ def play_save(body: SaveIn) -> dict:
             score,
             out.termination.name.lower() if out else "unfinished",
             opening,
+            eco,
             start,
             " ".join(body.moves),
             len(body.moves),

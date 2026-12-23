@@ -97,7 +97,12 @@ def test_unknown_keys_ignored_and_token_set_passthrough(client: TestClient) -> N
 
 
 def test_workers_change_note(client: TestClient) -> None:
+    # Arrange a known starting value, independent of the host CPU count.
+    set_stored("workers", "1")
+
+    # Act
     r = client.post("/api/settings", json={"workers": 2})
+    # Assert
     assert r.json()["note"]
     assert client.post("/api/settings", json={"workers": 2}).json()["note"] == ""
 

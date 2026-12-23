@@ -895,10 +895,10 @@ button.ps-opt { display: inline-flex; align-items: baseline; gap: 6px; padding-r
 
 /* the opponent strip: every opponent in one row that scrolls sideways */
 .play-strip { margin: 0 calc(-1 * var(--space-2)) var(--space-4); }
-.play-strip { --fade: 40px; }
-.play-strip .bot-grid { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); display: flex; gap: var(--space-2); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: var(--space-2); padding: 2px var(--space-2) var(--space-2); scrollbar-width: thin; }
+.play-strip .bot-grid { display: flex; gap: var(--space-2); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: var(--space-2); padding: 2px var(--space-2) var(--space-2); scrollbar-width: thin; }
 .play-strip .bot-grid > * { flex: 0 0 204px; scroll-snap-align: start; }
-.play-strip .bot-card { align-items: center; min-height: 72px; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2); }
+.play-strip .bot-card { position: relative; align-items: center; min-height: 72px; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2); }
+.play-strip .bot-slot .bot-name { padding-right: 22px; } /* room for the ⋯ menu button on your own bots */
 .play-strip :is(.bot-tag) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .play-strip .bot-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .play-strip .bot-meta { overflow: hidden; }

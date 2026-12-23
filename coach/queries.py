@@ -155,26 +155,29 @@ def games(
     return {"total": total, "games": rows}
 
 
-def name_local_opening(g: dict) -> None:
-    """Games played here store "vs <opponent>" as their opening. For lists, put the real opening (from the moves) in
-    `opening` and `eco`, or None, so the opponent only shows in the opponent column."""
-    if g.get("platform") != "local" or not str(g.get("opening") or "").startswith("vs "):
-        return
-    g["opening"], g["eco"] = None, None
-    if g.get("start_fen") or not g.get("moves"):
-        return  # from a set-up position: no opening name applies
+def local_opening(start_fen: str | None, moves: str | None) -> tuple[str, str] | None:
+    """(eco, name) of a game played here, from its moves; None from a set-up position or when no opening matches."""
+    if start_fen or not moves:
+        return None
     b = chess.Board()
     sans = []
     try:
-        for u in g["moves"].split()[:40]:
+        for u in moves.split()[:40]:
             m = chess.Move.from_uci(u)
             sans.append(b.san(m))
             b.push(m)
     except (ValueError, AssertionError):
         pass
-    hit = opening_name(sans) if sans else None
-    if hit:
-        g["eco"], g["opening"] = hit
+    return opening_name(sans) if sans else None
+
+
+def name_local_opening(g: dict) -> None:
+    """Games played here are saved with their real opening (older ones are backfilled by db.init). A row that still
+    has "vs <opponent>" as its opening gets the real one (or None) here, so the opponent only shows in its column."""
+    if g.get("platform") != "local" or not str(g.get("opening") or "").startswith("vs "):
+        return
+    hit = local_opening(g.get("start_fen"), g.get("moves"))
+    g["eco"], g["opening"] = hit if hit else (None, None)
 
 
 def game_detail(game_id: str) -> dict | None:

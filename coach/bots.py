@@ -287,22 +287,26 @@ def records() -> dict[str, dict]:
 
 # The engines on the Play page aren't bots: their games have no games.bot, and the opponent is stored by name
 # ("Pawn (club)", "Stockfish (depth 4)"), so they count by that name, every level or depth together.
-ENGINES = {"pawn": "Pawn (%", "stockfish": "Stockfish (%"}
+ENGINES = {"pawn": "Pawn (", "stockfish": "Stockfish ("}
 
 
 def engine_records() -> dict[str, dict]:
-    """"pawn" / "stockfish" -> your record against that engine (games played here, any level or depth)."""
-    out = {}
-    for key, like in ENGINES.items():
-        rows = db.rows(
-            _FINISHED.format(
-                cols="user_score",
-                where="platform = 'local' AND bot IS NULL AND (CASE WHEN user_color = 'w' THEN black ELSE white END) LIKE ?",
-            ),
-            (like,),
+    """"pawn" / "stockfish" -> your record against that engine (games played here, any level or depth), in one query
+    over the games played here (the games_local index keeps imported games out of it)."""
+    scores: dict[str, list[float]] = {key: [] for key in ENGINES}
+    rows = db.rows(
+        _FINISHED.format(
+            cols="CASE WHEN user_color = 'w' THEN black ELSE white END AS opponent, user_score",
+            where="platform = 'local' AND bot IS NULL",
         )
-        out[key] = _tally([r["user_score"] for r in rows])
-    return out
+    )
+    for r in rows:
+        opponent = r["opponent"] or ""
+        for key, prefix in ENGINES.items():
+            if opponent.startswith(prefix):
+                scores[key].append(r["user_score"])
+                break
+    return {key: _tally(found) for key, found in scores.items()}
 
 
 def record_facts(rec: dict, this_game: Literal["before", "included"] = "before") -> str:

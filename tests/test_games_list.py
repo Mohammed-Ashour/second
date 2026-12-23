@@ -80,3 +80,35 @@ def test_drill_source_and_unsuspend() -> None:
     assert client.get("/api/drills/next").json()["drill"] is None
     assert client.post(f"/api/drills/{d['id']}/unsuspend").json() == {"ok": True}
     assert client.get("/api/drills/next").json()["drill"]["id"] == d["id"]
+
+
+def test_local_game_saves_its_opening_for_filters_and_stats() -> None:
+    from coach.app import app
+
+    client = TestClient(app)
+    r = client.post("/api/play/save", json={"moves": RUY_LOPEZ.split(), "color": "w", "level": "club", "result": "1-0"})
+    gid = r.json()["id"]
+    row = db.required("SELECT opening, eco FROM games WHERE id = ?", (gid,))
+    assert (row["opening"], row["eco"]) == ("Ruy Lopez", "C60")
+
+    listed = client.get("/api/games", params={"opening": "Ruy Lopez"}).json()
+    assert [g["id"] for g in listed["games"]] == [gid]
+    openings = {o["opening"] for o in client.get("/api/dashboard").json()["openings"]}
+    assert "Ruy Lopez" in openings and not any(o.startswith("vs ") for o in openings)
+
+    fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+    r = client.post("/api/play/save", json={"start_fen": fen, "moves": ["e2e4", "e8d7"], "color": "w", "level": "club"})
+    assert db.required("SELECT opening, eco FROM games WHERE id = ?", (r.json()["id"],)) == {"opening": None, "eco": None}
+
+
+def test_old_local_games_get_their_opening_backfilled() -> None:
+    add_game("local:a", "local", "vs Psyduk", RUY_LOPEZ)
+    add_game("local:b", "local", "vs Pawn", "e2e4 e7e5", start_fen="4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")
+    add_game("lichess:c", "lichess", "vs Something", "e2e4 c7c5", time_class="blitz")
+    c = db.connect()
+    c.execute("DELETE FROM settings WHERE key = 'local_openings_backfilled'")
+    c.commit()
+    db.init()
+    got = {r["id"]: (r["opening"], r["eco"]) for r in db.rows("SELECT id, opening, eco FROM games")}
+    assert got == {"local:a": ("Ruy Lopez", "C60"), "local:b": (None, None), "lichess:c": ("vs Something", None)}
+    assert queries.games(opening="Ruy Lopez")["total"] == 1
