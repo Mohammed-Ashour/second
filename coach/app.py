@@ -407,7 +407,19 @@ def drill_next(scope: str = "all", kind: str = "", id: int = 0, motif: str = "")
     )
     d["line_name"] = line["name"] if line else None
     d.pop("line_move")
-    g = db.one("SELECT white, black, played_at, url, opening FROM games WHERE id = ?", (d["game_id"],)) if d["game_id"] else None
+    g = (
+        db.one(
+            """SELECT id, platform, white, black, user_color, played_at, url, opening, eco, start_fen, moves
+               FROM games WHERE id = ?""",
+            (d["game_id"],),
+        )
+        if d["game_id"]
+        else None
+    )
+    if g:
+        queries.name_local_opening(g)  # a game played here: its real opening, not "vs Pawn"
+        g.pop("start_fen")
+        g.pop("moves")
     d["game"] = g
     d.pop("best")  # don't leak the answer
     return {"drill": d}
@@ -481,6 +493,15 @@ def drill_answer(drill_id: int, body: AnswerIn) -> dict:
 def drill_suspend(drill_id: int) -> dict[str, bool]:
     c = db.connect()
     c.execute("UPDATE drills SET suspended = 1 WHERE id = ?", (drill_id,))
+    c.commit()
+    return {"ok": True}
+
+
+@app.post("/api/drills/{drill_id}/unsuspend")
+def drill_unsuspend(drill_id: int) -> dict[str, bool]:
+    """Undo "Don't show again": the puzzle goes back in the queue with its schedule as it was."""
+    c = db.connect()
+    c.execute("UPDATE drills SET suspended = 0 WHERE id = ?", (drill_id,))
     c.commit()
     return {"ok": True}
 

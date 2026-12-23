@@ -30,6 +30,7 @@ function whiteScore(text, turn) {
 }
 
 const CLASS_SYM = { inaccuracy: "?!", mistake: "?", blunder: "??" };
+const SUB = "Paste a game or a position, explore it with Stockfish, then train the lines you want to remember.";
 
 export async function analysisView(root, parts, params, ctx) {
   const { api, post, esc, san, toast, pct, Board, BEST, YOURS, BAD } = ctx;
@@ -49,15 +50,11 @@ export async function analysisView(root, parts, params, ctx) {
   let hintTimer = null, hintBusy = false;
 
   root.innerHTML = `
-    <div class="an-head"><h1>Analysis board</h1><p class="sub" id="an-sub">Paste a game or a position, explore it with Stockfish, then train the lines you want to remember.</p></div>
-    <details class="an-load" id="an-load">
-      <summary>Paste a PGN or FEN</summary>
-      <div class="drop"><textarea id="an-text" rows="6" spellcheck="false" placeholder="1. e4 e5 2. Nf3 (2. f4 exf4) Nc6 …  or a FEN"></textarea></div>
-      <div class="row an-gap"><button class="primary" id="an-loadbtn">Load</button><button class="ghost" id="an-new">Empty board</button><span class="small" id="an-loadmsg"></span></div>
-    </details>
+    <div class="an-head"><h1>Analysis board</h1><p class="sub" id="an-sub">${SUB}</p></div>
     <div class="boardpage an-page">
       <div class="an-boardcol">
-        <div class="evalbar" title="White's winning chances according to Stockfish"><i id="an-eval" style="width:50%"></i></div>
+        <div class="an-evalrow"><div class="evalbar" id="an-evalbar" role="meter" aria-label="White's winning chances, by Stockfish" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="Even"><i id="an-eval" style="width:50%"></i></div>
+          <span class="small an-evalval" id="an-evalval" aria-hidden="true"></span></div>
         <div id="an-board"></div>
         <div class="row an-nav">
           <button id="an-first" aria-label="Start (Home)" title="Start (Home)">«</button>
@@ -68,6 +65,11 @@ export async function analysisView(root, parts, params, ctx) {
         </div>
       </div>
       <div class="an-side">
+        <details class="an-load" id="an-load">
+          <summary>Paste a PGN or FEN</summary>
+          <div class="drop"><textarea id="an-text" rows="5" spellcheck="false" aria-label="PGN or FEN" placeholder="1. e4 e5 2. Nf3 (2. f4 exf4) Nc6 …  or a FEN"></textarea></div>
+          <div class="row an-gap"><button class="primary" id="an-loadbtn">Load</button><button class="ghost" id="an-new">Empty board</button><span class="small" id="an-loadmsg" role="status"></span></div>
+        </details>
         <section class="card">
           <div class="row an-between"><h2>Moves</h2><span class="small" id="an-where"></span></div>
           <div class="an-moves" id="an-moves"></div>
@@ -212,7 +214,7 @@ export async function analysisView(root, parts, params, ctx) {
     if (h.White || h.Black) bits.push(`${esc(h.White || "?")} – ${esc(h.Black || "?")}${h.Result && h.Result !== "*" ? ` (${esc(h.Result)})` : ""}`);
     if (h.Opening) bits.push(esc(h.Opening));
     if (A.game_id) bits.push(`<a href="#/game/${encodeURIComponent(A.game_id)}">Open the game report</a>`);
-    if (!bits.length) bits.push(esc(A.name));
+    if (!bits.length) bits.push(A.name && A.name !== "Analysis" ? esc(A.name) : SUB); // the name alone, never a bare "Analysis"
     $("an-sub").innerHTML = bits.join(". ");
     $("an-savemsg").textContent = id ? "Saved." : "";
     $("an-trainmsg").innerHTML = "";
@@ -358,13 +360,23 @@ export async function analysisView(root, parts, params, ctx) {
   }
 
   // ------------------------------------------------------------------ engine
+  // The bar plus its reading in words ("White 62%"), so it can't be mistaken for a progress bar.
+  function setEval(wp) {
+    const v = wp == null ? 50 : Math.round(wp * 100);
+    $("an-eval").style.width = `${v}%`;
+    const text = wp == null ? "" : v === 50 ? "Even" : v > 50 ? `White ${v}%` : `Black ${100 - v}%`;
+    $("an-evalval").textContent = text;
+    $("an-evalbar").setAttribute("aria-valuenow", String(v));
+    $("an-evalbar").setAttribute("aria-valuetext", text || "No evaluation");
+  }
+
   function showHint() {
     clearTimeout(hintTimer);
     const body = $("an-engbody");
     if (!engineOn) {
       body.innerHTML = `<p class="small">The engine is off.</p>`;
       board.setArrows([]);
-      $("an-eval").style.width = "50%";
+      setEval(null);
       return;
     }
     const fen = cur.fen;
@@ -409,7 +421,7 @@ export async function analysisView(root, parts, params, ctx) {
       return;
     }
     const best = h.best[0];
-    $("an-eval").style.width = `${best.wp_white * 100}%`;
+    setEval(best.wp_white);
     const lines = h.best.map((b, i) => `<div class="an-eline">
         <button class="an-score" data-i="${i}" data-k="0" title="Play ${esc(b.san)}">${esc(whiteScore(b.score, turn))}</button>
         <div class="an-pv">${pvHtml(b.line || [b.san], cur.ply, i)}</div></div>`).join("");
@@ -537,7 +549,7 @@ export async function analysisView(root, parts, params, ctx) {
     const b = e.target.closest("[data-del]");
     if (!b) return;
     const id = +b.dataset.del;
-    if (!confirm("Delete this analysis? Lines you already train from it are kept.")) return;
+    if (!await ctx.askInline(b, "Delete this analysis? Lines you train from it stay.")) return;
     try {
       await api(`/api/analyses/${id}`, { method: "DELETE" });
       if (A && A.id === id) { A.id = null; A.lines = []; renderLines(); history.replaceState(null, "", "#/analysis"); markDirty(); }

@@ -60,13 +60,13 @@
   <div class="filters" id="filters">
     <span>Showing</span>
     <select data-f="color" aria-label="Colour"><option value="">games with either colour</option><option value="w">games as White</option><option value="b">games as Black</option></select>
-    <select data-f="tc" aria-label="Speed"><option value="">at any speed</option><option value="bullet">in bullet</option><option value="blitz">in blitz</option><option value="rapid">in rapid</option><option value="classical">in classical</option><option value="daily">in daily chess</option><option value="otb">over the board</option><option value="local">against Pawn</option></select>
+    <select data-f="tc" aria-label="Speed"><option value="">at any speed</option><option value="bullet">in bullet</option><option value="blitz">in blitz</option><option value="rapid">in rapid</option><option value="classical">in classical</option><option value="daily">in daily chess</option><option value="otb">over the board</option><option value="local">in games played here</option></select>
     <select data-f="days" aria-label="Period"><option value="">from all time</option><option value="30">from the last 30 days</option><option value="90">from the last 90 days</option><option value="365">from the last year</option></select>
     <select data-f="platform" aria-label="Site"><option value="">on every site</option><option value="lichess">on Lichess</option><option value="chesscom">on Chess.com</option><option value="chessup">on ChessUp</option><option value="local">played here</option></select>
   </div>
   <div id="view"></div>
 </main>
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>

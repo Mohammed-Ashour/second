@@ -1,7 +1,8 @@
 /* Analysis board (analysis.js). Builds on style.css; everything here is scoped with an- */
 
 .an-head .sub { margin-bottom: 14px; }
-.an-load { margin: 0 0 22px; max-width: 760px; }
+/* loading sits at the top of the side panel, so it never pushes the board down */
+.an-load { margin: 0; }
 .an-load > summary { cursor: pointer; color: var(--link); font-weight: 500; padding: 2px 0 8px; width: max-content; }
 .an-load[open] > summary { color: var(--ink); }
 .an-gap { margin-top: 10px; }
@@ -12,6 +13,9 @@
 .an-nowrap { white-space: nowrap; }
 
 .an-boardcol { min-width: 0; }
+.an-evalrow { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.an-evalrow .evalbar { flex: 1; margin: 0; }
+.an-evalval { min-width: 9ch; text-align: right; font-variant-numeric: tabular-nums; }
 .an-nav { margin-top: 10px; }
 .an-nav button { min-width: 44px; font-size: 17px; line-height: 1.2; }
 .an-nav #an-flip { font-size: 15px; }
