@@ -1,4 +1,4 @@
-import { Board, miniBoard, DRAW } from "./board.js";
+import { Board, miniBoard, DRAW, material, parseFen } from "./board.js";
 import { updateWorkspace } from "./workspace.js";
 import { evalGraph, lineChart, stackedBars, wdl } from "./charts.js";
 import * as Bots from "./bots.js";
@@ -706,72 +706,125 @@ function revealCurrentMove(list) {
 }
 
 // ------------------------------------------------------------------ play
+// One screen, two states. Setup: the opponent strip (bots, your bots, Create a bot, the engines) and a sentence with
+// the rest ("against Kowalski · you play White · blunder check off") plus New game. In a game the strip folds away
+// (the opponent in the sentence opens it again) and the side panel holds the opponent, its latest line, your reply box,
+// the moves with what was said next to them, and one toolbar: Hint, Take back, Flip, Resign.
+const PLAY_ICONS = {
+  hint: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.9.7 1.6 1.6 1.6 2.7V17h4v-.5c0-1.1.7-2 1.6-2.7A6 6 0 0 0 12 3Z",
+  undo: "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+  flip: "M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4",
+  resign: "M5 21V4m0 0h12l-2.5 4.5L17 13H5",
+};
+const playIcon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${PLAY_ICONS[name]}"/></svg>`;
+const PAWN_LEVELS = { beginner: "Beginner", casual: "Casual", club: "Club", strong: "Strong", max: "Max" };
+// The two engines, as opponents next to the bots. "Pawn" alone reads as the chess piece, so the UI says "Pawn engine".
+const ENGINES = {
+  pawn: { name: "Pawn engine", title: "Second's own engine", record: "pawn",
+    about: "A 1-million-parameter model that plays by instinct, without searching. At Max it also looks two moves ahead." },
+  sf: { name: "Stockfish", title: "The classic engine, at your depth", record: "stockfish",
+    about: "Depth is how far ahead it looks: 1–4 sees only short tactics, 8–12 is strong, 16 and up is far beyond any human." },
+};
+
 routes.play = async (_, params) => {
   const saved = JSON.parse(localStorage.getItem("play") || "null");
   const fresh = params.fen ? { start_fen: params.fen, moves: [], color: params.color || "w", level: params.level || saved?.level || "club", over: false } : null;
-  let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: "club", over: false };
+  // No game yet: start on the bots (the first one until you pick another), not on an engine.
+  let g = fresh || saved || { start_fen: null, moves: [], color: "w", level: `bot:${localStorage.getItem("play-bot") || ""}`, over: false };
   g.chat ||= [];
   g.gid ||= Date.now();
-  $view.innerHTML = `<h1>Play</h1><p class="sub">Play Pawn, a 1-million-parameter model that plays by instinct without searching (at "Max" it also looks two moves ahead), Stockfish at the depth you choose (1–4 sees only short tactics, 8–12 is strong, 16 and up is far beyond any human), or one of the bots: characters with their own style who talk while they play.</p>
-    <div class="boardpage"><div><div class="evalbar" title="White's winning chances according to Stockfish"><i id="p-eval"></i></div><div id="pboard"></div></div>
-    <div class="card">
-      <div class="row" style="margin-bottom:12px">
-        <label class="small">Opponent <select id="p-opp"><option value="pawn">Pawn</option><option value="sf">Stockfish</option><option value="bot">Bots</option></select></label>
-        <label class="small" id="p-level-l">Level <select id="p-level">
-          <option value="beginner">Beginner</option><option value="casual">Casual</option><option value="club">Club</option>
-          <option value="strong">Strong (pure Pawn)</option><option value="max">Max (Pawn + lookahead)</option></select></label>
-        <label class="small" id="p-depth-l" title="How many moves ahead Stockfish searches (half-moves)">Depth <select id="p-depth">
-          ${[1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20].map((d) => `<option value="${d}">${d}</option>`).join("")}</select></label>
-        <label class="small" title="Stop and check before your move is played">Blunder check <select id="p-check">
-          <option value="off">Off</option><option value="ask">Ask me to check every move</option><option value="warn">Warn me before a blunder</option></select></label>
+  const colorPref = fresh ? fresh.color : localStorage.getItem("play-color") || g.color || "w";
+  $view.innerHTML = `<header class="play-head">
+      <h1>Play</h1>
+      <p class="play-setup" id="p-setup">
+        <span class="ps-part">against <button type="button" class="ps-opt" id="p-opp" aria-expanded="false" aria-controls="p-strip"><span id="p-opp-name">…</span><svg class="ps-chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span id="p-level-l" hidden> at <select class="ps-opt" id="p-level" aria-label="Pawn engine's level">
+          ${Object.entries(PAWN_LEVELS).map(([k, v]) => `<option value="${k}">${v}${k === "strong" ? " (pure instinct)" : k === "max" ? " (looks ahead)" : ""}</option>`).join("")}</select></span><span id="p-depth-l" hidden> at depth <select class="ps-opt" id="p-depth" aria-label="Stockfish depth" title="How many moves ahead Stockfish searches (half-moves)">
+          ${[1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20].map((d) => `<option value="${d}">${d}</option>`).join("")}</select></span></span>
+        <span class="ps-sep" aria-hidden="true">·</span>
+        <span class="ps-part">you play <select class="ps-opt" id="p-color" aria-label="Your colour"><option value="w">White</option><option value="b">Black</option><option value="r">a random colour</option></select></span>
+        <span class="ps-sep" aria-hidden="true">·</span>
+        <span class="ps-part" title="Stop and check before your move is played">blunder check <select class="ps-opt" id="p-check" aria-label="Blunder check">
+          <option value="off">off</option><option value="ask">on every move</option><option value="warn">before a blunder</option></select></span>
+      </p>
+      <div class="play-start">
+        <details class="play-fen" id="p-fen-d"><summary>From a position…</summary>
+          <label class="play-fen-pop"><span class="small">Start from this position (FEN). Empty starts from the beginning.</span><input id="p-fen" placeholder="rnbqkbnr/pppppppp/8/… w KQkq - 0 1" autocomplete="off" spellcheck="false"></label></details>
+        <button class="primary" id="p-new">New game</button>
       </div>
-      <details class="bot-pick" id="p-bots" hidden><summary id="p-bots-sum">Choose a bot</summary><div id="p-bots-grid"><p class="small">Loading the bots…</p></div></details>
-      <div class="row" style="margin-bottom:12px">
-        <button id="p-white">New game as White</button><button id="p-black">New game as Black</button>
+    </header>
+    <div class="play-strip" id="p-strip" role="group" aria-label="Choose your opponent" hidden><div class="ps-list" id="p-bots-grid">${'<span class="bot-card skel" aria-hidden="true"></span>'.repeat(5)}</div></div>
+    <div class="boardpage play-page">
+      <div class="play-board">
+        <div class="player" id="p-top"></div>
+        <div id="pboard"></div>
+        <div class="player" id="p-bottom"></div>
+        <div class="evalrow pending" id="p-evalrow" title="Winning chances according to Stockfish (or the Pawn engine when Stockfish isn't installed)">
+          <div class="evalbar" role="meter" aria-label="White's winning chances" aria-valuemin="0" aria-valuemax="100" id="p-evalbar"><i id="p-eval"></i></div>
+          <span class="eval-v" id="p-eval-v"></span>
+        </div>
       </div>
-      <div class="row" style="margin-bottom:12px">
-        <input id="p-fen" placeholder="Start from FEN (optional)" style="flex:1;min-width:200px">
-      </div>
-      <div id="p-status" style="font-weight:600;min-height:22px"></div>
-      <div class="movelist" id="p-moves"></div>
-      <div class="row" style="margin-top:10px">
-        <button id="p-hint">Hint</button><button id="p-undo">Take back</button><button id="p-flip">Flip</button><button id="p-resign">Resign</button>
-      </div>
-      <div id="p-confirm"></div>
-      <div id="p-hints" class="small" style="margin-top:8px"></div>
-      <div id="p-chat"></div>
-    </div></div>`;
+      <section class="play-panel" id="p-panel" aria-label="This game">
+        <header class="pp-head" id="p-head"></header>
+        <div class="pp-say" id="p-say" hidden>
+          <p class="bot-balloon" id="bc-balloon" aria-live="polite"></p>
+          <div class="bot-typing small" id="bc-typing" hidden></div>
+        </div>
+        <form class="bot-input" id="bc-form" hidden><input id="bc-in" maxlength="500" autocomplete="off"><button id="bc-send">Send</button></form>
+        <div class="pp-status"><span id="p-status" role="status"></span></div>
+        <div id="p-confirm"></div>
+        <div id="p-hints" class="small"></div>
+        <div class="pp-moves" id="p-moves-wrap" tabindex="-1">
+          <table class="play-moves"><caption class="sr-only">Moves, and what was said at the board</caption>
+            <thead><tr><th scope="col" class="n"><span class="sr-only">Move number</span></th><th scope="col">White</th><th scope="col">Black</th><th scope="col" class="said-h">Said</th></tr></thead>
+            <tbody id="p-moves"></tbody></table>
+        </div>
+        <div class="pp-tools" id="p-tools" role="toolbar" aria-label="Game controls">
+          <button type="button" id="p-hint">${playIcon("hint")}<span>Hint</span></button>
+          <button type="button" id="p-undo">${playIcon("undo")}<span>Take back</span></button>
+          <button type="button" id="p-flip" title="Flip the board (F)">${playIcon("flip")}<span>Flip</span></button>
+          <button type="button" id="p-resign">${playIcon("resign")}<span>Resign</span></button>
+          <div class="pp-resign-ask" id="p-resign-ask" role="group" aria-label="Resign this game?" hidden>
+            <span>Resign this game?</span><button type="button" class="danger" id="p-resign-yes">Yes, resign</button><button type="button" class="ghost" id="p-resign-no">Keep playing</button>
+          </div>
+        </div>
+      </section>
+    </div>`;
   const levelSel = document.getElementById("p-level");
-  const oppSel = document.getElementById("p-opp");
   const depthSel = document.getElementById("p-depth");
+  const colorSel = document.getElementById("p-color");
+  const strip = document.getElementById("p-strip");
+  const panel = document.getElementById("p-panel");
   // g.level is a Pawn level ("club"), "sf:<depth>" for Stockfish or "bot:<id>" for a bot.
   const isSf = (lv) => String(lv).startsWith("sf:");
   const isBot = (lv) => String(lv).startsWith("bot:");
-  let botList = [], botChat = null; // from /api/bots, once it answers
-  let botId = isBot(g.level) ? g.level.slice(4) : localStorage.getItem("play-bot") || "";
+  let botList = [], botChat = null, engineRecords = {}; // from /api/bots, once it answers
+  let opp = isSf(g.level) ? "sf" : isBot(g.level) ? "bot" : "pawn";
+  let botId = isBot(g.level) && g.level.length > 4 ? g.level.slice(4) : localStorage.getItem("play-bot") || "";
   const botOf = (lv) => (isBot(lv) ? botList.find((b) => b.id === lv.slice(4)) || null : null);
   const botName = (lv) => botOf(lv)?.name || "The bot";
+  const engineOf = (lv) => (isSf(lv) ? "sf" : isBot(lv) ? null : "pawn");
+  const shortName = (lv) => (isBot(lv) ? botName(lv) : ENGINES[engineOf(lv)].name);
   const opponentName = (lv) => (isSf(lv) ? `Stockfish at depth ${lv.slice(3)}`
-    : isBot(lv) ? `${botName(lv)}, a bot${botOf(lv) ? ` rated about ${botOf(lv).rating}` : ""}` : `Pawn (level ${lv})`);
-  function showLevel() {
-    document.getElementById("p-level-l").hidden = oppSel.value !== "pawn";
-    document.getElementById("p-depth-l").hidden = oppSel.value !== "sf";
-    document.getElementById("p-bots").hidden = oppSel.value !== "bot";
-  }
-  const chosenLevel = () => (oppSel.value === "sf" ? `sf:${depthSel.value}` : oppSel.value === "bot" ? `bot:${botId || botList[0]?.id || ""}` : levelSel.value);
-  oppSel.value = isSf(g.level) ? "sf" : isBot(g.level) ? "bot" : "pawn";
+    : isBot(lv) ? `${botName(lv)}, a bot${botOf(lv) ? ` rated about ${botOf(lv).rating}` : ""}` : `Pawn, Second's own engine (level ${lv})`);
+  const chosenLevel = () => (opp === "sf" ? `sf:${depthSel.value}` : opp === "bot" ? `bot:${botId || botList[0]?.id || ""}` : levelSel.value);
   levelSel.value = isSf(g.level) || isBot(g.level) ? localStorage.getItem("play-pawn-level") || "club" : g.level;
+  if (!levelSel.value) levelSel.value = "club";
   depthSel.value = isSf(g.level) ? g.level.slice(3) : localStorage.getItem("play-sf-depth") || "4";
   if (!depthSel.value) depthSel.value = "4";
-  showLevel();
+  colorSel.value = ["w", "b", "r"].includes(colorPref) ? colorPref : "w";
+  colorSel.onchange = () => localStorage.setItem("play-color", colorSel.value);
   const checkSel = document.getElementById("p-check");
   checkSel.value = localStorage.getItem("bcheck") || "off";
   checkSel.onchange = () => localStorage.setItem("bcheck", checkSel.value);
   let state = null;
   let busy = false;
-  const board = new Board(document.getElementById("pboard"), { orientation: g.color, onMove: (uci) => userMove(uci) });
+  // The board draws its own material rows unless told not to; here the player strips carry them.
+  const board = new Board(document.getElementById("pboard"), { orientation: g.color, material: false, onMove: (uci) => userMove(uci) });
+  // Before the server answers: the position as it was last time (or the start), never an empty board.
+  board.set({ fen: g.fen || g.start_fen || START, legal: [], movable: null, last: g.moves[g.moves.length - 1] || null, arrows: [] });
   const save = () => localStorage.setItem("play", JSON.stringify(g));
   let view = null; // { ply, fen } while looking at an earlier move; null = the live game
+  const inGame = () => g.moves.length > 0 && !g.over;
   setTeacher(() => {
     if (!state) return null;
     const n = view ? view.ply : state.san.length;
@@ -793,34 +846,191 @@ routes.play = async (_, params) => {
     };
   });
 
+  // ---- the setup sentence and the opponent strip
+  function setStrip(open) {
+    strip.hidden = !open;
+    document.getElementById("p-opp").setAttribute("aria-expanded", String(open));
+  }
+  function renderSetup() {
+    document.getElementById("p-opp-name").textContent = opp === "bot" ? (botList.find((b) => b.id === botId)?.name || (botList.length ? "a bot" : "…")) : ENGINES[opp].name;
+    document.getElementById("p-level-l").hidden = opp !== "pawn";
+    document.getElementById("p-depth-l").hidden = opp !== "sf";
+  }
+  // Bring the chosen card into the middle of the strip (sideways only: the page itself doesn't move).
+  function revealChosen() {
+    const list = strip.querySelector(".bot-grid"), card = strip.querySelector('.bot-card[aria-pressed="true"]');
+    if (!list || !card || strip.hidden) return;
+    const cardBox = card.getBoundingClientRect(), listBox = list.getBoundingClientRect();
+    list.scrollLeft += cardBox.left - listBox.left - (listBox.width - cardBox.width) / 2;
+  }
+  document.getElementById("p-opp").onclick = () => {
+    setStrip(strip.hidden);
+    revealChosen();
+  };
+
+  function engineCards() {
+    return Object.entries(ENGINES).map(([key, e]) => Bots.engineCard({ key, ...e,
+      rating: key === "sf" ? `depth ${depthSel.value}` : PAWN_LEVELS[levelSel.value] || "", record: engineRecords[e.record] || null }, opp === key, esc)).join("");
+  }
+  function renderPicker() {
+    const grid = document.getElementById("p-bots-grid");
+    if (!grid || botChat === null) return;
+    grid.innerHTML = Bots.picker(botList, opp === "bot" ? botId : null, esc, engineCards());
+  }
+  strip.addEventListener("click", (e) => {
+    const more = e.target.closest(".bot-more");
+    if (more) {
+      const bot = botList.find((b) => b.id === more.dataset.more);
+      if (bot) Bots.cardMenu(more, bot, { api, esc, toast, onDeleted: botDeleted });
+      return;
+    }
+    const card = e.target.closest(".bot-card");
+    if (!card || card.classList.contains("skel")) return;
+    if (card.dataset.opp) opp = card.dataset.opp;
+    else {
+      opp = "bot";
+      botId = card.dataset.bot;
+      localStorage.setItem("play-bot", botId);
+    }
+    changeLevel();
+    if (inGame()) setStrip(false); // mid-game: a new opponent applies from its next move
+  });
+  Bots.dropBrokenPortraits(strip);
+  Bots.dropBrokenPortraits(panel);
+  Bots.dropBrokenPortraits(document.getElementById("p-top"));
+  Bots.dropBrokenPortraits(document.getElementById("p-bottom"));
+  // Your record against a bot, fetched again after a game against it is saved. Engines come with /api/bots.
+  async function refreshRecord(level) {
+    try {
+      if (isBot(level)) {
+        const r = await api(`/api/bots/${encodeURIComponent(level.slice(4))}/record`);
+        const bot = botList.find((b) => b.id === r.bot);
+        if (bot) bot.record = r.record;
+      } else engineRecords = (await api("/api/bots")).engines || engineRecords;
+      renderPicker();
+      renderPanel();
+    } catch { /* the record shows up next time */ }
+  }
+  function botDeleted(id) {
+    botList = botList.filter((b) => b.id !== id);
+    if (botId === id) {
+      botId = botList[0]?.id || "";
+      localStorage.setItem("play-bot", botId);
+      if (opp === "bot") changeLevel();
+    }
+    renderPicker();
+  }
+
+  // ---- the player strips: who sits on each side, what they've captured, whose move it is
+  function playerHTML(color, fen) {
+    const m = material(parseFen(fen).map);
+    const enemy = color === "w" ? "b" : "w";
+    const names = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen" };
+    const took = ["p", "n", "b", "r", "q"].filter((t) => m.took[color][t]);
+    const caps = took.map((t) => `<span class="mat-group">${`<img src="/static/pieces/${enemy}${t.toUpperCase()}.svg" alt="">`.repeat(m.took[color][t])}</span>`).join("");
+    const lead = color === "w" ? m.diff : -m.diff;
+    const side = color === "w" ? "White" : "Black";
+    const capText = took.map((t) => `${m.took[color][t]} ${names[t]}${m.took[color][t] > 1 ? "s" : ""}`).join(", ");
+    const mine = color === g.color;
+    const bot = mine ? null : botOf(g.level);
+    const av = mine ? `<span class="pl-side ${color}" aria-hidden="true"></span>`
+      : bot ? Bots.avatar(bot, esc, 28) : Bots.engineAvatar(engineOf(g.level), 28);
+    const name = mine ? "You" : shortName(g.level);
+    const rating = !mine && bot ? `<span class="pl-rating" title="Approximate rating">${bot.rating}</span>` : "";
+    const live = state && !state.over && !g.over && !view;
+    const chip = live && state.turn === color ? (mine ? `<span class="turn-chip">Your move</span>` : `<span class="pl-thinking">thinking…</span>`) : "";
+    return `${av}<b class="pl-name">${esc(name)}</b>${rating}<span class="pl-color">${side}</span>
+      <span class="pl-caps" title="${side} has captured ${capText || "nothing"}${lead > 0 ? `, and is ${lead} up` : ""}">${caps}${lead > 0 ? `<span class="mat-lead">+${lead}</span>` : ""}</span>${chip}`;
+  }
+  function renderPlayers(fen) {
+    const top = board.orientation === "w" ? "b" : "w";
+    document.getElementById("p-top").innerHTML = playerHTML(top, fen);
+    document.getElementById("p-bottom").innerHTML = playerHTML(board.orientation, fen);
+  }
+  function renderEval(s) {
+    const w = s.sf_wp_white ?? s.pawn_wp_white;
+    const row = document.getElementById("p-evalrow");
+    if (w == null) return;
+    row.classList.remove("pending");
+    const p = Math.round(w * 100);
+    document.getElementById("p-eval").style.width = `${p}%`;
+    const bar = document.getElementById("p-evalbar");
+    bar.setAttribute("aria-valuenow", String(p));
+    const text = Math.abs(p - 50) <= 2 ? "About even" : p > 50 ? `White ${p}%` : `Black ${100 - p}%`;
+    bar.setAttribute("aria-valuetext", `${text} (White's winning chances ${p}%)`);
+    document.getElementById("p-eval-v").textContent = text;
+  }
+
+  // ---- the moves, with what was said logged next to the move it was said on
+  function renderMoves() {
+    const ml = document.getElementById("p-moves");
+    const startBlack = (g.start_fen || START).split(" ")[1] === "b";
+    const startNo = +((g.start_fen || START).split(" ")[5] || 1);
+    const sanList = state ? state.san : [];
+    const sans = startBlack ? ["…", ...sanList] : sanList;
+    const off = startBlack ? 1 : 0; // sans[i] is the move after ply i - off + 1
+    const rows = Math.max(Math.ceil(sans.length / 2), g.chat.length ? 1 : 0);
+    // A line said after ply p sits on the row of move p (p = 0, before any move, on the first row).
+    const said = Array.from({ length: rows }, () => []);
+    const bot = botOf(g.level);
+    for (const m of g.chat) {
+      const p = Number.isInteger(m.ply) ? m.ply : 0;
+      const r = p ? Math.floor((p - 1 + off) / 2) : 0;
+      said[Math.min(Math.max(r, 0), rows - 1)]?.push(m);
+    }
+    const cell = (i) => (i >= sans.length ? `<td></td>` : sans[i] === "…" ? `<td class="mv-dots">…</td>`
+      : `<td><button type="button" class="mv" data-ply="${i - off + 1}">${san(sans[i])}</button></td>`);
+    const line = (m) => `<div class="said ${m.who === "you" ? "you" : "bot"}"><span class="said-who">${m.who === "you" ? "You" : esc(bot?.name || "Bot")}</span><span class="bot-msg ${m.who === "you" ? "you" : "bot"}">${esc(m.text)}</span></div>`;
+    let html = "";
+    for (let r = 0; r < rows; r++) {
+      html += `<tr><th scope="row" class="n">${startNo + r}</th>${cell(2 * r)}${cell(2 * r + 1)}<td class="said-c">${said[r].map(line).join("")}</td></tr>`;
+    }
+    ml.innerHTML = html || `<tr class="empty-row"><td colspan="4">${g.moves.length ? "" : opp === "bot" || isBot(g.level)
+      ? "Press New game to start. What you and the bot say shows up here, next to the move it was said on." : "Press New game to start. Your moves show up here."}</td></tr>`;
+    panel.classList.toggle("has-said", g.chat.length > 0);
+    markPly(view ? view.ply : state ? state.moves.length : 0);
+    const wrap = document.getElementById("p-moves-wrap");
+    if (view) revealCurrentMove(wrap);
+    else wrap.scrollTop = wrap.scrollHeight;
+  }
+
+  function markPly(ply) {
+    document.querySelectorAll("#p-moves .mv[data-ply]").forEach((el) => {
+      const cur = +el.dataset.ply === ply;
+      el.classList.toggle("cur", cur);
+      if (cur) el.setAttribute("aria-current", "step"); else el.removeAttribute("aria-current");
+    });
+  }
+
+  function renderTools() {
+    const live = !!state && !state.over && !g.over;
+    document.getElementById("p-hint").disabled = !live;
+    document.getElementById("p-resign").disabled = !live || !g.moves.length;
+    document.getElementById("p-undo").disabled = !g.moves.length || (g.over && !!g.savedId);
+    if (!live) askResign(false);
+  }
+
   function render(s) {
     state = s;
     view = null;
     g.moves = s.moves;
+    g.fen = s.fen;
     save();
     board.set({ fen: s.fen, legal: s.over || busy ? [] : s.legal, movable: s.over ? null : g.color, last: s.moves[s.moves.length - 1] || null, arrows: [] });
     board.setCheck(s.check);
-    document.getElementById("p-eval").style.width = `${(s.sf_wp_white ?? s.pawn_wp_white) * 100}%`;
-    const ml = document.getElementById("p-moves");
-    const startBlack = (g.start_fen || START).split(" ")[1] === "b";
-    const startNo = +((g.start_fen || START).split(" ")[5] || 1);
-    let html = "";
-    const sans = startBlack ? ["…", ...s.san] : s.san;
-    const off = startBlack ? 1 : 0; // sans[i] is the move after ply i - off + 1
-    const cell = (i) => (i >= sans.length ? `<span class="mv"></span>` : sans[i] === "…" ? `<span class="mv">…</span>`
-      : `<span class="mv" data-ply="${i - off + 1}">${san(sans[i])}</span>`);
-    for (let i = 0; i < sans.length; i += 2) html += `<span class="no">${startNo + i / 2}</span>${cell(i)}${cell(i + 1)}`;
-    ml.innerHTML = html;
-    ml.scrollTop = ml.scrollHeight;
-    markPly(s.moves.length);
-    let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : `${isSf(g.level) ? "Stockfish" : isBot(g.level) ? botName(g.level) : "Pawn"} is thinking…`;
+    renderEval(s);
+    renderPlayers(s.fen);
+    renderMoves();
+    let status = s.over ? `Game over: ${s.result} (${s.reason})` : s.turn === g.color ? "Your move" : `${shortName(g.level)} is thinking…`;
     if (g.over && !s.over) status = `Game over: ${g.overText || "resigned"}`;
     document.getElementById("p-status").textContent = status;
+    if (g.over && g.savedId) addReviewLink();
+    renderTools();
     if (s.over && !g.over) finish(s.result);
   }
-
-  function markPly(ply) {
-    document.querySelectorAll("#p-moves .mv[data-ply]").forEach((el) => el.classList.toggle("cur", +el.dataset.ply === ply));
+  function addReviewLink() {
+    const st = document.getElementById("p-status");
+    if (!st.querySelector("a")) st.insertAdjacentHTML("beforeend", `. <a href="#/game/${encodeURIComponent(g.savedId)}">Review this game</a>`);
   }
 
   // Look at an earlier position (read-only). The last move returns to the game.
@@ -841,9 +1051,10 @@ routes.play = async (_, params) => {
     view = { ply, fen: s.fen };
     board.set({ fen: s.fen, legal: [], movable: null, last: ply ? state.moves[ply - 1] : null, arrows: [] });
     board.setCheck(s.check);
-    document.getElementById("p-eval").style.width = `${(s.sf_wp_white ?? s.pawn_wp_white) * 100}%`;
+    renderEval(s);
+    renderPlayers(s.fen);
     markPly(ply);
-    revealCurrentMove(document.getElementById("p-moves"));
+    revealCurrentMove(document.getElementById("p-moves-wrap"));
     document.getElementById("p-status").innerHTML = `Looking at an earlier move. <a href="#" id="p-live">Back to the game</a> <span class="small">(← → to step)</span>`;
     document.getElementById("p-live").onclick = (e) => { e.preventDefault(); goPly(state.moves.length); };
   }
@@ -851,14 +1062,19 @@ routes.play = async (_, params) => {
     const m = e.target.closest(".mv[data-ply]");
     if (m) goPly(+m.dataset.ply);
   };
+  const flip = () => {
+    board.flip();
+    renderPlayers(view ? view.fen : state?.fen || g.fen || g.start_fen || START);
+  };
   const key = (e) => {
     if (!state || e.target.closest("input, textarea, select")) return;
+    if (e.key === "Escape" && !document.getElementById("p-resign-ask").hidden) { askResign(false); e.preventDefault(); return; }
     const cur = view ? view.ply : state.moves.length;
     if (e.key === "ArrowLeft") goPly(cur - 1);
     else if (e.key === "ArrowRight") goPly(cur + 1);
     else if (e.key === "Home") goPly(0);
     else if (e.key === "End") goPly(state.moves.length);
-    else if (e.key.toLowerCase() === "f") board.flip();
+    else if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) flip();
     else return;
     e.preventDefault();
   };
@@ -870,24 +1086,28 @@ routes.play = async (_, params) => {
     g.overText = text;
     g.result = result;
     save();
+    renderTools();
+    renderPlayers(state.fen);
     const game = g;
     try {
       const r = await post("/api/play/save", { start_fen: g.start_fen, moves: g.moves, color: g.color, level: g.level, result });
       if (r.saved && g === game) {
         g.savedId = r.id;
         save();
-        document.getElementById("p-status").innerHTML += `. <a href="#/game/${encodeURIComponent(r.id)}">review this game</a>`;
+        addReviewLink();
+        renderTools();
       }
     } catch (e) { toast(e.message); }
     // After the save, so the bot's last word and your record both count this game.
-    if (isBot(game.level)) {
-      if (g === game) botSay(Bots.endEvent(result, game.color, text === "you resigned"), null, result);
-      refreshRecord(game.level.slice(4));
-    }
+    if (isBot(game.level) && g === game) botSay(Bots.endEvent(result, game.color, text === "you resigned"), null, result);
+    refreshRecord(game.level);
   }
 
   async function sync(engine) {
     busy = engine;
+    if (engine && state) {
+      document.getElementById("p-status").textContent = `${shortName(g.level)} is thinking…`;
+    }
     const s = await post("/api/play", { start_fen: g.start_fen, moves: g.moves, level: g.level, engine_move: engine, evaluate: true });
     busy = false;
     render(s);
@@ -948,106 +1168,91 @@ routes.play = async (_, params) => {
   }
 
   async function newGame(color) {
+    if (color === "r") color = Math.random() < 0.5 ? "w" : "b";
     const fen = document.getElementById("p-fen").value.trim() || null;
     g = { start_fen: fen, moves: [], color, level: chosenLevel(), over: false, chat: [], gid: Date.now(), botMoves: 0, lastAuto: -9 };
     board.setOrientation(color);
-    renderChat();
-    if (isBot(g.level)) {
-      document.getElementById("p-bots").open = false;
-      botSay("greet");
-    }
+    askResign(false);
+    document.getElementById("p-hints").textContent = "";
+    document.getElementById("p-confirm").innerHTML = "";
+    setStrip(false);
+    renderPanel();
+    if (isBot(g.level)) botSay("greet");
     try {
       await sync(false);
       if (state.turn !== color && !state.over) await sync(true);
     } catch (e) { toast(e.message); }
   }
 
-  // ---- bots: the picker, the chat panel and when the bot speaks (see bots.js)
+  // ---- the side panel: the opponent, its latest line in a balloon, and your reply box (bots only)
   let chatPending = 0;
-  function renderPicker() {
-    const grid = document.getElementById("p-bots-grid");
-    if (!grid) return;
-    if (botChat === null) return;
-    grid.innerHTML = Bots.picker(botList, botId, esc);
-    const b = botList.find((x) => x.id === botId);
-    document.getElementById("p-bots-sum").innerHTML = b ? `Playing ${esc(b.name)} <span class="small">(about ${b.rating}) · change</span>` : "Choose a bot";
-  }
-  document.getElementById("p-bots").addEventListener("click", (e) => {
-    const more = e.target.closest(".bot-more");
-    if (more) {
-      const bot = botList.find((b) => b.id === more.dataset.more);
-      if (bot) Bots.cardMenu(more, bot, { api, esc, toast, onDeleted: botDeleted });
+  function renderPanel() {
+    const bot = botOf(g.level);
+    const eng = bot ? null : engineOf(g.level);
+    const head = document.getElementById("p-head");
+    if (!bot && !eng) { // a bot, before /api/bots says which: a quiet placeholder, no layout jump
+      head.dataset.who = "";
+      head.className = "pp-head";
+      head.innerHTML = `${Bots.engineAvatar(null, 64)}<div class="pp-who"><b class="skel-text">Loading…</b><span class="bot-chat-rec" id="bc-record"></span></div>`;
+      document.getElementById("p-say").hidden = document.getElementById("bc-form").hidden = true;
+      renderMoves();
       return;
     }
-    const card = e.target.closest(".bot-card");
-    if (!card) return;
-    botId = card.dataset.bot;
-    localStorage.setItem("play-bot", botId);
-    renderPicker();
-    changeLevel();
-  });
-  Bots.dropBrokenPortraits(document.getElementById("p-bots"));
-  Bots.dropBrokenPortraits(document.getElementById("p-chat"));
-  // Your record against a bot, fetched again after a game against it is saved.
-  async function refreshRecord(id) {
-    try {
-      const r = await api(`/api/bots/${encodeURIComponent(id)}/record`);
-      const bot = botList.find((b) => b.id === r.bot);
-      if (!bot) return;
-      bot.record = r.record;
-      renderPicker();
-      renderChat();
-    } catch { /* the record shows up next time */ }
-  }
-  function botDeleted(id) {
-    botList = botList.filter((b) => b.id !== id);
-    if (botId === id) {
-      botId = botList[0]?.id || "";
-      localStorage.setItem("play-bot", botId);
-      if (oppSel.value === "bot") changeLevel();
-    }
-    renderPicker();
-  }
-
-  function renderChat() {
-    const box = document.getElementById("p-chat");
-    if (!box) return;
-    const bot = botOf(g.level);
-    if (!bot) { box.innerHTML = ""; delete box.dataset.bot; return; }
-    if (box.dataset.bot !== bot.id) {
-      box.dataset.bot = bot.id;
-      box.innerHTML = Bots.chatPanel(bot, esc);
+    panel.classList.toggle("bot-chat", !!bot);
+    panel.style.setProperty("--bot", bot ? bot.color : "var(--accent)");
+    panel.setAttribute("aria-label", bot ? `Chat with ${bot.name}` : "This game");
+    head.className = bot ? "pp-head bot-chat-head" : "pp-head";
+    const rec = bot ? bot.record : engineRecords[ENGINES[eng].record];
+    const name = bot ? bot.name : ENGINES[eng].name;
+    if (head.dataset.who !== (bot ? `bot:${bot.id}` : eng)) {
+      head.dataset.who = bot ? `bot:${bot.id}` : eng;
+      head.innerHTML = `${bot ? Bots.avatar(bot, esc, 64) : Bots.engineAvatar(eng, 64)}
+        <div class="pp-who"><b>${esc(name)}</b>
+          <span class="pp-title">${bot ? `${esc(bot.title)}${bot.title ? " · " : ""}about ${bot.rating}` : esc(ENGINES[eng].title)}</span>
+          <span class="pp-about">${esc(bot ? bot.tagline : ENGINES[eng].about)}</span>
+          <span class="bot-chat-rec" id="bc-record"></span></div>
+        ${bot ? `<span class="bot-offline small" id="bc-offline" hidden>offline lines</span>` : ""}`;
       const input = document.getElementById("bc-in");
-      document.getElementById("bc-form").onsubmit = (e) => {
-        e.preventDefault();
-        const text = input.value.trim();
-        if (!text || chatPending) return;
-        input.value = "";
-        botSay("chat", text);
-      };
+      input.placeholder = bot ? `Say something to ${bot.name}…` : "";
+      input.setAttribute("aria-label", bot ? `Message to ${bot.name}` : "Message");
     }
-    const rec = document.getElementById("bc-record");
-    rec.textContent = bot.record ? Bots.recordLine(bot.record, bot.name) : "";
-    rec.title = bot.record ? Bots.recordTitle(bot.record) : "";
-    const msgs = document.getElementById("bc-msgs");
-    msgs.innerHTML = Bots.bubbles(g.chat || [], esc);
-    msgs.scrollTop = msgs.scrollHeight;
-    const typing = document.getElementById("bc-typing");
-    typing.hidden = !chatPending;
-    typing.textContent = `${bot.name} is typing…`;
-    document.getElementById("bc-in").disabled = document.getElementById("bc-send").disabled = chatPending > 0;
-    const offline = document.getElementById("bc-offline");
-    const last = [...(g.chat || [])].reverse().find((m) => m.who === "bot");
-    offline.hidden = last ? last.source !== "canned" : !botChat || botChat.llm;
-    offline.title = (last?.note || botChat?.reason || "The bot is using its own lines: no chat model is available.");
+    const recEl = document.getElementById("bc-record");
+    recEl.textContent = rec ? Bots.recordLine(rec, name) : "";
+    recEl.title = rec ? Bots.recordTitle(rec) : "";
+    document.getElementById("p-say").hidden = !bot;
+    document.getElementById("bc-form").hidden = !bot;
+    if (bot) {
+      const last = [...g.chat].reverse().find((m) => m.who === "bot");
+      const balloon = document.getElementById("bc-balloon");
+      balloon.textContent = last ? last.text : inGame() ? "…" : "Start a game and say hello.";
+      balloon.classList.toggle("quiet", !last);
+      const typing = document.getElementById("bc-typing");
+      typing.hidden = !chatPending;
+      typing.textContent = `${bot.name} is typing…`;
+      document.getElementById("bc-in").disabled = document.getElementById("bc-send").disabled = chatPending > 0;
+      const offline = document.getElementById("bc-offline");
+      offline.hidden = last ? last.source !== "canned" : !botChat || botChat.llm;
+      offline.title = (last?.note || botChat?.reason || "The bot is using its own lines: no chat model is available.");
+    }
+    renderMoves();
   }
+  document.getElementById("bc-form").onsubmit = (e) => {
+    e.preventDefault();
+    const input = document.getElementById("bc-in");
+    const text = input.value.trim();
+    if (!text || chatPending) return;
+    input.value = "";
+    botSay("chat", text);
+  };
+  const renderChat = renderPanel;
 
   // Fire-and-forget: the reply renders when it comes, unless a new game started in the meantime.
   async function botSay(event, message = null, result = null) {
     const bot = isBot(g.level) ? g.level.slice(4) : null;
     if (!bot) return;
     const game = g, history = (g.chat || []).slice(-8).map((m) => ({ who: m.who, text: m.text.slice(0, 300) }));
-    if (event === "chat") { g.chat.push({ who: "you", text: message }); save(); }
+    const ply = g.moves.length; // the move it's said on (0: before the first move)
+    if (event === "chat") { g.chat.push({ who: "you", text: message, ply }); save(); }
     chatPending++;
     renderChat();
     let r = null;
@@ -1057,7 +1262,7 @@ routes.play = async (_, params) => {
     } catch { /* the chat never gets in the way of the game */ }
     chatPending--;
     if (g === game && r?.text) {
-      g.chat.push({ who: "bot", text: r.text, source: r.source, note: r.note || null });
+      g.chat.push({ who: "bot", text: r.text, source: r.source, note: r.note || null, ply });
       save();
     }
     if (g === game) renderChat();
@@ -1078,43 +1283,46 @@ routes.play = async (_, params) => {
   api("/api/bots").then((d) => {
     botList = d.bots || [];
     botChat = d.chat || null;
-    if (!document.getElementById("p-bots")) return; // left the page
+    engineRecords = d.engines || {};
+    if (!document.getElementById("p-bots-grid")) return; // left the page
     // #/play?bot=<id>: just saved or imported in the designer. Choose it, like a click on its card.
     const asked = params.bot && botList.some((b) => b.id === params.bot) ? params.bot : null;
     if (asked) {
       botId = asked;
+      opp = "bot";
       localStorage.setItem("play-bot", botId);
-      oppSel.value = "bot";
-      document.getElementById("p-bots").open = true;
+      setStrip(true);
       history.replaceState(null, "", "#/play");
     }
     if (!botList.some((b) => b.id === botId)) botId = botList[0]?.id || "";
+    // A bot chosen before its id was known (no game yet), or one that is gone: settle on a real one.
+    if (opp === "bot" && g.level !== `bot:${botId}` && (asked || !inGame() || !botOf(g.level))) changeLevel();
+    renderSetup();
     renderPicker();
-    if (asked || (oppSel.value === "bot" && !isBot(g.level))) changeLevel();
-    renderChat();
+    renderPanel();
     if (state) render(state);
+    revealChosen();
   }).catch(() => {
     botChat = { llm: false, reason: "Couldn't load the bots." };
     const grid = document.getElementById("p-bots-grid");
-    if (grid) grid.innerHTML = `<p class="small c-blunder">Couldn't load the bots.</p>`;
+    if (grid) grid.innerHTML = `<p class="small c-blunder">Couldn't load the bots. ${Bots.picker([], null, esc, engineCards())}</p>`;
   });
 
   // Changing the opponent or its strength applies from the next engine move.
-  const changeLevel = () => {
-    showLevel();
+  function changeLevel() {
     localStorage.setItem("play-pawn-level", levelSel.value);
     localStorage.setItem("play-sf-depth", depthSel.value);
     g.level = chosenLevel();
     save();
-    renderChat();
+    renderSetup();
+    renderPicker();
+    renderPanel();
     if (state) render(state);
-  };
+  }
   levelSel.onchange = changeLevel;
-  oppSel.onchange = changeLevel;
   depthSel.onchange = changeLevel;
-  document.getElementById("p-white").onclick = () => newGame("w");
-  document.getElementById("p-black").onclick = () => newGame("b");
-  document.getElementById("p-flip").onclick = () => board.flip();
+  document.getElementById("p-new").onclick = () => newGame(colorSel.value);
+  document.getElementById("p-flip").onclick = flip;
   document.getElementById("p-undo").onclick = async () => {
     if (g.over && g.savedId) return toast("This game is finished. Start a new one.");
     // Take back to the last position where it's your move.
@@ -1124,7 +1332,24 @@ routes.play = async (_, params) => {
     g.over = false;
     await sync(false);
   };
+  // Resign takes two steps, in place: the toolbar asks "Resign this game?" (no browser dialog).
+  function askResign(open) {
+    const ask = document.getElementById("p-resign-ask");
+    if (!ask || ask.hidden === !open) return;
+    ask.hidden = !open;
+    document.getElementById("p-tools").classList.toggle("asking", open);
+    if (open) document.getElementById("p-resign-no").focus();
+  }
   document.getElementById("p-resign").onclick = () => {
+    if (g.over || !g.moves.length) return;
+    askResign(true);
+  };
+  document.getElementById("p-resign-no").onclick = () => {
+    askResign(false);
+    document.getElementById("p-resign").focus();
+  };
+  document.getElementById("p-resign-yes").onclick = () => {
+    askResign(false);
     if (g.over || !g.moves.length) return;
     finish(g.color === "w" ? "0-1" : "1-0", "you resigned");
     render(state);
@@ -1143,14 +1368,36 @@ routes.play = async (_, params) => {
       board.setArrows(arrows);
       const alts = h.best.slice(1).filter((m) => m.loss < 0.03);
       box.innerHTML = `Stockfish plays ${san(top.san)} (${esc(top.score)})${alts.length ? `; ${alts.map((m) => san(m.san)).join(" and ")} ${alts.length > 1 ? "are" : "is"} about as good` : ""}.<br>
-        Pawn's first instinct is ${san(p.san)} (${pct(p.prob)} likely)${p.verdict === "good" ? ", which is fine here."
+        The Pawn engine's first instinct is ${san(p.san)} (${pct(p.prob)} likely)${p.verdict === "good" ? ", which is fine here."
           : `, which ${p.verdict === "mistake" ? "is a mistake" : "is dubious"}: it gives up ${pct(p.loss)} win chance (${esc(p.score)}).`}`;
     } catch (e) { box.textContent = e.message; }
   };
 
-  document.getElementById("p-bots").open = !g.moves.length || g.over;
+  // "From a position…": a small popover under the link; it says when a position is set, and closes on a click outside.
+  const fenBox = document.getElementById("p-fen-d");
+  function fenLabel() {
+    fenBox.querySelector("summary").textContent = document.getElementById("p-fen").value.trim() ? "From your position" : "From a position…";
+  }
+  document.getElementById("p-fen").oninput = fenLabel;
+  document.getElementById("p-fen").onkeydown = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); fenBox.open = false; document.getElementById("p-new").focus(); }
+    if (e.key === "Escape") { fenBox.open = false; fenBox.querySelector("summary").focus(); }
+  };
+  fenBox.ontoggle = () => { if (fenBox.open) document.getElementById("p-fen").focus(); };
+  const fenOutside = (e) => { if (fenBox.open && !fenBox.contains(e.target)) fenBox.open = false; };
+  document.addEventListener("pointerdown", fenOutside, true);
+  const keyCleanup = cleanup;
+  cleanup = () => { keyCleanup(); document.removeEventListener("pointerdown", fenOutside, true); };
+
+  // First paint, before any answer: the sentence, the panel (no moves yet), the strips on the last known position.
+  setStrip(!g.moves.length || g.over);
+  renderSetup();
+  renderPanel();
+  renderPlayers(g.fen || g.start_fen || START);
+  renderTools();
   if (fresh) {
     document.getElementById("p-fen").value = fresh.start_fen;
+    fenLabel();
     board.setOrientation(g.color);
     await newGame(g.color);
   } else {

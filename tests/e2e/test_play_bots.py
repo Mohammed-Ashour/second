@@ -21,7 +21,9 @@ pytestmark = pytest.mark.e2e
 def test_play_a_bot_and_chat(page: Page, no_pi_server: dict[str, Any], assert_no_errors: Callable[[Page], None]) -> None:
     base = no_pi_server["base"]
     page.goto(f"{base}/#/play", wait_until="load")
-    page.locator("#p-opp").select_option("bot")
+    # Every opponent is on show in one strip: the bots, then the engines, each with your record.
+    expect(page.locator('.bot-card[data-opp="pawn"] .bot-name b')).to_have_text("Pawn engine")
+    expect(page.locator('.bot-card[data-opp="sf"] .bot-rec')).to_have_text("Not played yet")
     cards = page.locator(".bot-card")
     expect(cards.first).to_be_visible()
     first = cards.first
@@ -29,7 +31,8 @@ def test_play_a_bot_and_chat(page: Page, no_pi_server: dict[str, Any], assert_no
     first.click()
     expect(first).to_have_attribute("aria-pressed", "true")
 
-    page.get_by_role("button", name="New game as White").click()
+    page.locator("#p-color").select_option("w")
+    page.get_by_role("button", name="New game", exact=True).click()
     chat = page.locator(".bot-chat")
     expect(chat).to_be_visible()
     expect(chat.locator(".bot-chat-head b")).to_have_text(name)
@@ -58,7 +61,6 @@ def test_create_a_bot_and_play_it(page: Page, no_pi_server: dict[str, Any], asse
     """Play > Bots > Create a bot: describe it, let the templates write it (no pi here), save, and play it."""
     base = no_pi_server["base"]
     page.goto(f"{base}/#/play", wait_until="load")
-    page.locator("#p-opp").select_option("bot")
     page.get_by_role("link", name="Create a bot").click()
     expect(page.get_by_role("heading", name="Create a bot")).to_be_visible()
 
@@ -82,7 +84,8 @@ def test_create_a_bot_and_play_it(page: Page, no_pi_server: dict[str, Any], asse
     expect(card.locator(".bot-name b")).to_have_text("Captain Barnacle")
     expect(card.locator(".bot-rating")).to_have_text("1500")  # Casual, the default strength
 
-    page.get_by_role("button", name="New game as White").click()
+    page.locator("#p-color").select_option("w")
+    page.get_by_role("button", name="New game", exact=True).click()
     chat = page.locator(".bot-chat")
     expect(chat.locator(".bot-chat-head b")).to_have_text("Captain Barnacle")
     expect(chat.locator(".bot-msg.bot").first).to_be_visible(timeout=15000)  # the greeting
@@ -90,8 +93,10 @@ def test_create_a_bot_and_play_it(page: Page, no_pi_server: dict[str, Any], asse
     page.locator('#pboard [data-sq="e4"]').click()
     expect(page.locator("#p-moves .mv[data-ply='2']")).to_be_visible(timeout=15000)
 
-    # Its menu (the picker folds away during a game): edit opens the designer with everything filled in.
-    page.locator("#p-bots-sum").click()
+    # Its menu (the picker folds away during a game; the opponent in the setup sentence opens it): edit opens the
+    # designer with everything filled in.
+    expect(page.locator("#p-strip")).to_be_hidden()
+    page.locator("#p-opp").click()
     page.locator(".bot-more").click()
     page.get_by_role("link", name="Edit").click()
     expect(page.get_by_role("heading", name="Edit Captain Barnacle")).to_be_visible()
@@ -103,24 +108,29 @@ def test_resigning_counts_toward_the_record(page: Page, no_pi_server: dict[str, 
     """Your record against a bot: on its card and in the chat header, updated as soon as a game ends."""
     base = no_pi_server["base"]
     page.goto(f"{base}/#/play", wait_until="load")
-    page.locator("#p-opp").select_option("bot")
     card = page.locator(".bot-card").nth(2)  # one the other tests don't play
     expect(card).to_be_visible()
     name = card.locator(".bot-name b").inner_text()
     expect(card.locator(".bot-rec")).to_have_text("Not played yet")
     card.click()
 
-    page.get_by_role("button", name="New game as White").click()
+    page.locator("#p-color").select_option("w")
+    page.get_by_role("button", name="New game", exact=True).click()
     chat = page.locator(".bot-chat")
     expect(chat.locator("#bc-record")).to_have_text(f"Your first game against {name}")
     page.locator('#pboard [data-sq="e2"]').click()
     page.locator('#pboard [data-sq="e4"]').click()
     expect(page.locator("#p-moves .mv[data-ply='2']")).to_be_visible(timeout=15000)
-    page.get_by_role("button", name="Resign").click()
+    page.get_by_role("button", name="Resign", exact=True).click()  # asks first, in place (no browser dialog)
+    expect(page.locator("#bc-record")).to_have_text(f"Your first game against {name}")
+    page.get_by_role("button", name="Keep playing").click()
+    expect(page.locator("#p-resign-ask")).to_be_hidden()
+    page.get_by_role("button", name="Resign", exact=True).click()
+    page.get_by_role("button", name="Yes, resign").click()
 
     expect(chat.locator("#bc-record")).to_have_text(f"You're 0–0–1 against {name}", timeout=15000)
     expect(chat.locator("#bc-record")).to_have_attribute("title", "0 wins, 0 draws, 1 loss")
-    page.locator("#p-bots-sum").click()
+    page.locator("#p-opp").click()
     expect(page.locator(f'.bot-card[data-bot="{card.get_attribute("data-bot")}"] .bot-rec')).to_have_text("You: 0W 0D 1L")
     assert_no_errors(page)
 

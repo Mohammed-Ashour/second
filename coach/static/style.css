@@ -813,8 +813,6 @@ a.hm-tick.hit:hover { background: var(--accent-hi); }
 
 /* ---------------------------------------------------------------- bots (Play page): picker cards and the chat panel.
    Each bot brings its accent as --bot; it only ever tints (borders, a low-opacity wash), so text keeps the theme's ink. */
-.bot-pick { margin: 0 0 12px; }
-.bot-pick > summary { cursor: pointer; padding: 4px 0 8px; font: 500 17px/1.4 var(--serif); color: var(--ink); }
 .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px; }
 .bot-card { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 9px 10px; background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 8px; font-weight: 400; white-space: normal; }
 .bot-card:hover { border-color: color-mix(in srgb, var(--bot) 60%, var(--rule-2)); background: color-mix(in srgb, var(--bot) 6%, var(--sheet)); }
@@ -823,10 +821,11 @@ a.hm-tick.hit:hover { background: var(--accent-hi); }
 .bot-name { display: flex; align-items: baseline; gap: 8px; }
 .bot-name b { font: 600 16px/1.2 var(--serif); color: var(--ink); }
 .bot-rating { font: 600 12px/1 var(--cond); font-variant-numeric: tabular-nums; color: var(--muted); }
-.bot-title { font-size: 12.5px; color: color-mix(in srgb, var(--bot) 55%, var(--ink-2)); }
+.bot-title { font-size: 12.5px; color: color-mix(in srgb, var(--bot) 30%, var(--ink-2)); }
 .bot-tag { font-size: 13px; line-height: 1.35; color: var(--ink-2); }
 .bot-rec { margin-top: 2px; font: 600 12px/1.3 var(--cond); font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--ink-2); }
 .bot-rec.none { font-weight: 500; color: var(--muted); }
+.bot-card[aria-pressed="true"] :is(.bot-rating, .bot-rec.none) { color: var(--ink-2); }
 .bot-av { position: relative; flex: none; width: var(--size, 40px); height: var(--size, 40px); border-radius: 50%; overflow: hidden; display: grid; place-items: center;
   background: color-mix(in srgb, var(--bot) 30%, var(--sheet)); box-shadow: 0 0 0 1.5px var(--bot); }
 .bot-av > span { font: 600 calc(var(--size, 40px) * .45)/1 var(--serif); color: var(--ink); }
@@ -860,6 +859,125 @@ a.hm-tick.hit:hover { background: var(--accent-hi); }
 .bot-new-plus { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; border: 1px dashed var(--accent); color: var(--accent-hi); font: 300 28px/1 var(--serif); }
 .bot-new b { font: 600 16px/1.2 var(--serif); color: var(--ink); }
 .bot-av.emblem img { inset: -7%; width: 114%; height: 114%; }
+.engine-av { color: var(--accent-hi); background: color-mix(in srgb, var(--accent) 14%, var(--sheet)); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, var(--rule-2)); }
+.engine-av svg { width: 58%; height: 58%; }
+
+/* The Play page. Setup: a sentence ("against Kowalski · you play White · blunder check off"), one New game, and the
+   opponent strip. In a game: player strips around the board and one panel (opponent, balloon, reply box, moves with
+   what was said, toolbar). Layout per breakpoint lives in workspace.css. */
+.play-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-5); margin: 0 0 var(--space-4); }
+.play-head h1 { margin: 0; flex: none; }
+.play-setup { flex: 1 1 380px; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0; min-width: 0; font: 400 17px/1.5 var(--serif); color: var(--ink-2); }
+.ps-part { white-space: nowrap; }
+.ps-sep { color: var(--muted); }
+.ps-opt, button.ps-opt { font: 500 17px/1.4 var(--serif); color: var(--ink); background-color: transparent; border: 0; border-bottom: 1px solid var(--control); border-radius: 0; padding: 0 18px 0 2px; appearance: none; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: right 6px top 55%, right 1px top 55%; background-size: 5px 5px; background-repeat: no-repeat; transition: color .15s, border-color .15s; field-sizing: content; }
+button.ps-opt { display: inline-flex; align-items: baseline; gap: 6px; padding-right: 1px; background-image: none; }
+.ps-chev { width: 9px; height: 9px; flex: none; color: var(--muted); align-self: center; transition: transform .15s; }
+#p-opp[aria-expanded="true"] .ps-chev { transform: rotate(180deg); color: var(--accent); }
+.ps-opt:hover, button.ps-opt:hover, button.ps-opt:active, #p-opp[aria-expanded="true"] { background-color: transparent; border-color: var(--accent); color: var(--accent-hi); }
+.ps-opt option { background: var(--sheet); color: var(--ink); font: var(--type-body); }
+.play-start { position: relative; display: flex; align-items: center; gap: var(--space-2); margin-left: auto; align-self: center; }
+.play-fen > summary { list-style: none; cursor: pointer; padding: 6px 8px; border-radius: var(--radius); font: var(--type-ui); color: var(--link); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color .15s; }
+.play-fen > summary::-webkit-details-marker { display: none; }
+.play-fen > summary:hover { text-decoration-color: currentColor; }
+.play-fen[open] > summary { color: var(--ink); }
+.play-fen-pop { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: min(440px, calc(100vw - 28px)); display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--sheet); border: 1px solid var(--rule-2); border-radius: var(--radius-md); box-shadow: 0 8px 24px var(--board-shadow); }
+.play-fen-pop input { width: 100%; font: 500 14px/1.3 var(--cond); }
+
+/* the opponent strip: every opponent in one row that scrolls sideways */
+.play-strip { margin: 0 calc(-1 * var(--space-2)) var(--space-4); }
+.play-strip { --fade: 40px; }
+.play-strip .bot-grid { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); display: flex; gap: var(--space-2); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: var(--space-2); padding: 2px var(--space-2) var(--space-2); scrollbar-width: thin; }
+.play-strip .bot-grid > * { flex: 0 0 204px; scroll-snap-align: start; }
+.play-strip .bot-card { align-items: center; min-height: 72px; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2); }
+.play-strip :is(.bot-tag) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.play-strip .bot-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.play-strip .bot-meta { overflow: hidden; }
+.play-strip .bot-new { flex-basis: 164px; }
+.play-strip .bot-card.engine { flex-basis: 212px; }
+.play-strip .bot-card.engine:first-of-type, .play-strip .bot-new + .bot-card.engine { margin-left: var(--space-3); }
+.ps-list:has(> .skel) { display: flex; gap: var(--space-2); overflow: hidden; padding: 2px 2px var(--space-2); }
+.ps-list > .skel { flex: 0 0 204px; }
+.bot-card.skel { display: block; min-height: 72px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-md); }
+.ps-list > .small { display: contents; }
+
+/* player strips above and below the board */
+.play-board { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.player { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 2px; min-width: 0; }
+.pl-name { font: 600 15px/1.2 var(--sans); color: var(--ink); }
+.pl-rating { font: 500 13px/1 var(--cond); font-variant-numeric: tabular-nums; color: var(--muted); }
+.pl-color { font: var(--type-meta); color: var(--muted); }
+.pl-side { flex: none; width: 16px; height: 16px; margin: 0 6px; border-radius: 50%; box-shadow: 0 0 0 1px var(--rule-2); }
+.pl-side.w { background: var(--eval-light); } .pl-side.b { background: var(--eval-dark); }
+.pl-caps { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: var(--space-2); font: 600 14px/1 var(--cond); color: var(--muted); }
+.pl-caps .mat-group img { width: 18px; height: 18px; margin-right: -8px; }
+.pl-caps .mat-group img:last-child { margin-right: 0; }
+.turn-chip { margin-left: auto; flex: none; padding: 3px 10px; border-radius: 999px; font: 600 13px/1.2 var(--sans); color: var(--ink); background: var(--accent-tint-hi); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--rule-2)); }
+.pl-thinking { margin-left: auto; flex: none; font: italic 400 14px/1.2 var(--serif); color: var(--muted); }
+.evalrow { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-1); }
+.evalrow .evalbar { flex: 1; height: 6px; margin: 0; box-shadow: 0 0 0 1px var(--rule-2); }
+.eval-v { min-width: 10ch; text-align: right; font: 500 13px/1 var(--cond); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.evalrow.pending { visibility: hidden; }
+
+/* the side panel */
+.play-panel, .play-panel.bot-chat { --bot: var(--accent); display: flex; flex-direction: column; min-height: 0; margin: 0; border: 1px solid var(--rule-2); border-radius: var(--radius-lg); background: var(--sheet); overflow: hidden; }
+.play-panel .pp-head { position: relative; display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--rule); background: color-mix(in srgb, var(--bot) 7%, var(--sheet)); }
+.pp-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.play-panel .pp-who b { font: 500 23px/1.15 var(--serif); letter-spacing: -.01em; color: var(--ink); }
+.pp-title { font: var(--type-meta); color: color-mix(in srgb, var(--bot) 25%, var(--ink-2)); }
+.pp-about { font: var(--type-meta); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pp-who .bot-chat-rec { font: var(--type-meta); color: var(--muted); }
+.pp-who .bot-chat-rec:empty, .pp-about:empty { display: none; }
+.pp-head .bot-offline { position: absolute; top: var(--space-3); right: var(--space-4); }
+.skel-text { color: var(--muted) !important; }
+.pp-say { padding: var(--space-4) var(--space-5) var(--space-2); }
+.bot-balloon { margin: 0; max-height: 8lh; overflow-y: auto; padding: 10px 14px; border-radius: var(--radius-lg); border-top-left-radius: var(--radius-sm); font: 400 16.5px/1.45 var(--serif); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty;
+  background: color-mix(in srgb, var(--bot) 15%, var(--sheet)); border: 1px solid color-mix(in srgb, var(--bot) 34%, transparent); }
+.bot-balloon.quiet { font-style: italic; color: var(--ink-2); background: transparent; border: 1px dashed var(--rule-2); }
+.pp-say .bot-typing { padding: 6px 2px 0; }
+.play-panel .bot-input { padding: var(--space-2) var(--space-5) var(--space-4); border-top: 0; }
+.play-panel .bot-input input { padding: 8px 14px; border-radius: 999px; background: var(--paper); font: 400 15.5px/1.3 var(--serif); }
+.play-panel .bot-input input::placeholder { font-style: italic; }
+.pp-status { padding: var(--space-3) var(--space-5) 0; border-top: 1px solid var(--rule); font: 600 15px/1.4 var(--sans); color: var(--ink); min-height: 34px; }
+.pp-status a { font-weight: 500; }
+.play-panel #p-confirm, .play-panel #p-hints { padding: 0 var(--space-5); }
+.play-panel #p-confirm:not(:empty), .play-panel #p-hints:not(:empty) { padding-top: var(--space-2); }
+.pp-moves { flex: 1; min-height: 96px; overflow-y: auto; padding: 0 var(--space-3) var(--space-3); scrollbar-width: thin; }
+.pp-moves:focus { outline: 0; }
+.play-moves { width: 100%; border-collapse: collapse; table-layout: fixed; font: 500 15px/1.3 var(--sans); font-variant-numeric: tabular-nums; }
+.play-moves thead th { position: sticky; top: 0; z-index: 1; padding: 6px 6px 5px; background: var(--sheet); text-align: left; font: var(--type-label); letter-spacing: var(--label-tracking); text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--rule-2); }
+.play-moves .n { width: 36px; }
+.play-moves thead th:nth-child(2), .play-moves thead th:nth-child(3) { width: 78px; }
+.play-panel:not(.has-said) .play-moves thead th:nth-child(2), .play-panel:not(.has-said) .play-moves thead th:nth-child(3) { width: auto; }
+.play-panel:not(.has-said) :is(.said-h, .said-c) { display: none; }
+.play-moves td, .play-moves tbody th { padding: 2px 3px; vertical-align: top; border-bottom: 1px solid var(--rule); }
+.play-moves tbody th.n { padding: 9px 8px 0 0; text-align: right; font: 500 13px/1 var(--cond); color: var(--muted); }
+.play-moves .mv { display: inline-block; min-width: 66px; max-width: 100%; padding: 4px 6px; text-align: left; white-space: nowrap; font: inherit; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); }
+.play-moves .mv:hover { background: var(--hover); border-color: transparent; }
+.play-moves .mv.cur { background: var(--buff); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.play-moves .mv-dots { padding: 6px 9px; color: var(--muted); }
+.said-c { padding: 3px 6px 4px !important; }
+.said { display: flex; gap: var(--space-2); padding: 2px 0; font: 400 14px/1.4 var(--serif); }
+.said-who { flex: none; font: 600 12px/1.75 var(--cond); letter-spacing: .02em; color: color-mix(in srgb, var(--bot) 25%, var(--ink-2)); }
+.said.you .said-who { color: var(--muted); }
+.play-panel .said .bot-msg { max-width: none; padding: 0; background: none; border: 0; border-radius: 0; font: inherit; color: var(--ink-2); }
+.play-panel .said.you .bot-msg { color: var(--ink); }
+.play-moves .empty-row td { padding: var(--space-4) var(--space-2); border: 0; font: var(--type-meta); color: var(--muted); white-space: normal; }
+.pp-tools { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--rule); }
+.pp-tools > button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 9px; border: 0; border-radius: 0; background: transparent; color: var(--ink-2); font: 500 13px/1 var(--sans); }
+.pp-tools > button + button { border-left: 1px solid var(--rule); }
+.pp-tools > button:hover { background: var(--hover); color: var(--ink); }
+.pp-tools > button:disabled, .pp-tools > button:disabled:hover { background: transparent; color: var(--ink-2); }
+.pp-tools > button:focus-visible { outline-offset: -3px; }
+#p-resign:not(:disabled):hover { color: var(--blun); }
+.pp-tools.asking > button { visibility: hidden; }
+.pp-resign-ask { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-1) var(--space-3); font: 600 14px/1.3 var(--sans); color: var(--ink); background: color-mix(in srgb, var(--blun) 9%, var(--sheet)); }
+.pp-resign-ask button { padding: 5px 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pp-resign-ask { animation: panel-in .14s ease-out; }
+}
 
 /* the bot designer (#/bot/new, #/bot/<id>) */
 .bd-back { margin: 0 0 8px; font-size: 14px; }
