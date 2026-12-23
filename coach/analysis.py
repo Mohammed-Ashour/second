@@ -83,7 +83,7 @@ def reconcile_drills(epds: Iterable[str]) -> None:
         chunk = unique[start : start + 500]
         marks = ",".join("?" * len(chunk))
         drills = c.execute(
-            f"SELECT id, epd, game_id, reps, lapses, times_seen, suspended FROM drills WHERE source = 'game' AND epd IN ({marks})", chunk
+            f"SELECT id, epd, fen, game_id, reps, lapses, times_seen, suspended FROM drills WHERE source = 'game' AND epd IN ({marks})", chunk
         ).fetchall()
         if not drills:
             continue
@@ -125,12 +125,18 @@ def reconcile_drills(epds: Iterable[str]) -> None:
                     gid, ply = d["game_id"], games_here[d["game_id"]]
                 else:
                     gid, ply = latest[d["epd"]]
+                start_fen = c.execute("SELECT start_fen FROM games WHERE id = ?", (gid,)).fetchone()[0]
+                start_board = chess.Board(start_fen or chess.STARTING_FEN)
+                fullmove = start_board.fullmove_number + (ply + int(start_board.turn == chess.BLACK)) // 2
+                fen_parts = d["fen"].split()
+                fen_parts[5] = str(fullmove)
+                source_fen = " ".join(fen_parts)
                 # times_seen = 0 on a suspended drill means reconcile retired it (not the user): bring it back
                 revive = d["suspended"] and d["times_seen"] == 0
                 c.execute(
-                    """UPDATE drills SET times_seen = ?, game_id = ?, ply = ?,
+                    """UPDATE drills SET times_seen = ?, game_id = ?, ply = ?, fen = ?,
                            suspended = CASE WHEN ? THEN 0 ELSE suspended END WHERE id = ?""",
-                    (count, gid, ply, int(revive), d["id"]),
+                    (count, gid, ply, source_fen, int(revive), d["id"]),
                 )
             elif d["id"] in saved_ids or d["epd"] in saved_epds:
                 continue  # a saved position keeps its drill, however the analysis moved

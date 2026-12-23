@@ -295,6 +295,7 @@ def test_reconcile_moves_ply_with_game_id() -> None:
     analysis.reconcile_drills([epd])
     row = drill(epd)
     assert row is not None and row["game_id"] == "game-b" and row["ply"] == 6
+    assert chess.Board(row["fen"]).fullmove_number == 4
 
 
 def test_preview_move_number_from_fen_and_session_mark() -> None:

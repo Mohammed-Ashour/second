@@ -613,7 +613,7 @@ export async function analysisView(root, parts, params, ctx) {
   const key = (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-    if (e.ctrlKey || e.metaKey || e.altKey || !cur) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || !cur || document.querySelector("dialog[open]")) return;
     if (e.key === "ArrowLeft") back();
     else if (e.key === "ArrowRight") fwd();
     else if (e.key === "ArrowUp" || e.key === "ArrowDown") {

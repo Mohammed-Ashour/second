@@ -1794,7 +1794,7 @@ routes.game = async ([id], params = {}) => {
   window.addEventListener("keydown", key);
   cleanup = () => window.removeEventListener("keydown", key);
   // Start at the user's first mistake if there is one.
-  cur = mistakes.length ? mistakes[0].ply + 1 : moves.length;
+  if (!Number.isFinite(at)) cur = mistakes.length ? mistakes[0].ply + 1 : moves.length;
   show();
 };
 
@@ -2952,7 +2952,7 @@ routes.lesson = async ([id], params) => {
     document.getElementById("lsboard").scrollIntoView({ behavior: "smooth", block: "center" });
   }));
   const key = (e) => {
-    if (e.target.closest("input, textarea, select")) return;
+    if (e.target.closest("input, textarea, select, dialog") || document.querySelector("dialog[open]")) return;
     if (e.key === "ArrowRight") step(1);
     else if (e.key === "ArrowLeft") step(-1);
   };
