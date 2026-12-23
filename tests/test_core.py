@@ -345,3 +345,52 @@ def test_teacher_tool_start_and_diagrams(tmp_path: Path, monkeypatch: pytest.Mon
     checks = {c["san"]: c for c in move_checks(lines, b)}
     assert checks["Ba4"]["line"]["sans"] == ["Bb5", "a6", "Ba4"] and checks["Ba4"]["i"] == 3
     json.dumps(checks)  # stored as JSON
+
+
+def test_today_session_marks_source_and_focus_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from coach import db, training
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "home.db")
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    empty = training.today()
+    assert empty["session_items"] == [] and empty["focus_recent"] == [] and empty["preview"] is None
+    conn = db.connect()
+    conn.executemany(
+        "INSERT INTO games(id, platform, played_at, white, black, user_color, user_score, moves, ply_count, analysed, bot) "
+        "VALUES (?, 'local', ?, 'You', ?, 'w', 0, 'e2e4', 1, 1, ?)",
+        [("g1", 100, "Psyduk (bot)", "psyduk"), ("g2", 200, "someone", None)],
+    )
+    conn.executemany(
+        "INSERT INTO moves(game_id, ply, epd, uci, san, by_user, class, motif) VALUES (?, ?, ?, 'e2e4', 'e4', 1, ?, ?)",
+        [("g1", 4, "a", "blunder", "hung_piece"), ("g2", 9, "b", "inaccuracy", None)],
+    )
+    conn.executemany(
+        "INSERT INTO drills(epd, fen, played, best, loss, ply, kind, game_id, due_at, created_at, source, times_seen) "
+        "VALUES (?, ?, 'e2e4', 'd2d4', ?, ?, 'pattern', ?, 0, 0, ?, 2)",
+        [
+            ("a", chess.STARTING_FEN, 0.4, 4, "g1", "game"),
+            ("b", chess.STARTING_FEN, 0.1, 9, "g2", "game"),
+            ("c", chess.STARTING_FEN, 0.0, 2, None, "line"),
+        ],
+    )
+    conn.commit()
+
+    result = training.today()
+
+    marks = {item["class"] for item in result["session_items"]}
+    assert marks == {"blunder", "inaccuracy", None}
+    assert len(result["session_items"]) == len(result["session"]) == 3
+    line = next(item for item in result["session_items"] if item["source"] == "line")
+    assert line["class"] is None
+    assert result["preview"]["game"] is None and result["preview"]["move_no"] is None  # a saved line comes first
+    blunder = next(item["id"] for item in result["session_items"] if item["class"] == "blunder")
+    source = training._preview(blunder)
+    assert source is not None and source["game"]["id"] == "g1" and source["game"]["bot"] == "psyduk"
+    card = source["game"]["bot_card"]
+    assert card["name"] == "Psyduk" and card["rating"] and card["portrait_url"].endswith("psyduk.svg")
+    other = training._game_brief("g2")
+    assert "persona" not in card and other is not None and "bot_card" not in other
+    assert source["move_no"] == 3  # ply 4 is White's third move
+    assert result["focus"]["motif"] == "hung_piece"
+    assert [(g["id"], g["hit"]) for g in result["focus_recent"]] == [("g1", True), ("g2", False)]

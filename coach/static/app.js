@@ -1470,14 +1470,14 @@ const lineText = (sans, startPly = 0) => sans.map((s, i) => {
   return `${num ? `<span class="no">${num}</span>` : ""}${san(s)}`;
 }).join(" ");
 
-function habitBars(list, max = 3) {
+function habitBars(list, max = 3, { advice = true } = {}) {
   // Tactical habits first: "strategic error" has no single fix, so it never leads.
   const top = [...list.filter((h) => h.motif !== "positional"), ...list.filter((h) => h.motif === "positional")].slice(0, max);
   const peak = Math.max(...top.map((h) => h.share), 0.01);
   return top.map((h, i) => `<div class="habit${i === 0 ? " first" : ""}">
     <div class="habit-row"><span>${esc(h.label)}</span><span class="small">${h.count} errors, ${pct(h.share)}</span></div>
     <div class="habit-bar"><i style="width:${(h.share / peak) * 100}%"></i></div>
-    ${i === 0 ? `<p class="habit-advice">${esc(h.advice)}</p>` : ""}
+    ${i === 0 && advice ? `<p class="habit-advice">${esc(h.advice)}</p>` : ""}
     <a class="small" href="#/drills?motif=${h.motif}">Practise these</a></div>`).join("");
 }
 
@@ -1638,6 +1638,104 @@ routes.progress = async () => {
     <section class="home-trends"><h2>Over the last six months</h2>${trendCharts(h.trends)}</section>`;
 };
 
+// Home: the lead (today's session and its first position), the training focus, this week, latest games, habits.
+const HOME_IC = {
+  arrow: "M5 12h14m-6-6 6 6-6 6",
+  book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+  chevron: "m9 6 6 6-6 6",
+};
+const homeIcon = (name, size = 18) => `<svg class="hm-ic" aria-hidden="true" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${HOME_IC[name]}"/></svg>`;
+// What you played in the game, as the annotation symbol (never colour alone).
+const MARK = { blunder: ["??", "a blunder"], mistake: ["?", "a mistake"], inaccuracy: ["?!", "an inaccuracy"] };
+const shortDate = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+// The other player of a game: bot games show the bot's own name and rating.
+function homeOpponent(g) {
+  const card = g.bot_card;
+  if (card) return { name: card.name, detail: `Bot · ${card.rating}`, card };
+  const name = opponent(g) || "?";
+  const elo = g.user_color === "w" ? g.black_elo : g.white_elo;
+  const where = g.platform === "local" ? "Played here" : [SITE[g.platform] || g.platform, tcName(g.time_class)].filter(Boolean).join(" ");
+  return { name: name.replace(/\s*\(bot\)$/, ""), detail: [where, elo].filter(Boolean).join(" · "), card: null };
+}
+const RESULT = { 1: ["W", "Won", "win"], 0: ["L", "Lost", "loss"], 0.5: ["D", "Drew", "draw"] };
+
+function sessionStrip(items) {
+  if (!items.length) return "";
+  const n = (k) => items.filter((i) => i.class === k).length;
+  const counts = ["blunder", "mistake", "inaccuracy"].filter((k) => n(k)).map((k) => `<span class="c-${k}">${MARK[k][0]}</span> ${plural(n(k), k)}`);
+  const plain = items.filter((i) => !i.class);
+  const plainNote = !plain.length ? "" : plain.every((i) => i.source === "line") ? " Unmarked ones are from your saved lines." : " Unmarked ones have no rating from the game.";
+  return `<div class="hm-strip">
+    <ol class="hm-cells" aria-label="Today's positions">${items.map((it, i) => {
+      const m = MARK[it.class];
+      const label = `Position ${i + 1}: ${m ? `in the game you played ${m[1]}` : it.source === "line" ? "from a saved line" : "no rating from the game"}`;
+      return `<li class="hm-cell${i === 0 ? " now" : ""}${m ? ` c-${it.class}` : ""}" aria-label="${label}"${i === 0 ? ' aria-current="step"' : ""}><span class="hm-n">${i + 1}</span><span class="hm-mark">${m ? m[0] : ""}</span></li>`;
+    }).join("")}</ol>
+    ${counts.length || plainNote ? `<p class="hm-strip-note">${counts.length ? `The mark is what you played in the game: ${counts.join(", ")}.` : ""}${plainNote}</p>` : ""}
+  </div>`;
+}
+
+function homeWeek(w, l) {
+  const pctTxt = (v) => `${fx(v)}%`;
+  // "up from 89.4% last week": the comparison in words, so it never rests on colour.
+  const versus = (a, b, f) => {
+    if (b == null) return "None last week";
+    if (a == null) return `${f(b)} last week`;
+    const same = f(a) === f(b);
+    return same ? `Same as last week` : `${a > b ? "Up" : "Down"} from ${f(b)} last week`;
+  };
+  const row = (label, value, note, empty) => `<div class="hm-stat${empty ? " empty" : ""}"><dt>${label}</dt><dd>${value}</dd><span class="hm-cmp">${note}</span></div>`;
+  const none = `<span class="hm-none">None yet</span>`;
+  const record = [w.won && `${w.won} won`, w.drawn && `${w.drawn} drawn`, w.lost && `${w.lost} lost`].filter(Boolean).join(", ");
+  return `<dl class="hm-stats">
+    ${w.games ? row("Games", w.games, `${record} · ${l.games} last week`) : row("Games", none, `<a href="#/play">Play a game</a>`, true)}
+    ${w.accuracy != null ? row("Accuracy", pctTxt(w.accuracy), versus(w.accuracy, l.accuracy, pctTxt)) : row("Accuracy", none, w.games ? "Waiting for analysis" : "From your analysed games", true)}
+    ${w.blunders != null ? row("Blunders per game", fx(w.blunders, 2), versus(w.blunders, l.blunders, (v) => fx(v, 2))) : row("Blunders per game", none, w.games ? "Waiting for analysis" : "From your analysed games", true)}
+    ${w.lines ? row("Clean opening runs", `${w.lines_perfect}<span class="hm-of"> of ${w.lines}</span>`, l.lines ? `${l.lines_perfect} of ${l.lines} last week` : "None last week") : row("Clean opening runs", none, `<a href="#/repertoire">Practise a line</a>`, true)}
+  </dl>`;
+}
+
+function focusCard(focus, games, recent) {
+  const hits = recent.filter((g) => g.hit);
+  const ticks = recent.map((g) => {
+    const o = homeOpponent(g);
+    const label = `${RESULT[g.user_score]?.[1] || "Played"} against ${o.name}, ${shortDate(g.played_at)}`;
+    return g.hit ? `<a class="hm-tick hit" href="#/game/${encodeURIComponent(g.id)}" title="${esc(label)}" aria-label="${esc(label)}"></a>` : `<i class="hm-tick" aria-hidden="true"></i>`;
+  }).join("");
+  const label = focus.label.charAt(0).toLowerCase() + focus.label.slice(1);
+  return `<article class="hm-focus" aria-labelledby="hm-focus-h">
+    <h2 id="hm-focus-h">Training focus: ${esc(label)}</h2>
+    <p class="hm-focus-src">In ${focus.affected} of your last ${plural(games, "analysed game")}</p>
+    ${recent.length > 1 ? `<div class="hm-ticks" role="group" aria-label="Your last ${recent.length} analysed games, oldest first; marked ones are links to the games where this came up">${ticks}</div>
+      <div class="hm-ticks-key" aria-hidden="true"><span>${recent.length} games ago</span><span>Latest</span></div>` : ""}
+    <p class="hm-focus-advice">${esc(focus.advice)}</p>
+    <div class="hm-actions"><a class="btn" href="#/drills?motif=${encodeURIComponent(focus.motif)}">Practise this theme</a>
+      ${hits.length ? `<button type="button" class="ghost" id="hm-focus-more" aria-expanded="false" aria-controls="hm-focus-games">See the ${plural(hits.length, "game")}</button>` : ""}</div>
+    ${hits.length ? `<ul class="hm-focus-games" id="hm-focus-games" hidden>${hits.slice().reverse().map((g) => {
+      const o = homeOpponent(g);
+      return `<li><a href="#/game/${encodeURIComponent(g.id)}">${RESULT[g.user_score]?.[1] || "Played"} against ${esc(o.name)}</a><span class="t-meta">${shortDate(g.played_at)}</span></li>`;
+    }).join("")}</ul>` : ""}
+  </article>`;
+}
+
+function latestGames(list) {
+  if (!list.length) return `<p class="hm-empty">Nothing new. Your games sync every few hours, and their key moments show up here.</p>`;
+  return `<ul class="hm-games">${list.map((g) => {
+    const game = g.game;
+    const [letter, word, cls] = RESULT[game.user_score] || ["–", "Played", "draw"];
+    const o = homeOpponent(game);
+    const av = o.card ? Bots.avatar(o.card, esc, 32) : `<span class="hm-av" aria-hidden="true">${esc(o.name.slice(0, 1).toUpperCase())}</span>`;
+    return `<li class="hm-game">
+      <span class="hm-res ${cls}" aria-hidden="true">${letter}</span>
+      ${av}
+      <div class="hm-opp"><b>${word} against ${esc(o.name)}</b><span class="t-meta">${esc(o.detail)}</span></div>
+      <span class="hm-when t-meta">${ago(game.played_at)}</span>
+      <span class="hm-moments">${g.drill_ids.length} <span class="t-meta">${g.drill_ids.length === 1 ? "key moment" : "key moments"}</span></span>
+      <span class="hm-acts"><a href="#/review/${encodeURIComponent(g.game_id)}">Guided review</a><button type="button" data-review="${esc(g.game_id)}">Quiz</button></span>
+    </li>`;
+  }).join("")}</ul>`;
+}
+
 routes.home = async () => {
   $view.innerHTML = `<div class="empty">Loading…</div>`;
   const loading = $view.firstElementChild;
@@ -1655,49 +1753,63 @@ routes.home = async () => {
   const s = t.streak;
   const left = Math.max(0, t.goal - s.today);
   const ids = t.session;
+  const items = t.session_items || ids.map((id) => ({ id, class: null, source: null }));
   const { focus, preview } = t;
   const line = h.feed.find(item => item.kind === "line" && item.id);
   const turn = preview?.fen.split(" ")[1];
-  const streakText = s.days > 1 ? `${s.days} days in a row` : s.days === 1 ? (s.today ? "You trained today" : "You trained yesterday") : "No streak yet";
-  $view.innerHTML = `
-    <section class="home-top">
-      <div class="home-lead">
-        <p class="dateline">${esc(longDay(h.today))} · ${streakText}</p>
-        <h1>${left ? (ids.length ? "What would you play?" : "No positions due") : "Daily goal reached"}</h1>
-        <p class="lede">${left ? (ids.length ? `${plural(ids.length, "position")} · About ${plural(ids.length, "minute")}. Missed positions come back once at the end.` : "New positions appear as your games are analysed.") : `${s.today_correct} of ${s.today} exercises correct today. Your goal was ${t.goal}.`}</p>
-        <div class="row">
-          ${ids.length ? `<button class="${left ? "primary big" : "ghost"}" id="t-start">${left ? "Start today's session" : "Extra practice"}</button>` : ""}
-          <a href="#/progress">View progress</a>
-        </div>
-        ${line ? `<p class="resume">Continue learning<br><a href="#/line/${line.id}">${esc(line.name)}</a></p>` : ""}
+  const streakText = s.days > 1 ? `${s.days} days in a row` : s.days === 1 ? (s.today ? "you trained today" : "you trained yesterday") : "no streak yet";
+  const fromGames = items.length && items.every((i) => i.source === "game");
+  const lede = !left ? `${s.today_correct} of ${s.today} exercises correct today. Your goal was ${t.goal}.`
+    : !ids.length ? "New positions appear as your games are analysed."
+    : `${plural(ids.length, "position")} from your ${fromGames ? "own games" : "games and saved lines"}, about ${plural(ids.length, "minute")}.`;
+  const src = preview?.game;
+  const srcLine = src ? `<a class="hm-src" href="#/game/${encodeURIComponent(src.id)}">From your game vs ${esc(homeOpponent(src).name)}, ${shortDate(src.played_at)}, move ${preview.move_no}</a>` : "";
+  $view.innerHTML = `<div class="hm">
+    <section class="hm-hero" aria-labelledby="hm-title">
+      <h1 id="hm-title" class="t-display">${left ? (ids.length ? "What would you play?" : "No positions due") : "Daily goal reached"}</h1>
+      <p class="hm-lede">${lede}</p>
+      ${preview ? `<figure class="hm-board"><button type="button" id="preview-start" aria-label="Start practice from this position">${miniBoard(preview.fen, turn)}</button>
+        <figcaption><span>${left ? "First position" : "Optional practice"} · <b>${turn === "w" ? "White" : "Black"} to move</b></span>${srcLine}</figcaption></figure>` : ""}
+      ${ids.length && left ? sessionStrip(items) : ""}
+      <div class="hm-cta">
+        ${ids.length ? `<button type="button" class="${left ? "primary big" : ""}" id="t-start">${left ? `Start today's session ${homeIcon("arrow")}` : "Extra practice"}</button>` : ""}
+        <a class="btn ghost" href="#/progress">View progress</a>
+        ${ids.length && left ? `<p class="hm-cta-note">Missed positions come back once at the end.</p>` : ""}
       </div>
-      ${preview ? `<figure class="lesson-board"><button id="preview-start" aria-label="Start practice from this position">${miniBoard(preview.fen, turn)}</button><figcaption>${left ? "First position" : "Optional practice"} · ${turn === "w" ? "White" : "Black"} to move</figcaption></figure>` : ""}
+      <dl class="hm-meta">
+        <div class="hm-meta-row"><dt>Today</dt><dd>${esc(longDay(h.today))} · ${streakText}</dd></div>
+        <div class="hm-meta-row"><dt>Openings</dt><dd>${line
+          ? `<a class="hm-open" href="#/line/${line.id}"><span class="hm-open-ic">${homeIcon("book")}</span><span class="hm-open-txt"><span class="hm-open-k">Continue your openings</span><span class="hm-open-v"><span class="hm-open-pre">Continue: </span>${esc(line.name)}</span></span>${homeIcon("chevron")}</a>`
+          : `<a class="hm-open" href="#/repertoire"><span class="hm-open-ic">${homeIcon("book")}</span><span class="hm-open-txt"><span class="hm-open-k">Your openings</span><span class="hm-open-v">Practise a line from your repertoire</span></span>${homeIcon("chevron")}</a>`}</dd></div>
+      </dl>
     </section>
-    ${focus ? `<aside class="focus"><span class="small">Training focus · ${focus.affected} of your last ${plural(t.focus_games, "analysed game")}</span><b>${esc(focus.label)}</b><p>${esc(focus.advice)}</p><a href="#/drills?motif=${focus.motif}">Practise this theme</a></aside>` : ""}
 
-    <dl class="week-strip" aria-label="This week">
-      <div><dt>Games this week</dt><dd>${h.week.games}</dd></div>
-      <div><dt>Accuracy</dt><dd>${fx(h.week.accuracy)}${h.week.accuracy == null ? "" : "%"}</dd></div>
-      <div><dt>Blunders per game</dt><dd>${fx(h.week.blunders, 2)}</dd></div>
-      <div><dt>Clean opening runs</dt><dd>${h.week.lines ? `${h.week.lines_perfect} / ${h.week.lines}` : "–"}</dd></div>
-    </dl>
-    <div class="grid cols-2 home-more">
-      <section class="card"><h2>Review your latest games</h2>
-        ${t.new_games.length ? t.new_games.map((g) => `<div class="newgame">
-          <div><b>${g.game.user_score === 1 ? "Won" : g.game.user_score === 0 ? "Lost" : "Drew"}</b> against ${esc(opponent(g.game))}, ${ago(g.game.played_at)}<br>
-          <span class="small">${plural(g.drill_ids.length, "key moment")} to find again${g.game.opening ? `, ${esc(openingName(g.game.opening))}` : ""}</span></div>
-          <div class="row"><a href="#/review/${encodeURIComponent(g.game_id)}">Guided review</a><button data-review="${esc(g.game_id)}">Quiz</button></div></div>`).join("")
-          : `<div class="empty small">Nothing new. Your games sync every few hours, and their key moments show up here.</div>`}
-      </section>
-      <section class="card"><h2>All-time habits</h2>${t.habits.length ? habitBars(t.habits) : `<div class="empty small">Waiting for analysis.</div>`}
-        ${t.timeouts ? `<p class="small">${t.timeouts} of your ${t.losses} losses were on time. Move faster in positions you know, and keep your time for the critical moments.</p>` : ""}</section>
-    </div>`;
+    <div class="hm-band">
+      ${focus ? focusCard(focus, t.focus_games, t.focus_recent || []) : `<article class="hm-focus"><h2>Training focus</h2><p class="hm-focus-advice">Your focus appears once a few games are analysed: the mistake that shows up most in your recent games.</p><div class="hm-actions"><a class="btn" href="#/games">See your games</a></div></article>`}
+      <section class="hm-week" aria-labelledby="hm-week-h"><header class="hm-sec-head"><h2 id="hm-week-h">This week</h2><a href="#/progress">Progress</a></header>${homeWeek(h.week, h.last_week)}</section>
+    </div>
+
+    <div class="hm-lower">
+      <section aria-labelledby="hm-games-h"><header class="hm-sec-head"><h2 id="hm-games-h">Review your latest games</h2><a href="#/games">All games</a></header>
+        ${latestGames(t.new_games)}</section>
+      <section class="hm-habits" aria-labelledby="hm-habits-h"><header class="hm-sec-head"><h2 id="hm-habits-h">All-time habits</h2><a href="#/insights">Patterns</a></header>
+        ${t.habits.length ? habitBars(t.habits, 3, { advice: false }) : `<p class="hm-empty">Waiting for analysis. Your most common mistakes show up here.</p>`}
+        ${t.timeouts ? `<p class="hm-note">${t.timeouts} of your ${t.losses} losses were on time. Move faster in positions you know, and keep your time for the critical moments.</p>` : ""}</section>
+    </div>
+  </div>`;
+  Bots.dropBrokenPortraits($view);
   $view.querySelectorAll("#t-start, #preview-start").forEach(button => {
     button.onclick = () => startSession(left ? "Today's session" : "Extra practice", ids);
   });
+  const more = document.getElementById("hm-focus-more");
+  if (more) more.onclick = () => {
+    const list = document.getElementById("hm-focus-games");
+    list.hidden = !list.hidden;
+    more.setAttribute("aria-expanded", String(!list.hidden));
+  };
   $view.querySelectorAll("[data-review]").forEach((b) => (b.onclick = () => {
     const g = t.new_games.find((x) => x.game_id === b.dataset.review);
-    startSession(`Review: your game against ${opponent(g.game)}`, g.drill_ids);
+    startSession(`Review: your game against ${homeOpponent(g.game).name}`, g.drill_ids);
   }));
 };
 
