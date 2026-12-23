@@ -341,7 +341,7 @@ def test_a_user_bot_plays_and_is_saved_by_name(client: TestClient, monkeypatch: 
     assert stored and engine.calls and engine.calls[0][1] == stored["play"]["multipv"]
     r = client.post("/api/play/save", json={"moves": ["e2e4", "e7e5", "g1f3"], "color": "w", "level": f"bot:{made['id']}", "result": "1-0"})
     g = db.required("SELECT black, opening FROM games WHERE id = ?", (r.json()["id"],))
-    assert g == {"black": "Captain Barnacle (bot)", "opening": "vs Captain Barnacle"}
+    assert g == {"black": "Captain Barnacle (bot)", "opening": "King's Knight Opening"}
 
 
 def test_a_user_bot_chats_with_canned_lines(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -369,7 +369,7 @@ def test_today_session_marks_source_and_focus_history(tmp_path: Path, monkeypatc
         "INSERT INTO drills(epd, fen, played, best, loss, ply, kind, game_id, due_at, created_at, source, times_seen) "
         "VALUES (?, ?, 'e2e4', 'd2d4', ?, ?, 'pattern', ?, 0, 0, ?, 2)",
         [
-            ("a", chess.STARTING_FEN, 0.4, 4, "g1", "game"),
+            ("a", chess.STARTING_FEN.rsplit(" ", 1)[0] + " 3", 0.4, 4, "g1", "game"),
             ("b", chess.STARTING_FEN, 0.1, 9, "g2", "game"),
             ("c", chess.STARTING_FEN, 0.0, 2, None, "line"),
         ],
