@@ -55,13 +55,31 @@ export function card(b, selected, esc) {
     </button>`;
 }
 
-// The built-ins, then your bots (each with a small menu: edit, export, delete), then the dashed "Create a bot" card.
-export function picker(bots, selected, esc) {
+// The engines (Pawn, Stockfish) sit in the picker next to the bots: a drawn mark instead of a portrait.
+const ENGINE_MARKS = {
+  pawn: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3.2a3.3 3.3 0 0 0-2 5.95c-1.1.6-1.8 1.5-1.8 2.6h7.6c0-1.1-.7-2-1.8-2.6A3.3 3.3 0 0 0 12 3.2ZM9.4 12.9c-.1 2.3-1.1 4.1-2.6 5.4h10.4c-1.5-1.3-2.5-3.1-2.6-5.4ZM5.6 19.4h12.8V21H5.6Z"/></svg>`,
+  sf: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12c2.6-4.2 7.6-5.6 11.6-3L20 5.5v13L14.6 15C10.6 17.6 5.6 16.2 3 12Z"/><path d="M7.5 11.2v.1"/></svg>`,
+};
+export function engineAvatar(key, size = 40) {
+  return `<span class="bot-av engine-av" style="--bot:var(--accent);--size:${size}px" aria-hidden="true">${ENGINE_MARKS[key] || ""}</span>`;
+}
+export function engineCard(e, selected, esc) {
+  const rec = e.record ? `<span class="bot-rec${e.record.games ? "" : " none"}" title="${esc(recordTitle(e.record))}">${esc(recordShort(e.record))}</span>` : "";
+  return `<button type="button" class="bot-card engine" data-opp="${esc(e.key)}" aria-pressed="${!!selected}" style="--bot:var(--accent)">
+      ${engineAvatar(e.key, 44)}
+      <span class="bot-meta"><span class="bot-name"><b>${esc(e.name)}</b><span class="bot-rating">${esc(e.rating)}</span></span>
+        <span class="bot-title">${esc(e.title)}</span><span class="bot-tag">${esc(e.about)}</span>${rec}</span>
+    </button>`;
+}
+
+// The built-ins, then your bots (each with a small menu: edit, export, delete), then the dashed "Create a bot" card,
+// then anything else the page adds (the engines on the Play page).
+export function picker(bots, selected, esc, extra = "") {
   const items = bots.map((b) => (b.custom
     ? `<div class="bot-slot">${card(b, selected, esc)}<button type="button" class="bot-more" data-more="${esc(b.id)}" aria-haspopup="true" aria-expanded="false" aria-label="More for ${esc(b.name)}" title="Edit, export or delete">⋯</button></div>`
     : card(b, selected, esc)));
   items.push(`<a class="bot-new" href="#/bot/new"><span class="bot-new-plus" aria-hidden="true">+</span><span class="bot-meta"><b>Create a bot</b><span class="bot-tag">Describe a character: it plays your way and talks while it plays.</span></span></a>`);
-  return `<div class="bot-grid" role="group" aria-label="Choose a bot">${items.join("")}</div>`;
+  return `<div class="bot-grid" role="group" aria-label="Choose a bot">${items.join("")}${extra}</div>`;
 }
 
 // The menu on one of your bots. Delete takes two steps (no browser dialog): "Delete for good" or "Keep it".
@@ -77,15 +95,25 @@ export function cardMenu(btn, bot, { api, esc, toast, onDeleted }) {
     <a class="share-item" href="/api/bots/${encodeURIComponent(bot.id)}/export?download=1" download>Export as a file</a>
     <button type="button" class="share-item bot-del">Delete…</button>`;
   slot.appendChild(pop);
-  if (slot.getBoundingClientRect().bottom + pop.offsetHeight + 12 > innerHeight && slot.getBoundingClientRect().top > pop.offsetHeight + 12) pop.classList.add("up");
+  // Fixed to the viewport, so a picker that scrolls sideways (and so clips its overflow) can't cut the menu off.
+  const place = () => {
+    const at = btn.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(at.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = `${at.bottom + 4 + pop.offsetHeight + 8 > innerHeight && at.top > pop.offsetHeight + 12 ? at.top - pop.offsetHeight - 4 : at.bottom + 4}px`;
+  };
+  Object.assign(pop.style, { position: "fixed", right: "auto", bottom: "auto" });
+  place();
   btn.setAttribute("aria-expanded", "true");
+  const onScroll = (e) => { if (!pop.contains(e.target)) place(); }; // follow the card when the strip or page scrolls
   const close = (focus = true) => {
     pop.remove();
     btn.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outside, true);
     document.removeEventListener("keydown", onEsc, true);
+    document.removeEventListener("scroll", onScroll, true);
     if (focus) btn.focus();
   };
+  document.addEventListener("scroll", onScroll, true);
   pop._close = close;
   const outside = (e) => { if (!slot.contains(e.target)) close(false); };
   const onEsc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
@@ -109,23 +137,6 @@ export function cardMenu(btn, bot, { api, esc, toast, onDeleted }) {
     keep.focus();
   };
   pop.querySelector(".share-item").focus();
-}
-
-export function chatPanel(bot, esc) {
-  return `<section class="bot-chat" style="--bot:${esc(bot.color)}" aria-label="Chat with ${esc(bot.name)}">
-    <header class="bot-chat-head">${avatar(bot, esc, 40)}<div><b>${esc(bot.name)}</b><span class="small">${esc(bot.title)}${bot.title ? " · " : ""}about ${bot.rating}</span>
-      <span class="small bot-chat-rec" id="bc-record"></span></div>
-      <span class="bot-offline small" id="bc-offline" hidden>offline lines</span></header>
-    <div class="bot-msgs" id="bc-msgs" aria-live="polite"></div>
-    <div class="bot-typing small" id="bc-typing" hidden></div>
-    <form class="bot-input" id="bc-form"><input id="bc-in" maxlength="500" autocomplete="off" aria-label="Message to ${esc(bot.name)}" placeholder="Say something to ${esc(bot.name)}…">
-      <button id="bc-send">Send</button></form>
-  </section>`;
-}
-
-export function bubbles(chat, esc) {
-  if (!chat.length) return `<p class="small bot-empty">Start a game and say hello.</p>`;
-  return chat.map((m) => `<div class="bot-msg ${m.who === "you" ? "you" : "bot"}">${esc(m.text)}</div>`).join("");
 }
 
 // Win probability for `color` ("w" or "b") from a /api/play state: Stockfish's when there is one, else Pawn's.

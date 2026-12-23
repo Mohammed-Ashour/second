@@ -173,6 +173,18 @@ def test_api_lists_records(client: TestClient) -> None:
     assert client.get("/api/bots/u-deleted-abcd/record").json()["record"]["games"] == 0
 
 
+def test_engine_records(client: TestClient) -> None:
+    """Pawn and Stockfish aren't bots: their records count games by the stored opponent name, all levels together."""
+    play(client, "club", result="1-0")  # a win against Pawn
+    play(client, "beginner", result="1-0", color="b")  # a loss against Pawn (as Black)
+    play(client, "sf:4", result="1/2-1/2")  # a draw against Stockfish
+    play(client, "bot:testy", result="1-0")  # a bot game doesn't count for the engines
+    play(client, "club", result="*")  # unfinished: doesn't count
+    engines = client.get("/api/bots").json()["engines"]
+    assert engines["pawn"] == {"wins": 1, "draws": 0, "losses": 1, "games": 2, "last": "loss", "streak": {"kind": "loss", "n": 1}}
+    assert engines["stockfish"]["draws"] == 1 and engines["stockfish"]["games"] == 1
+
+
 # ------------------------------------------------------------------------------ the bot knows
 
 

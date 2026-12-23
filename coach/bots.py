@@ -285,6 +285,26 @@ def records() -> dict[str, dict]:
     return {bot_id: _tally(found) for bot_id, found in scores.items()}
 
 
+# The engines on the Play page aren't bots: their games have no games.bot, and the opponent is stored by name
+# ("Pawn (club)", "Stockfish (depth 4)"), so they count by that name, every level or depth together.
+ENGINES = {"pawn": "Pawn (%", "stockfish": "Stockfish (%"}
+
+
+def engine_records() -> dict[str, dict]:
+    """"pawn" / "stockfish" -> your record against that engine (games played here, any level or depth)."""
+    out = {}
+    for key, like in ENGINES.items():
+        rows = db.rows(
+            _FINISHED.format(
+                cols="user_score",
+                where="platform = 'local' AND bot IS NULL AND (CASE WHEN user_color = 'w' THEN black ELSE white END) LIKE ?",
+            ),
+            (like,),
+        )
+        out[key] = _tally([r["user_score"] for r in rows])
+    return out
+
+
 def record_facts(rec: dict, this_game: Literal["before", "included"] = "before") -> str:
     """The record as a FACTS line, from the bot's point of view. `this_game`: whether the game being talked about is
     already counted (it is once the game is over and saved)."""
@@ -826,7 +846,7 @@ def ask_pi(model: str, system: str, prompt: str, timeout: int = PI_TIMEOUT) -> t
 @router.get("")
 def list_bots() -> dict:
     model, reason = chat_model()
-    return {"bots": bots(), "chat": {"llm": model is not None, "model": model, "reason": reason}, "designer": designer_options()}
+    return {"bots": bots(), "engines": engine_records(), "chat": {"llm": model is not None, "model": model, "reason": reason}, "designer": designer_options()}
 
 
 @router.get("/{bot_id}/record")

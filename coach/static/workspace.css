@@ -89,7 +89,12 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
 @media (min-width: 1001px) {
   body:has(.boardpage) main { max-width: 1840px; padding: 14px clamp(24px, 2.5vw, 52px) 28px; margin-left: auto; }
   body:has(.boardpage) #view > .sub, .an-head .sub { margin-bottom: 10px; }
-  body[data-page="play"] #view > .sub { display: none; }
+  /* Play: the panel is as tall as the board column (contain: size keeps a long move list from stretching the row);
+     the open opponent strip takes its height from the board, not the panel. */
+  body[data-page="play"] #view .boardpage { --allowance: 252px; align-items: stretch; }
+  body[data-page="play"]:has(#p-strip:not([hidden])) #view .boardpage { --allowance: 344px; }
+  body[data-page="play"] #view .boardpage > .play-panel { contain: size; max-height: none; padding: 0; overflow: hidden; min-height: 440px; }
+  body[data-page="play"] #view .boardpage > .play-board { align-self: start; }
   body #view .boardpage {
     --allowance: 206px;
     --board-width: min(var(--board-share, 61%), calc(100% - 346px), max(300px, 100dvh - var(--allowance)), 1040px);
@@ -131,7 +136,30 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
   #rep-root > .card { overflow-x: auto; }
   #view .boardpage .lesson-step { flex-wrap: nowrap; gap: 4px; }
   .lesson-step button { padding-inline: 8px; }
-  body[data-page="play"] #view > .sub { display: none; }
+  /* Play on a phone: the panel's parts join the page flow so the toolbar sits right under the board, then the chat */
+  body[data-page="play"] #view .boardpage > .play-panel { display: contents; }
+  body[data-page="play"] .play-panel > * { width: min(100%, 560px); margin-inline: auto; }
+  body[data-page="play"] .play-board { order: 1; }
+  body[data-page="play"] .pp-tools { order: 2; border: 1px solid var(--rule-2); border-radius: var(--radius-md); background: var(--sheet); overflow: hidden; }
+  body[data-page="play"] .pp-status { order: 3; padding: 0 2px; border: 0; min-height: 0; }
+  body[data-page="play"] .play-panel #p-confirm, body[data-page="play"] .play-panel #p-hints { order: 3; padding: 0 2px; }
+  body[data-page="play"] .play-panel #p-confirm:empty, body[data-page="play"] .play-panel #p-hints:empty { display: none; }
+  body[data-page="play"] .play-panel .pp-head { order: 4; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--rule); border-radius: var(--radius-md) var(--radius-md) 0 0; }
+  body[data-page="play"] .play-panel:not(.bot-chat) .pp-head { border-radius: var(--radius-md); }
+  body[data-page="play"] .pp-head .bot-av { width: 44px; height: 44px; }
+  body[data-page="play"] .play-panel .pp-who b { font-size: 18px; }
+  body[data-page="play"] .pp-say { order: 5; margin-top: -12px; padding: var(--space-3); border: 1px solid var(--rule); border-top: 0; background: var(--sheet); }
+  body[data-page="play"] .play-panel .bot-input { order: 6; margin-top: -12px; padding: 0 var(--space-3) var(--space-3); border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--sheet); }
+  body[data-page="play"] .pp-moves { order: 7; flex: none; max-height: 50dvh; padding: 0; }
+  body[data-page="play"] .play-moves thead th { background: var(--paper); }
+  .play-head { gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+  .play-head h1 { font-size: 28px; }
+  .play-setup { order: 3; flex-basis: 100%; font-size: 15.5px; }
+  .ps-opt, button.ps-opt { font-size: 15.5px; }
+  .play-strip { margin: 0 -14px var(--space-3); }
+  .play-strip .bot-grid { padding-inline: 14px; scroll-padding-inline: 14px; }
+  .play-strip .bot-grid > * { flex-basis: 176px; }
+  .play-strip .bot-card.engine { flex-basis: 188px; }
   main { width: 100%; padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) calc(var(--bottom) + 18px) max(14px, env(safe-area-inset-left)); }
   #tools { gap: 6px; min-height: 40px; margin-bottom: 10px; }
   #tools button { padding: 7px 9px; font-size: 14px; }
