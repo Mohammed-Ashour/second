@@ -1267,6 +1267,8 @@ routes.play = async (_, params) => {
     if (color === "r") color = Math.random() < 0.5 ? "w" : "b";
     const fen = document.getElementById("p-fen").value.trim() || null;
     g = { start_fen: fen, moves: [], color, level: chosenLevel(), over: false, chat: [], gid: Date.now(), botMoves: 0, lastAuto: -9 };
+    const game = g;
+    board.el.inert = true;
     board.setOrientation(color);
     askResign(false);
     document.getElementById("p-hints").textContent = "";
@@ -1278,6 +1280,7 @@ routes.play = async (_, params) => {
       if (state.turn !== color && !state.over && !await sync(true)) return;
       if (isBot(g.level)) botSay("greet");
     } catch (e) { toast(e.message); }
+    finally { if (g === game) board.el.inert = false; }
   }
 
   // ---- the side panel: the opponent, its latest line in a balloon, and your reply box (bots only)
