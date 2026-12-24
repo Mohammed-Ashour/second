@@ -75,6 +75,8 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
 #ginfo { font: 400 18px/1.5 var(--serif); }
 #ginfo .small, #ginfo button { font: 400 15px/1.5 Barlow, sans-serif; }
 #ginfo .habit-note { font-size: 17px; }
+.game-reply { margin: 6px 0; min-height: 1.4em; }
+#g-evalrow .evalbar[hidden] { display: none; }
 #ggraph .evalgraph { height: 36px; border-radius: 3px; }
 #ggraph.expanded .evalgraph { height: 96px; }
 .game-panel details { margin-top: 12px; }
@@ -100,7 +102,7 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
     --board-width: min(var(--board-share, 61%), calc(100% - 346px), max(300px, 100dvh - var(--allowance)), 1040px);
     position: relative; display: grid; grid-template-columns: var(--board-width) minmax(0, 1fr); gap: 32px; align-items: start;
   }
-  body[data-page="game"] #view .boardpage { --allowance: 276px; }
+  body[data-page="game"] #view .boardpage { --allowance: 320px; }
   body:is([data-page="analysis"], [data-page="branches"]) #view .boardpage { --allowance: 300px; }
   body[data-page="line"] #view .boardpage { --allowance: 245px; }
   body[data-page="vision"] #view .boardpage { --allowance: 250px; }
@@ -186,7 +188,7 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
   .game-panel #ginfo { font-size: 17px; }
   #view .game-stage .mat-strip { height: 17px; }
   #view .game-stage .mat-group img { width: 16px; height: 16px; }
-  #view .game-stage { width: min(100%, 560px, max(240px, 100svh - 386px)); }
+  #view .game-stage { width: min(100%, 560px, max(240px, 100svh - 430px)); }
   .game-panel .game-tabs { position: sticky; top: 0; background: var(--paper); z-index: 2; }
   .game-title h1 { font-size: 19px; }
   .game-title { font-size: 14px; }

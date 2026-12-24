@@ -1618,6 +1618,11 @@ routes.game = async ([id], params = {}) => {
   $view.innerHTML = `<div class="game-title"><h1>${esc(g.white)} – ${esc(g.black)} <span class="small">${esc(g.result)}</span></h1>
       ${g.analysed === 1 ? `<a href="#/review/${encodeURIComponent(g.id)}">Guided review</a>` : ""}</div>
     <div class="boardpage"><div class="game-stage"><div id="gboard"></div>
+      <div class="evalrow" id="g-evalrow" title="Stockfish's evaluation of the position on the board">
+        <div class="evalbar" role="meter" aria-label="White's winning chances" aria-valuemin="0" aria-valuemax="100" id="g-evalbar"><i id="g-eval"></i></div>
+        <span class="eval-v" id="g-eval-v"></span>
+      </div>
+      <p class="small game-reply" id="g-reply"></p>
       <div id="ggraph" title="Select a move on the evaluation timeline"></div>
       <div class="move-controls"><button id="g-first" aria-label="First move" title="Start (Home)">«</button>
         <button id="g-prev" aria-label="Previous move" title="Previous (←)">‹</button><output id="g-step"></output>
@@ -1714,8 +1719,25 @@ routes.game = async ([id], params = {}) => {
       ${nextMv?.best_san ? `<p>Stockfish: ${san(nextMv.best_san)}</p>` : ""}
       ${nextMv?.pawn_best_san ? `<p>Pawn's first choice: ${san(nextMv.pawn_best_san)}</p>` : ""}
       ${prev?.pawn_best_san && prev.by_user ? `<p class="small">Before your last move, Pawn chose ${san(prev.pawn_best_san)}. ${prev.pawn_found ? "It matched Stockfish without searching." : "It missed Stockfish's choice, too."}</p>` : ""}`;
-    const arrows = [];
-    if (nextMv && nextMv.best && nextMv.best !== nextMv.uci) arrows.push({ uci: nextMv.best, color: BEST });
+    const sideToMove = fen.split(" ")[1] === "w" ? "White" : "Black";
+    const reply = nextMv?.best_san ? `${sideToMove} to move · Best reply: ${nextMv.best_san}` :
+      nextMv ? `${sideToMove} to move · Best reply not analysed` : "End of game";
+    document.getElementById("g-reply").textContent = reply;
+    const value = wp[cur];
+    const bar = document.getElementById("g-evalbar");
+    bar.hidden = value == null;
+    if (value != null) {
+      const p = Math.round(Math.max(0, Math.min(1, value)) * 100);
+      document.getElementById("g-eval").style.width = `${p}%`;
+      bar.setAttribute("aria-valuenow", String(p));
+      bar.setAttribute("aria-valuetext", `White ${p}%, Black ${100 - p}%`);
+      document.getElementById("g-eval-v").textContent = Math.abs(p - 50) <= 2 ? "About even" : p > 50 ? `White ${p}%` : `Black ${100 - p}%`;
+    } else {
+      bar.removeAttribute("aria-valuenow");
+      bar.removeAttribute("aria-valuetext");
+      document.getElementById("g-eval-v").textContent = "Not analysed";
+    }
+    const arrows = nextMv?.best ? [{ uci: nextMv.best, color: BEST }] : [];
     board.set({ fen, legal: [], movable: null, last: prev ? prev.uci : null, arrows });
     document.getElementById("ggraph").innerHTML = evalGraph(wp, cur, marks);
     if (matchMedia("(max-width: 1000px)").matches && actions.hidden) panel.scrollTop = 0;
@@ -1726,8 +1748,7 @@ routes.game = async ([id], params = {}) => {
       const who = prev.by_user ? "You" : "Opponent";
       info.innerHTML = `<b>${who}: ${san(prev.san)}</b> <span class="c-${prev.class}">${prev.class}</span>
         ${prev.loss > 0.004 ? ` <span class="small">(−${pct(prev.loss, 1)} win chance)</span>` : ""}
-        ${prev.best && prev.best !== prev.uci ? `<br>Better was ${san(prev.best_san)}` : ""}
-        ${arrows.length ? `<br><span class="small">Best continuation: ${san(nextMv.best_san)}</span>` : ""}
+        ${prev.best && prev.best !== prev.uci ? `<br>Better before ${san(prev.san)}: ${san(prev.best_san)}` : ""}
         ${prev.by_user && prev.motif_label ? `<div class="habit-note"><b>${esc(prev.motif_label)}.</b> ${esc(prev.motif_advice)}</div>` : ""}
         ${["inaccuracy", "mistake", "blunder"].includes(prev.class) ? `<div style="margin-top:8px"><button id="g-why" title="Ask the teacher to explain this move, checked with Stockfish">Why? Ask the teacher</button></div>` : ""}`;
       const why = document.getElementById("g-why");
