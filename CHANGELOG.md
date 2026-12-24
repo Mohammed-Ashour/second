@@ -4,6 +4,18 @@ All notable changes to Second are documented here. The format is based on [Keep 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+### Fixed
+
+- Game review shows a labeled best-reply arrow for the side to move, including when that reply matches the move played. Alternatives to the selected move are labeled separately in the coach panel.
+- Restored the current-position evaluation bar beneath the review board, with White/Black winning chances, an explicit unavailable state for missing analysis, and controls that remain visible on phones.
+- Play ignores stale board responses after a new game or page change. Board input pauses during setup, and bot greetings arrive once the board is ready.
+
+### Changed
+
+- Updated the README, all seven GIF/MP4 demo pairs and all seven screenshots for the 0.3.0 interface, using public demo games and a fresh Linux installation recording.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
