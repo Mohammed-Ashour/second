@@ -1193,14 +1193,20 @@ routes.play = async (_, params) => {
     refreshRecord(game.level);
   }
 
+  let syncSeq = 0;
   async function sync(engine) {
+    if (!board.el.isConnected) return false;
+    const seq = ++syncSeq;
+    const game = g;
     busy = engine;
     if (engine && state) {
       document.getElementById("p-status").textContent = `${shortName(g.level)} is thinking…`;
     }
     const s = await post("/api/play", { start_fen: g.start_fen, moves: g.moves, level: g.level, engine_move: engine, evaluate: true });
+    if (seq !== syncSeq || game !== g || !board.el.isConnected) return false;
     busy = false;
     render(s);
+    return true;
   }
 
   // Blunder check: pause before the move is played. Resolves true to play it, false to take it back.
@@ -1250,7 +1256,7 @@ routes.play = async (_, params) => {
     document.getElementById("p-hints").textContent = "";
     const before = state;
     try {
-      await sync(false);
+      if (!await sync(false)) return;
       const mine = state;
       if (!state.over) await sync(true);
       if (isBot(g.level) && !state.over && !g.over) botReact(before, mine, state === mine ? null : state);
@@ -1267,10 +1273,10 @@ routes.play = async (_, params) => {
     document.getElementById("p-confirm").innerHTML = "";
     setStrip(false);
     renderPanel();
-    if (isBot(g.level)) botSay("greet");
     try {
-      await sync(false);
-      if (state.turn !== color && !state.over) await sync(true);
+      if (!await sync(false)) return;
+      if (state.turn !== color && !state.over && !await sync(true)) return;
+      if (isBot(g.level)) botSay("greet");
     } catch (e) { toast(e.message); }
   }
 
@@ -1492,7 +1498,7 @@ routes.play = async (_, params) => {
     await newGame(g.color);
   } else {
     board.setOrientation(g.color);
-    await sync(false);
+    if (!await sync(false)) return;
     if (!g.over && !state.over && state.turn !== g.color) await sync(true);
   }
 };
