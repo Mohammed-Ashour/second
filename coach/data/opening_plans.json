@@ -1,0 +1,278 @@
+{
+  "plans": [
+    {
+      "lesson": "italian",
+      "chapter": 0,
+      "moves": "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3 Ba7 h3 h6 Nbd2",
+      "created_at": 1798416000,
+      "goal": "Keep e4 solid, improve the d2 knight, then open the centre with d4 when it suits you.",
+      "beats": [
+        {
+          "actor": "w",
+          "title": "Keep the centre solid",
+          "text": "The d3 pawn, the rook on e1 and the knight on d2 all protect e4. Your king is castled, so you can improve your pieces before opening anything.",
+          "routes": [],
+          "squares": [
+            "e4"
+          ],
+          "support": [
+            [
+              "d3",
+              "e4"
+            ],
+            [
+              "e1",
+              "e4"
+            ],
+            [
+              "d2",
+              "e4"
+            ]
+          ]
+        },
+        {
+          "actor": "w",
+          "title": "Bring the knight to g3",
+          "text": "Over several turns, the d2 knight goes to f1 and then g3, where it watches f5 and h5. The rook has already left f1 free, and moving the knight opens the c1 bishop.",
+          "routes": [
+            {
+              "piece": "N",
+              "path": [
+                "d2",
+                "f1",
+                "g3"
+              ]
+            }
+          ],
+          "squares": [
+            "f5",
+            "h5"
+          ],
+          "support": []
+        },
+        {
+          "actor": "w",
+          "title": "Prepare d4",
+          "text": "The c3 pawn and the f3 knight support a push to d4. It takes space and blunts the bishop on a7. Play it when your pieces are ready, not by a fixed move number.",
+          "routes": [
+            {
+              "piece": "P",
+              "path": [
+                "d3",
+                "d4"
+              ]
+            }
+          ],
+          "squares": [
+            "d4"
+          ],
+          "support": [
+            [
+              "c3",
+              "d4"
+            ],
+            [
+              "f3",
+              "d4"
+            ]
+          ]
+        },
+        {
+          "actor": "b",
+          "title": "Finish developing",
+          "text": "Black often brings the bishop to e6, offering to trade your b3 bishop, and the rook to e8, where it backs up e5 once the bishop leaves the e-file. Bc2 is a simple way to avoid the trade.",
+          "routes": [
+            {
+              "piece": "B",
+              "path": [
+                "c8",
+                "e6"
+              ]
+            },
+            {
+              "piece": "R",
+              "path": [
+                "f8",
+                "e8"
+              ]
+            }
+          ],
+          "squares": [
+            "b3"
+          ],
+          "support": [
+            [
+              "e6",
+              "b3"
+            ]
+          ]
+        },
+        {
+          "actor": "b",
+          "title": "Break with ...d5",
+          "text": "Black wants a share of the centre too. The push usually needs preparation: played too early, it can leave the e5 pawn loose after the pawns are exchanged on d5.",
+          "routes": [
+            {
+              "piece": "P",
+              "path": [
+                "d6",
+                "d5"
+              ]
+            }
+          ],
+          "squares": [
+            "d5",
+            "e4"
+          ],
+          "support": [
+            [
+              "f6",
+              "d5"
+            ],
+            [
+              "d5",
+              "e4"
+            ]
+          ]
+        }
+      ],
+      "watch": "If Black plays ...d5, stop and look at e4 and e5 before continuing the knight tour. The centre may open right away."
+    },
+    {
+      "lesson": "caro-kann",
+      "chapter": 0,
+      "moves": "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 cxd4 Nxd4 Ne7 O-O Nbc6",
+      "created_at": 1798416000,
+      "goal": "Trade on d4, turn your knights on the e5 pawn, then get your king safe.",
+      "beats": [
+        {
+          "actor": "b",
+          "title": "Keep f5 protected",
+          "text": "White's d4 knight attacks your bishop. While your knight stays on e7, you can answer Nxf5 with ...Nxf5 and hit the bishop on e3. Leave it there until the d4 knight is gone.",
+          "routes": [],
+          "squares": [
+            "f5"
+          ],
+          "support": [
+            [
+              "e7",
+              "f5"
+            ],
+            [
+              "e6",
+              "f5"
+            ]
+          ]
+        },
+        {
+          "actor": "b",
+          "title": "Trade on d4, then press e5",
+          "text": "Exchange your c6 knight on d4. That frees c6 for the other knight, which then attacks e5 and whatever recaptured on d4.",
+          "routes": [
+            {
+              "piece": "N",
+              "path": [
+                "c6",
+                "d4"
+              ]
+            },
+            {
+              "piece": "N",
+              "path": [
+                "e7",
+                "c6"
+              ]
+            }
+          ],
+          "squares": [
+            "d4",
+            "e5"
+          ],
+          "support": [
+            [
+              "c6",
+              "e5"
+            ],
+            [
+              "c6",
+              "d4"
+            ]
+          ]
+        },
+        {
+          "actor": "b",
+          "title": "Develop and castle",
+          "text": "The knight on e7 blocks your dark-squared bishop. Once it moves, bring the bishop to e7 and castle kingside.",
+          "routes": [
+            {
+              "piece": "B",
+              "path": [
+                "f8",
+                "e7"
+              ]
+            },
+            {
+              "piece": "K",
+              "path": [
+                "e8",
+                "g8"
+              ]
+            }
+          ],
+          "squares": [
+            "e7",
+            "g8"
+          ],
+          "support": []
+        },
+        {
+          "actor": "w",
+          "title": "Hold e5 with f4",
+          "text": "A pawn on f4 protects e5 and keeps the space advantage. It can also prepare g4, chasing your bishop.",
+          "routes": [
+            {
+              "piece": "P",
+              "path": [
+                "f2",
+                "f4"
+              ]
+            }
+          ],
+          "squares": [
+            "e5"
+          ],
+          "support": [
+            [
+              "f4",
+              "e5"
+            ]
+          ]
+        },
+        {
+          "actor": "w",
+          "title": "Challenge d5 with c4",
+          "text": "White can attack d5 with the c-pawn and try to open the centre while your king is still on e8.",
+          "routes": [
+            {
+              "piece": "P",
+              "path": [
+                "c2",
+                "c4"
+              ]
+            }
+          ],
+          "squares": [
+            "d5"
+          ],
+          "support": [
+            [
+              "c4",
+              "d5"
+            ]
+          ]
+        }
+      ],
+      "watch": "If White plays Bb5, your c6 knight is pinned to the king and can't take on d4 yet. Also check Nxf5 and g4 before moving the e7 knight. Against Bb5, ...a6 is a good reply."
+    }
+  ]
+}

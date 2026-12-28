@@ -7,6 +7,7 @@ import { Board } from "./board.js";
 let T = null; // the panel, once built
 
 // opts.question: start a new chat and ask it straight away (the "Why?" buttons).
+// opts.point: the { context, ... } that question is about, when the page may show something else by the time it is sent.
 // opts.chat: open that past chat (the Teacher chats page).
 export function openTeacher(ctx, opts = {}) {
   if (!T) T = build(ctx);
@@ -314,9 +315,9 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   }
 
   // ---------------------------------------------------------------- asking
-  async function send(question) {
+  async function send(question, point) {
     const q = (question ?? $("tc-q").value).trim();
-    const p = provider();
+    const p = point || provider();
     if (!q || busy || !p) return;
     if (!status || !status.ready) { toast("The teacher isn't available."); return; }
     busy = true;
@@ -434,7 +435,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
   });
 
   let timer = null;
-  function open({ question, chat } = {}) {
+  function open({ question, chat, point } = {}) {
     if (chat) { chatId = chat; sessionStorage.setItem("teacher-chat", chat); }
     el.classList.add("open");
     document.body.classList.add("teacher-open");
@@ -448,7 +449,7 @@ function build({ api, esc, san, toast, saveDialog, getProvider }) {
       if (!question) return;
       if (busy) { toast("The teacher is still answering. Ask again when it's done."); return; }
       newChat();
-      send(question);
+      send(question, point);
     }).catch((e) => toast(e.message));
     if (matchMedia("(min-width: 1001px)").matches) $("tc-q").focus({ preventScroll: true });
   }

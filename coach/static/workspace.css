@@ -53,6 +53,94 @@ body:has(.boardpage) #zen, body.zen #zen { display: block; }
 #ls-fork h2 { margin-top: 16px; }
 #ls-fork hr { border: 0; border-top: 1px solid var(--rule); margin: 16px 0; }
 #ls-fork[inert] { opacity: .7; }
+
+/* opening plans (openingplans.js): the plan panel beside the lesson board, and the caption under it */
+#ls-plan-open { min-height: 40px; margin: 0 0 var(--space-3); }
+#ls-plan-caption { margin-top: var(--space-3); padding-left: 29px; color: var(--ink-2); font: var(--type-meta); }
+#ls-plan-caption p { margin: 0 0 var(--space-1); }
+#ls-plan-caption b { color: var(--ink); font-weight: 600; }
+#ls-plan-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-top: 8px; padding-left: 29px; }
+#ls-plan-nav[hidden] { display: none; }
+#ls-plan-nav button { flex: none; width: 44px; min-height: 44px; padding: 0; font: 24px/1 var(--serif); }
+#ls-plan-nav button[aria-disabled="true"] { opacity: .4; cursor: default; }
+#ls-plan-nav p { flex: 0 1 380px; min-width: 0; margin: 0; text-align: center; }
+#ls-plan-nav span { display: block; font: 500 12px/14px var(--cond); color: var(--muted); }
+#ls-plan-nav b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: 600 14px/17px var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+.plan-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.plan-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.plan-legend svg { flex: none; width: 34px; height: 12px; }
+.plan-legend svg:has(circle) { width: 16px; height: 16px; }
+#ls-plan h2 { margin: var(--space-3) 0; overflow-wrap: anywhere; }
+#ls-plan h2:focus { outline: none; }
+#ls-plan h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+#ls-plan button { min-height: 40px; }
+.plan-back { padding-left: 0 !important; text-align: left; }
+.plan-sides { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; margin: 0 0 var(--space-3); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-md); }
+.plan-sides button { flex: 1 1 auto; background: transparent; border-color: transparent; color: var(--ink-2); font-size: 14px; padding: 6px 10px; }
+.plan-sides button:hover { background: var(--hover); }
+.plan-sides button[aria-pressed="true"] { background: var(--accent-tint-hi); color: var(--ink); }
+.plan-steps { list-style: none; margin: 0; padding: 0; }
+.plan-steps li { border-bottom: 1px solid var(--rule); }
+.plan-step { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 46px !important; padding: 8px 6px; text-align: left; background: transparent !important; border-color: transparent !important; color: var(--ink-2); overflow-wrap: anywhere; }
+.plan-step:hover, .plan-step[aria-pressed="true"] { color: var(--ink); }
+.plan-step[aria-pressed="true"] { font-weight: 600; }
+ul.plan-steps .plan-step[aria-pressed="true"] { background: var(--accent-tint) !important; }
+.plan-num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--rule-2); border-radius: 50%; font: 600 13px/1 var(--cond); font-variant-numeric: tabular-nums; }
+.plan-step[aria-pressed="true"] .plan-num { background: var(--accent-tint-hi); border-color: var(--accent); color: var(--ink); }
+.plan-detail { position: relative; margin: var(--space-4) 0; min-height: 92px; font: 400 16.5px/1.55 var(--serif); }
+.plan-detail p { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.plan-detail .plan-route-text { margin: 0 0 2px; font: var(--type-subsection); color: var(--ink); }
+.plan-detail .plan-mark-text { margin: 0 0 2px; font: var(--type-body); color: var(--ink-2); }
+.plan-detail :is(.plan-route-text, .plan-mark-text) + p:not([class]) { margin-top: var(--space-2); }
+:is(.plan-watch, .plan-alert, .plan-variation) { border: 1px solid var(--rule-2); border-radius: var(--radius-md); padding: 10px 14px; margin: 0 0 var(--space-3); background: var(--sheet); overflow-wrap: anywhere; }
+.plan-alert { border-color: color-mix(in srgb, var(--mist) 45%, transparent); background: color-mix(in srgb, var(--mist) 8%, transparent); }
+.plan-variation, .plan-old { margin-top: var(--space-3) !important; }
+.plan-variation p { margin: 0; }
+.plan-variation button { margin-top: var(--space-2); }
+.plan-source { margin: var(--space-3) 0; font: var(--type-meta); color: var(--muted); }
+.plan-actions { margin: var(--space-3) 0; }
+.plan-wait { color: var(--ink-2); }
+.plan-notes { margin: 0 0 var(--space-4); padding-left: 18px; }
+.plan-notes li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.plan-more summary { cursor: pointer; padding: 8px 0; color: var(--ink-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .plan-marks { animation: plan-in .18s ease-out; }
+  @keyframes plan-in { from { opacity: 0; } }
+}
+@media (max-width: 1000px) {
+  #ls-plan-caption { padding-left: 0; }
+  #ls-plan button { min-height: 44px; }
+  .plan-detail { min-height: 0; }
+  /* The board stays in view while you read: a compact board with the step bar, above the words or (landscape) beside them. */
+  .boardpage.planning { min-height: calc(100svh - var(--bottom)); }
+  .planning > :first-child { display: contents; }
+  .planning .ls-top { background: var(--paper); padding: max(8px, env(safe-area-inset-top)) 0 6px; }
+  .planning .ls-stage { display: block; width: var(--plan-board); margin-inline: auto; }
+  .planning :is(#ls-eval, .mat-strip) { display: none; }
+  .planning .board-wrap { touch-action: manipulation; } /* nothing to drag here, so a swipe on the board scrolls the page */
+  .planning #ls-plan-nav { padding-left: 0; min-height: 48px; margin-top: 6px; }
+  .planning #ls-plan { display: flex; flex-direction: column; }
+  .planning .plan-back { align-self: flex-start; }
+  /* the current step's words come before the list, next to the board */
+  .planning .plan-steps { order: 1; margin-bottom: var(--space-3); }
+  .planning .plan-steps ~ :not(.plan-detail) { order: 2; }
+}
+@media (max-width: 1000px) and (orientation: portrait), (max-width: 539px) {
+  #view .boardpage.planning { --plan-board: min(100%, 560px, max(180px, 100svh - var(--bottom) - 280px)); display: block; }
+  .planning :is(.ls-top, #ls-plan-caption) { width: min(100%, 560px); margin-inline: auto; }
+}
+/* too short (a zoomed-in page) and a sticky board would leave no room for the words */
+@media (max-width: 1000px) and (orientation: portrait) and (min-height: 480px), (max-width: 539px) and (min-height: 480px) {
+  .planning .ls-top { position: sticky; top: 0; z-index: 5; }
+  html:has(.planning) { scroll-padding: calc(min(100vw, 560px, max(180px, 100svh - 340px)) + 70px) 0 64px; }
+}
+@media (min-width: 540px) and (max-width: 1000px) and (orientation: landscape) {
+  #view .boardpage.planning { --plan-board: min(46vw, max(140px, 100svh - var(--bottom) - 84px)); display: grid; grid-template: auto 1fr / var(--plan-board) minmax(0, 1fr); gap: 0 20px; }
+  .planning .ls-top { grid-area: 1 / 1 / span 2; align-self: start; position: sticky; top: 0; z-index: 5; }
+  .planning #ls-plan-caption { grid-area: 1 / 2; }
+  #view .planning > .card { grid-area: 2 / 2; width: 100%; }
+  .planning .plan-title { position: static; width: auto; height: auto; clip-path: none; white-space: normal; font: var(--type-subsection); }
+}
 .move-preview { position: absolute; z-index: 6; right: 12px; top: 36px; width: min(45%, 280px); padding: 12px; background: var(--sheet); border: 1px solid var(--rule-2); box-shadow: 0 8px 26px var(--board-shadow); border-radius: 8px; pointer-events: none; }
 .move-preview > span { display: block; text-align: center; margin-top: 10px; }
 .side.compact { width: 70px; }

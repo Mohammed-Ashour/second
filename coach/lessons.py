@@ -858,7 +858,7 @@ LESSONS: list[dict] = [
                     "4...e6": "Now the pawn chain doesn't block your bishop.",
                     "5...c5": "Hit the chain at its base, d4.",
                     "7...Ne7": "f6 is taken by White's e5 pawn, so the knight goes via e7.",
-                    "8...Nbc6": "Hit the d4 knight and the e5 pawn. Next ...Ng6 and more pressure on e5.",
+                    "8...Nbc6": "Hit the d4 knight and the e5 pawn. Next, look to trade on d4 and bring the other knight to c6.",
                 },
             },
             {
@@ -1093,7 +1093,11 @@ def user_lesson(rep: dict, chapters: list[dict]) -> dict:
         "tags": json.loads(rep.get("tags") or "[]"),
         "created_at": rep.get("created_at"),
         "chapters": [
-            {"title": c["title"], "moves": c["moves"], "notes": json.loads(c.get("notes") or "{}")} for c in chapters
+            {
+                "title": c["title"], "moves": c["moves"], "notes": json.loads(c.get("notes") or "{}"),
+                "annotations": json.loads(c.get("annotations") or "[]"),  # the author's arrows and squares by ply
+            }
+            for c in chapters
         ],
     }
 

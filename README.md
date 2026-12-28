@@ -122,6 +122,10 @@ Start with one of 15 lessons for White and Black. See where you left the book in
 and practise the reply you wish you'd played. You can [build a repertoire](docs/guide.md#your-own-repertoires)
 from those games, import a PGN or share your lines with a friend.
 
+Use **What's the plan?** to see a chapter's strategic ideas as piece routes and key squares on the board.
+Prepared plans work offline; imported openings retain author diagrams and notes. With the teacher set up,
+you can draft and keep a visual plan for a chapter. See [opening plans](docs/guide.md#understand-an-openings-plan).
+
 Lichess study search uses an undocumented endpoint and can stop working.
 If it does, paste the study link into the Lichess study tab.
 

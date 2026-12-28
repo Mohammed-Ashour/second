@@ -2,6 +2,7 @@ import { Board, miniBoard, DRAW, material, parseFen } from "./board.js";
 import { updateWorkspace } from "./workspace.js";
 import { evalGraph, lineChart, stackedBars, wdl } from "./charts.js";
 import * as Bots from "./bots.js";
+import { planMode } from "./openingplans.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const $view = document.getElementById("view");
@@ -2544,12 +2545,15 @@ routes.lesson = async ([id], params) => {
           : `<p class="small">None of your games went into these lines yet. Learn them now and you'll be ready.</p>`}
       </div>
     </div></details>
-    <div class="boardpage"><div><div class="ls-stage"><div id="ls-eval" data-side="${side}" role="img"><i></i><span></span></div><div id="lsboard"></div></div>
+    <div class="boardpage"><div><div class="ls-top"><div class="ls-stage"><div id="ls-eval" data-side="${side}" role="img"><i></i><span></span></div><div id="lsboard"></div></div>
       <div class="row lesson-step"><button id="ls-first" aria-label="First move">«</button><button id="ls-prev">‹ Back</button><button id="ls-next">Next move ›</button><button id="ls-last" aria-label="Last move">»</button></div>
+      <div id="ls-plan-nav" role="group" aria-label="Plan steps" hidden><button type="button" data-go="-1">‹</button><p><span></span><b></b></p><button type="button" data-go="1">›</button></div></div>
+      <div id="ls-plan-caption" hidden></div>
     </div><div class="card">
-      <div id="ls-fork" hidden></div><div id="ls-study">
+      <div id="ls-fork" hidden></div><p id="ls-plan-status" class="sr-only" role="status"></p><section id="ls-plan" aria-label="Opening plan" hidden></section><div id="ls-study">
       <details id="ls-picker"><summary id="ls-current"></summary>
       <div class="chapters" id="ls-chs">${L.chapters.map((c, k) => `<button data-ch="${k}" style="--line:${color(local[k])}" class="chap">${k + 1}. ${esc(c.title)}${c.line ? ` <span class="tag">in repertoire</span>` : ""}</button>`).join("")}</div></details>
+      <button type="button" id="ls-plan-open">What's the plan?</button>
       <div id="ls-free" hidden></div><div id="ls-regular">
       <div id="ls-stats" class="small"></div>
       <div class="rep-line" id="ls-moves"></div>
@@ -2622,6 +2626,21 @@ routes.lesson = async ([id], params) => {
   const optionsPanel = document.getElementById("ls-options");
   const controls = $view.querySelector(".lesson-step");
   let busy = false;
+  const plan = planMode({
+    api, esc, san, toast, askInline, setTeacher, openTeacher, evaluate, board, study, controls, id, side, lesson: L,
+    panel: document.getElementById("ls-plan"), caption: document.getElementById("ls-plan-caption"),
+    nav: document.getElementById("ls-plan-nav"), status: document.getElementById("ls-plan-status"),
+    getTeacher: () => teacherProvider,
+    moveName: ply => `${moveNo(ply.label)}${san(ply.san)}`,
+  });
+  // Reply arrows that arrive or change while the plan is open belong to the lesson position waiting behind it.
+  const paint = arrows => { if (!plan.hold(arrows)) board.setArrows(arrows); };
+  document.getElementById("ls-plan-open").onclick = event => {
+    if (busy) return;
+    const cur = pos ? L.chapters[ci].plies[pos - 1] : null;
+    plan.open({chapter: ci, opener: event.currentTarget, variation: free ? free.stack.at(-1).notation : null,
+      back: free ? "Back to your variation" : cur ? `Back to ${moveNo(cur.label)}${san(cur.san)}` : "Back to the lesson"});
+  };
   const button = (text, action, primary = false, parent = fork) => {
     const element = document.createElement("button");
     element.textContent = text;
@@ -2641,6 +2660,7 @@ routes.lesson = async ([id], params) => {
     finally { busy = false; fork.inert = study.inert = controls.inert = false; }
   }
   function display(node, move, title, note) {
+    plan.leave();
     study.hidden = true;
     controls.style.display = "none";
     fork.hidden = false;
@@ -2700,8 +2720,8 @@ routes.lesson = async ([id], params) => {
       option.innerHTML = `<b>${lineText([name], node.path.length)}</b><span>${esc(title)}${selected ? " · Current" : ""}
         ${reason ? `<small>${esc(reason)}</small>` : ""}</span>`;
       option.onclick = () => run(() => play(uci));
-      option.onmouseenter = option.onfocus = () => board.setArrows([arrow]);
-      option.onmouseleave = option.onblur = () => { if (option.isConnected && fork.hidden) board.setArrows(arrows); };
+      option.onmouseenter = option.onfocus = () => paint([arrow]);
+      option.onmouseleave = option.onblur = () => { if (option.isConnected && fork.hidden) paint(arrows); };
       panel.insertBefore(option, panel.querySelector("[data-engine-replies]"));
     };
     const more = () => {
@@ -2713,12 +2733,12 @@ routes.lesson = async ([id], params) => {
         trigger.textContent = "Checking replies…";
         try {
           const result = await post("/api/hint", {fen: node.fen, depth: 12});
-          if (!trigger.isConnected || !fork.hidden || board.fen !== node.fen) return;
+          if (!trigger.isConnected || !fork.hidden || (plan.fen() ?? board.fen) !== node.fen) return;
           const before = arrows.length;
           for (const move of result.best) {
             if (move.loss <= 0.03) add(move.uci, move.san, "Stockfish", move.line.slice(0, 5).join(" "));
           }
-          board.setArrows(arrows);
+          paint(arrows);
           if (before === arrows.length) trigger.textContent = "No other close replies found";
           else trigger.remove();
         } catch (error) {
@@ -2734,6 +2754,7 @@ routes.lesson = async ([id], params) => {
   function explore(root, stack, original = null) {
     if (!fork.isConnected) return;
     if (!stack.length) return show();
+    plan.leave();
     const node = stack.at(-1);
     free = {root, stack, original};
     regular.hidden = true;
@@ -2915,6 +2936,7 @@ routes.lesson = async ([id], params) => {
   }
   function show() {
     if (!study.isConnected) return;
+    plan.leave();
     free = null;
     regular.hidden = false;
     freePanel.hidden = true;
@@ -2953,11 +2975,11 @@ routes.lesson = async ([id], params) => {
     const add = document.getElementById("ls-add");
     if (add) add.onclick = async () => { const r = await post(`/api/lessons/${id}/add`, { chapter: ci }); location.hash = `#/line/${r.ids[0]}`; };
     const all = document.getElementById("ls-addall");
-    if (all) all.onclick = async () => { await post(`/api/lessons/${id}/add`, {}); toast("All chapters added: they're now in your daily session."); routes.lesson([id], { ch: ci }); };
+    if (all) all.onclick = async () => { await post(`/api/lessons/${id}/add`, {}); toast("All chapters added: they're now in your daily session."); if (!study.isConnected) return; if (cleanup) { cleanup(); cleanup = null; } routes.lesson([id], { ch: ci }); };
     document.querySelectorAll("#ls-moves [data-pos]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); pos = +a.dataset.pos; show(); }));
   }
   const step = (delta) => {
-    if (!fork.hidden || busy) return;
+    if (!fork.hidden || busy || plan.fen()) return;
     if (free) {
       if (delta < 0) explore(free.root, free.stack.slice(0, -1), free.original);
       return;
@@ -2983,11 +3005,19 @@ routes.lesson = async ([id], params) => {
   }));
   const key = (e) => {
     if (e.target.closest("input, textarea, select, dialog") || document.querySelector("dialog[open]")) return;
+    if (plan.key(e)) return;
     if (e.key === "ArrowRight") step(1);
     else if (e.key === "ArrowLeft") step(-1);
   };
   window.addEventListener("keydown", key);
-  cleanup = () => { clearTimeout(scoreTimer); board.destroy(); window.removeEventListener("keydown", key); };
+  window.addEventListener("keydown", plan.escape, true); // before focus mode and the teacher panel see the same Escape
+  cleanup = () => {
+    clearTimeout(scoreTimer);
+    plan.destroy();
+    board.destroy();
+    window.removeEventListener("keydown", key);
+    window.removeEventListener("keydown", plan.escape, true);
+  };
   show();
 };
 

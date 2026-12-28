@@ -464,13 +464,14 @@ export function mountRepertoire(ctx) {
     const moveTags = (p.tags || []).filter((t) => !X.styleTags.includes(t));
     const count = (k) => p.chapters.filter((c) => c.status === k).length;
     const adding = merge ? count("new") + count("extends") : p.chapters.length;
+    const diagramOnly = merge && p.chapters.some(c => c.status === "duplicate" && c.annotations?.length);
     const statsLine = merge
       ? [count("new") && `${count("new")} new`, count("extends") && `${count("extends")} extend yours`, count("duplicate") && `${count("duplicate")} you already have`].filter(Boolean).join(" · ")
       : `${plural(st.chapters ?? p.chapters.length, "chapter")} · ${plural(st.user_moves ?? 0, "of your moves", "of your moves")}`;
     panel.innerHTML = `<div class="rep-add-head"><h2 id="rep-add-title">${merge ? `Add to “${esc(merge.title)}”` : "Check your repertoire"}</h2>
         <button type="button" class="ghost" data-close>Close</button></div>
       <form class="rep-preview" novalidate>
-        ${merge ? `<p class="small rep-merge-note">From “${esc(p.title)}”. New lines are added as chapters, a line that continues one of yours replaces it, and lines you already have are skipped.</p>` : `
+        ${merge ? `<p class="small rep-merge-note">From “${esc(p.title)}”. New lines are added as chapters, a line that continues one of yours replaces it, and lines you already have keep their moves and gain missing author diagrams.</p>` : `
         <label class="rep-label" for="rep-title">Title</label>
         <input id="rep-title" maxlength="200" required value="${esc(p.title)}">`}
         <div class="rep-meta">
@@ -497,7 +498,7 @@ export function mountRepertoire(ctx) {
         <label class="rep-check"><input type="checkbox" id="rep-train" checked> Add ${merge ? "the new chapters" : "all chapters"} to daily training</label>
         <div class="rep-foot">
           <button type="button" data-back>Back</button>
-          <button class="primary" id="rep-save"${adding ? "" : " disabled"}>${merge ? (adding ? `Add ${plural(adding, "chapter")}` : "Nothing new to add") : "Save repertoire"}</button>
+          <button class="primary" id="rep-save"${adding || diagramOnly ? "" : " disabled"}>${merge ? (adding ? `Add ${plural(adding, "chapter")}` : diagramOnly ? "Add missing diagrams" : "Nothing new to add") : "Save repertoire"}</button>
         </div>
         <p class="rep-err" role="alert" hidden></p>
       </form>`;
@@ -525,7 +526,8 @@ export function mountRepertoire(ctx) {
   async function save() {
     keepPreview();
     const p = state.preview, req = state.request, merge = target();
-    const chapters = p.chapters.filter((c) => c.status !== "duplicate").map(({ title, moves, notes }) => ({ title, moves, notes: notes || {} }));
+    const chapters = p.chapters.filter((c) => c.status !== "duplicate" || c.annotations?.length)
+      .map(({ title, moves, notes, annotations }) => ({ title, moves, notes: notes || {}, annotations: annotations || [] }));
     const train = panel.querySelector("#rep-train").checked;
     const title = (p.title || "").trim();
     if (!merge && !title) { showError("Give the repertoire a title."); panel.querySelector("#rep-title").focus(); return; }
@@ -537,7 +539,7 @@ export function mountRepertoire(ctx) {
     try {
       if (merge) {
         const r = await X.post(`/api/repertoires/${merge.rep_id}/merge`, { chapters, add_to_training: train });
-        X.toast([r.added && `Added ${plural(r.added, "new chapter")}`, r.extended && `extended ${r.extended}`, r.skipped && `skipped ${r.skipped} you already had`]
+        X.toast([r.added && `Added ${plural(r.added, "new chapter")}`, r.extended && `extended ${r.extended}`, r.skipped && `kept ${r.skipped} existing lines`, r.diagrams_added && `added ${plural(r.diagrams_added, "diagram")}`, r.diagram_conflicts && `kept your ${plural(r.diagram_conflicts, "conflicting diagram")}`]
           .filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) + ".", 5000);
         location.hash = `#/lesson/${merge.id}`;
         return;
