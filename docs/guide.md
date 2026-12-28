@@ -102,6 +102,35 @@ needed **calculation**. Patterns shows how your mistakes split, and drills can b
    you've answered, **Ask the teacher** opens a chat about the position on the board: why a move is good or
    bad, what the plan is, what to remember. See [The teacher](teacher.md).
 
+## Understand an opening's plan
+
+On a lesson page, **What's the plan?** opens a visual explanation on the same board. Select a step to
+highlight the piece route or key squares, and switch between your plan and the opponent's counterplay.
+The plan names its chapter and anchor position. Returning to the lesson keeps your chapter, move and
+personal variation.
+
+Dashed routes show ideas over several turns, such as a knight travelling from d2 through f1 to g3.
+They do not predict the opponent's moves or tell you to ignore a threat. Support lines and square rings
+have their own labels. Plans are separate from the moves you are asked to recall in practice.
+
+Prepared plans are included for pilot Italian and Caro-Kann chapters and work without the teacher.
+Other chapters show their existing notes. Imported PGN arrows and coloured squares keep their original
+positions and are labeled as the author's diagrams. To add diagrams to a previously saved repertoire,
+merge the PGN again: existing moves and practice progress stay intact, missing diagrams are added, and
+your saved marks win any conflict.
+
+For a chapter without a prepared plan, **Draft a visual plan** asks your configured teacher for one
+chapter only. This sends the chapter moves and written notes to your provider; automatic game-frequency
+notes are omitted. Review the draft, then use **Keep** to save it. A saved AI plan keeps its source label and
+can be viewed again without another model call. Importing an opening never calls a model automatically.
+Generated strategy is advice, even when its diagrams are structurally valid. A route into a square covered
+by an enemy pawn gets an extra warning that remains visible after Keep. Ask the teacher a follow-up
+when the opponent changes the position or you want the reason behind a step.
+
+Changing a line or its notes can make a saved plan stale. The old arrows are hidden until you replace
+that plan; renaming an opening alone does not invalidate it. If the teacher is unavailable, the original
+lesson or PGN notes remain available.
+
 ## Your own repertoires
 
 Use **Add repertoire** on the Openings page to turn lines you already have into lessons you can study and
@@ -121,7 +150,7 @@ drill, alongside the built-in ones. Pick a source with the tabs:
   and unlisted studies work without a Lichess token; private studies need a Lichess token in Settings.
 
 - **PGN.** Paste a PGN, choose `.pgn` files, or drop them on the box. Several files are joined into one
-  repertoire. Variations become chapters, and comments become notes. Only standard chess from the standard
+  repertoire. Variations become chapters, comments become notes, and author arrows and square highlights keep their board positions. Only standard chess from the standard
   starting position is supported; other games are skipped and named in a warning.
 
 - **From my games.** Build a repertoire from games you have already played as White or Black: your
@@ -152,7 +181,7 @@ existing notes on an extended chapter are kept. The training checkbox becomes **
 daily training**, and conflicts also count positions from the repertoire you are adding to.
 
 **Share** on one of your repertoire cards, or on any lesson page including built-in lessons, offers
-**Download .pgn** and **Copy PGN to clipboard**. The export keeps the title, side, tags and notes, with one
+**Download .pgn** and **Copy PGN to clipboard**. The export keeps the title, side, tags, notes and author diagrams, with one
 game per chapter, so a friend can import it with **Add repertoire → PGN** as a new repertoire or into one of
 theirs.
 

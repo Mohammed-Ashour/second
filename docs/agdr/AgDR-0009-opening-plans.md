@@ -5,7 +5,7 @@ agent: codex
 model: gpt-6.1-sol
 session: c09fe847-8e1b-4b58-aa9f-eb4c176b825b
 trigger: user-prompt
-status: proposed
+status: executed
 ---
 
 # Visual opening plans
@@ -32,7 +32,7 @@ status: proposed
 
 Recommended: **authored chapter plans plus optional saved AI drafts**, because one board-based interaction can explain both built-in and imported material while keeping core lessons useful without AI.
 
-This remains a proposal. Only the interactive mockup and this document are implemented.
+Accepted and implemented on December 28, 2026. Runtime integration, pilot content, import annotations and draft/Keep tests follow this decision.
 
 ### User interaction
 
@@ -63,7 +63,7 @@ This remains a proposal. Only the interactive mockup and this document are imple
 - Plans and opening lines have different meanings and validation. Plan routes never enter `opening_paths`, graded answers or spaced repetition automatically.
 - No new UI framework or image-generation dependency is needed. The existing board can be extended with dashed paths and programmatic square highlights.
 - Dynamic generation is optional and user-triggered. Saved plans need invalidation and provenance; this addresses staleness but not correctness.
-- Current `ARCHITECTURE.md` remains unchanged because no runtime structure has changed. Implementation should update its lesson/teacher boundaries after this proposal is accepted.
+- `ARCHITECTURE.md` now documents the plan API/module, storage, teacher usage accounting, lesson mode and PGN annotations.
 
 ## Artifacts
 

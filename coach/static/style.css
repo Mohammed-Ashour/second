@@ -37,6 +37,7 @@
   --muted: #9c9184;
   --control: color-mix(in srgb, var(--muted) 83%, var(--sheet));
   --arrow-green: #287044; --arrow-red: #b82f32; --arrow-blue: #245696; --arrow-gold: #df8e1d;
+  --plan: #ffd27f; --plan-case: #38220f;  /* opening plans: schematic routes, support lines and key squares on the board */
   --rule: #2f2a24;
   --rule-2: #463e35;
   --accent: #e0a458;     /* brass: what you can press, focus, highlights */
@@ -324,6 +325,17 @@ td.r, th.r { text-align: right; }
 /* coordinates keep the board convention (the opposite square's hue) but are pushed to >= 4.5:1, see --coord-on-* per theme */
 .board .light .coord { color: var(--coord-on-light); } .board .dark .coord { color: var(--coord-on-dark); }
 .board .arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+/* opening plans (board.js planSvg): a dark casing under a light core, so the marks read on both squares in every theme */
+.board .plan-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+:is(.plan-route, .plan-support, .plan-ring) { fill: none; stroke: var(--plan); stroke-linejoin: round; }
+:is(.plan-route, .plan-support, .plan-ring).case { stroke: var(--plan-case); }
+.plan-route { stroke-width: .085; stroke-dasharray: .17 .1; }
+.plan-route.case { stroke-width: .18; stroke-dasharray: .21 .06; stroke-dashoffset: .02; }
+.plan-support { stroke-width: .06; }
+.plan-support.case { stroke-width: .14; }
+.plan-ring { stroke-width: .06; }
+.plan-ring.case { stroke-width: .13; fill: color-mix(in srgb, var(--plan) 16%, transparent); }
+:is(.plan-head, .plan-stop) { fill: var(--plan); stroke: var(--plan-case); stroke-width: .045; stroke-linejoin: round; }
 .board.mini { width: 100%; box-shadow: 0 0 0 3px var(--frame), 0 6px 16px var(--board-shadow); }
 .drag-ghost { position: fixed; pointer-events: none; z-index: 1000; }
 .promo { position: absolute; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; gap: 8px; z-index: 10; }
@@ -1110,6 +1122,7 @@ button.ps-opt { display: inline-flex; align-items: baseline; gap: 6px; padding-r
 :root:is([data-theme="mocha"], [data-theme="frappe"], [data-theme="everforest"], [data-theme="latte"]) {
   --arrow-green: #40a02b; --arrow-red: #d20f39; --arrow-blue: #1e66f5;
   --sel: rgba(137, 180, 250, .45); --check: 243, 139, 168; --target: rgba(17, 17, 27, .3); --scrim: rgba(17, 17, 27, .62);
+  --plan: #ffe08a; --plan-case: #232338;
 }
 :root[data-theme="study-light"] {
   color-scheme: light;

@@ -29,11 +29,16 @@ MAX_CHAPTERS = 300
 MAX_PLIES = 120  # 60 moves each side
 MAX_NOTE = 2000
 MAX_IDEAS = 12
+MAX_ARROWS = 64  # arrows in one diagram (squares are bounded by the board)
+MAX_CHAPTER_MARKS = 500  # arrows and squares in one chapter: variations repeat the diagrams of the moves they share
 OPENINGS_TSV = Path(__file__).parent / "data" / "openings.tsv"
 STUDY_URL_RE = re.compile(r"^https://(?:www\.)?lichess\.org/study/([A-Za-z0-9]{8})(?:/([A-Za-z0-9]{8}))?/?$")
 STUDY_ID_RE = re.compile(r"^[A-Za-z0-9]{8}$")
 GAME_URL_RE = re.compile(r"^https://(?:www\.)?lichess\.org/([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:/(white|black))?(?:#\d+)?/?$")
 COMMAND_RE = re.compile(r"\[%[^\]]*\]")  # [%cal ...], [%csl ...], [%clk ...], [%eval ...]
+MARK_RE = re.compile(r"\[%(?:cal|csl)\s+([^\]]*)\]", re.IGNORECASE)  # the author's arrows and squares
+MARK_TOKEN_RE = re.compile(r"([GRYB])([a-h][1-8])([a-h][1-8])?", re.IGNORECASE)
+MARK_COLORS = {"G": "green", "R": "red", "Y": "yellow", "B": "blue"}
 SIDE_NAME = {"w": "White", "b": "Black"}
 
 
@@ -108,6 +113,108 @@ def _clean(comment: str) -> str:
     return " ".join(COMMAND_RE.sub(" ", comment or "").split())[:MAX_NOTE]
 
 
+# The author's diagrams: chapter["annotations"] is [{"ply", "arrows": [{"from", "to", "color"}], "squares": [{"square",
+# "color"}]}], sorted by ply, one entry per position. ply is the number of moves played, so 0 is the start position.
+
+
+def _diagram(ply: int, arrows: list[tuple[str, str, str]], squares: list[tuple[str, str]]) -> dict | None:
+    """One annotations entry, or None without marks. A repeated arrow or square keeps its first colour."""
+    a = {(x, y): c for x, y, c in reversed(arrows)}
+    s = {x: c for x, c in reversed(squares)}
+    if not a and not s:
+        return None
+    return {
+        "ply": ply,
+        "arrows": [{"from": x, "to": y, "color": a[x, y]} for x, y in dict.fromkeys((x, y) for x, y, _ in arrows)],
+        "squares": [{"square": x, "color": s[x]} for x in dict.fromkeys(x for x, _ in squares)],
+    }
+
+
+def _read_marks(comment: str, ply: int, skipped: list[str]) -> dict | None:
+    """The [%cal ...] arrows and [%csl ...] squares in a comment. Marks that can't be used are added to skipped.
+    Like python-chess, one square is a square and two different ones an arrow, whichever command they are in."""
+    arrows: list[tuple[str, str, str]] = []
+    squares: list[tuple[str, str]] = []
+    for body in MARK_RE.findall(comment):
+        for token in body.replace(",", " ").split():
+            m = MARK_TOKEN_RE.fullmatch(token)
+            if not m:
+                skipped.append(token)
+                continue
+            color, start, end = MARK_COLORS[m[1].upper()], m[2].lower(), (m[3] or m[2]).lower()
+            if start == end:
+                squares.append((start, color))
+            else:
+                arrows.append((start, end, color))
+    out = _diagram(ply, arrows, squares)
+    if out:
+        skipped.extend(a["from"] + a["to"] for a in out["arrows"][MAX_ARROWS:])
+        out["arrows"] = out["arrows"][:MAX_ARROWS]
+    return out
+
+
+def merge_annotations(kept: list[dict], extra: list[dict]) -> tuple[list[dict], int]:
+    """kept plus the diagrams of extra at positions where kept has none, and how many of extra were left out. Two
+    different diagrams of one position are never mixed: the result would be a picture neither author drew."""
+    at = {a["ply"]: a for a in kept}
+    total = sum(len(a["arrows"]) + len(a["squares"]) for a in kept)
+    left_out = 0
+    for a in extra:
+        n = len(a["arrows"]) + len(a["squares"])
+        if a["ply"] in at:
+            left_out += at[a["ply"]] != a
+        elif total + n > MAX_CHAPTER_MARKS:
+            left_out += 1
+        else:
+            at[a["ply"]] = a
+            total += n
+    return [at[k] for k in sorted(at)], left_out
+
+
+def _check_annotations(raw: list, plies: int, where: str) -> list[dict]:
+    """Diagrams sent by a client: known squares and colours, on a position of the line, one entry per position."""
+    if not isinstance(raw, list) or len(raw) > plies + 1:
+        raise RepertoireError(f"{where}: at most one diagram per position.")
+
+    def pick(mark: object, *keys: str) -> tuple[str, ...]:
+        got = tuple(mark.get(k) for k in keys) if isinstance(mark, dict) else ()
+        vals = tuple(v for v in got if isinstance(v, str))
+        if len(vals) != len(keys) or vals[-1] not in MARK_COLORS.values() or any(v not in chess.SQUARE_NAMES for v in vals[:-1]):
+            raise RepertoireError(f"{where}: an arrow or square needs real squares and green, red, yellow or blue.")
+        return vals
+
+    out: dict[int, dict] = {}
+    total = 0
+    for a in raw:
+        ply = a.get("ply") if isinstance(a, dict) else None
+        if not isinstance(ply, int) or isinstance(ply, bool) or not 0 <= ply <= plies:
+            raise RepertoireError(f"{where}: a diagram's ply must be between 0 and {plies}.")
+        if ply in out:
+            raise RepertoireError(f"{where}: two diagrams at ply {ply}.")
+        arrows, squares = a.get("arrows", []), a.get("squares", [])
+        if not isinstance(arrows, list) or not isinstance(squares, list):
+            raise RepertoireError(f"{where}: arrows and squares must be lists.")
+        total += len(arrows) + len(squares)
+        if len(arrows) > MAX_ARROWS or len(squares) > 64 or total > MAX_CHAPTER_MARKS:
+            raise RepertoireError(f"{where} has too many arrows or squares.")
+        pairs = [pick(m, "from", "to", "color") for m in arrows]
+        if any(x == y for x, y, _ in pairs):
+            raise RepertoireError(f"{where}: an arrow needs two different squares.")
+        entry = _diagram(ply, [(x, y, c) for x, y, c in pairs], [(x, c) for x, c in (pick(m, "square", "color") for m in squares)])
+        if entry:
+            out[ply] = entry
+    return [out[k] for k in sorted(out)]
+
+
+def _marks_pgn(entry: dict | None) -> str:
+    """An annotations entry as PGN commands: "[%csl Gd4][%cal Rc4f7]"."""
+    if not entry:
+        return ""
+    csl = ",".join(s["color"][0].upper() + s["square"] for s in entry["squares"])
+    cal = ",".join(a["color"][0].upper() + a["from"] + a["to"] for a in entry["arrows"])
+    return (f"[%csl {csl}]" if csl else "") + (f"[%cal {cal}]" if cal else "")
+
+
 def _notation(sans: list[str], limit: int = 6) -> str:
     out, b = [], chess.Board()
     for san in sans[:limit]:
@@ -132,15 +239,21 @@ def _check_start(game: chess.pgn.Game) -> str | None:
     return None
 
 
-def _paths(game: chess.pgn.Game, max_paths: int) -> list[tuple[list[str], dict[str, str], bool, int]]:
-    """Every root-to-leaf path: (sans, notes by label, is main line, ply where it last branched off)."""
-    out: list[tuple[list[str], dict[str, str], bool, int]] = []
+def _paths(game: chess.pgn.Game, max_paths: int,
+           skipped: list[str]) -> list[tuple[list[str], dict[str, str], list[dict], bool, int]]:
+    """Every root-to-leaf path: (sans, notes by label, annotations, is main line, ply where it last branched off).
+    Marks that can't be used are added to skipped."""
+    out: list[tuple[list[str], dict[str, str], list[dict], bool, int]] = []
 
-    def walk(node: chess.pgn.GameNode, sans: list[str], notes: dict[str, str], main: bool, split: int) -> None:
+    def walk(node: chess.pgn.GameNode, sans: list[str], notes: dict[str, str], marks: list[dict], main: bool,
+             split: int) -> None:
         if len(out) >= max_paths:
             return
+        # A comment before a variation's first move is about the position the variation starts from, on this branch.
+        here = _read_marks(_comment(node), len(sans), skipped)
+        marks = [*marks, here] if here else marks
         if not node.variations or len(sans) >= MAX_PLIES:
-            out.append((sans, notes, main, split))
+            out.append((sans, notes, marks, main, split))
             return
         board = node.board()
         for i, child in enumerate(node.variations):
@@ -153,9 +266,16 @@ def _paths(game: chess.pgn.Game, max_paths: int) -> list[tuple[list[str], dict[s
             n = dict(notes)
             if text:
                 n[label] = text[:MAX_NOTE]
-            walk(child, [*sans, san], n, main and i == 0, len(sans) if i else split)
+            before = _read_marks(_comment(child, True), len(sans), skipped)
+            m = marks
+            if before and here:  # the same author on the same position: one diagram, the move's own marks first
+                both = _read_marks(_marks_pgn(here) + _marks_pgn(before), len(sans), skipped)
+                m = [*marks[:-1], both] if both else marks
+            elif before:
+                m = [*marks, before]
+            walk(child, [*sans, san], n, m, main and i == 0, len(sans) if i else split)
 
-    walk(game, [], {}, True, 10**6)
+    walk(game, [], {}, [], True, 10**6)
     return out
 
 
@@ -184,20 +304,27 @@ def _game_side(game: chess.pgn.Game, names: set[str]) -> str | None:
 
 
 def finish(side: str, chapters: list[dict], warnings: list[str]) -> list[dict]:
-    """Trim, dedupe and drop chapters that are a prefix of another one (their notes move to the longer one)."""
+    """Trim, dedupe and drop chapters that are a prefix of another one (their notes and diagrams move to the
+    longer one). Diagrams of trimmed moves are dropped, never moved to another position."""
     seen: dict[tuple[str, ...], dict] = {}
+    left_out = 0
     for ch in chapters:
         sans = _trim(list(ch["moves"]), side)
         if not sans:
             continue
         labels = {_label_at(sans, i) for i in range(len(sans))}
         notes = {k: v for k, v in ch["notes"].items() if k in labels}
+        marks = [a for a in ch.get("annotations") or [] if a["ply"] <= len(sans)]
         key = tuple(sans)
         if key in seen:
             for k, v in notes.items():
                 seen[key]["notes"].setdefault(k, v)
+            seen[key]["annotations"], n = merge_annotations(seen[key]["annotations"], marks)
+            left_out += n
             continue
-        seen[key] = {"title": ch["title"], "moves": sans, "notes": notes}
+        marks, n = merge_annotations([], marks)
+        left_out += n
+        seen[key] = {"title": ch["title"], "moves": sans, "notes": notes, "annotations": marks}
     keys = list(seen)
     # A key is a prefix of a longer one iff, after sorting, it is a prefix of the next key in sorted order.
     skeys = sorted(keys)
@@ -210,6 +337,11 @@ def finish(side: str, chapters: list[dict], warnings: list[str]) -> list[dict]:
         for k, target in _fold_targets(keys, skeys, drop).items():
             for lab, v in seen[k]["notes"].items():
                 seen[target]["notes"].setdefault(lab, v)
+            seen[target]["annotations"], n = merge_annotations(seen[target]["annotations"], seen[k]["annotations"])
+            left_out += n
+    if left_out:
+        warnings.append(f"{left_out} diagram{'s' * (left_out != 1)} of arrows and squares left out: another line had a "
+                        "different one for the same position, or the line had too many.")
     out = [seen[k] for k in keys if k not in drop]  # original order
     if len(out) > MAX_CHAPTERS:
         warnings.append(f"Only the first {MAX_CHAPTERS} of {len(out)} lines were kept.")
@@ -352,6 +484,7 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
     wrong_side = 0
     capped = False
     cut = False
+    skipped: list[str] = []  # unreadable arrows and squares
     skip_other = side == "auto"  # only auto mode drops chapters of the other side
     stream = io.StringIO(text)
     # Read, orient and collect in one pass so a huge PGN stops at the path limit instead of
@@ -382,14 +515,14 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
         base = _header(game, "ChapterName") or _header(game, "Event")
         intro = _clean(_comment(game))
         if intro:
-            ideas.extend(line.strip() for line in _comment(game).splitlines() if _clean(line))
+            ideas.extend(line.strip() for line in COMMAND_RE.sub(" ", _comment(game)).splitlines() if _clean(line))
             if not base and len(intro) <= 60:
                 base = intro
         remaining = path_limit - len(chapters)
         if remaining <= 0:
             cut = True
             break
-        for sans, notes, main, split in _paths(game, remaining):
+        for sans, notes, marks, main, split in _paths(game, remaining, skipped):
             if len(sans) >= MAX_PLIES:
                 capped = True
             if main:
@@ -397,7 +530,7 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
             else:
                 lab = _label_at(sans, split) if split < len(sans) else ""
                 title = f"{base}: {lab}" if base and lab else ""
-            chapters.append({"title": title[:200], "moves": sans, "notes": notes})
+            chapters.append({"title": title[:200], "moves": sans, "notes": notes, "annotations": marks})
         if len(chapters) >= path_limit:
             cut = True
             break
@@ -410,6 +543,9 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
         warnings.append(
             f"{wrong_side} chapter{'s' * (wrong_side != 1)} for {SIDE_NAME['w' if side == 'b' else 'b']} "
             "were skipped; import them as a separate repertoire.")
+    if skipped:
+        warnings.append(f"{len(skipped)} unreadable or extra board mark{'s' * (len(skipped) != 1)} "
+                        "(arrows and coloured squares) left out.")
     if capped:
         warnings.append(f"Lines longer than {MAX_PLIES // 2} moves were cut.")
     if cut:
@@ -424,7 +560,8 @@ def parse_pgn(text: str, side: str = "auto", user_names: list[str] | None = None
 
 
 def validate(side: str, chapters: list[dict]) -> list[dict]:
-    """Server-side check of chapters sent by a client: replay every move, canonical SAN, notes on real moves only."""
+    """Server-side check of chapters sent by a client: replay every move, canonical SAN, notes on real moves only,
+    diagrams on real positions only."""
     if side not in ("w", "b"):
         raise RepertoireError("side must be w or b")
     if not chapters:
@@ -456,7 +593,8 @@ def validate(side: str, chapters: list[dict]) -> list[dict]:
             text = str(v).strip()[:MAX_NOTE]
             if text:
                 notes[k] = text
-        out.append({"title": str(ch.get("title") or "").strip()[:200], "moves": sans, "notes": notes})
+        marks = _check_annotations(ch.get("annotations") or [], len(sans), f"Line {i}")
+        out.append({"title": str(ch.get("title") or "").strip()[:200], "moves": sans, "notes": notes, "annotations": marks})
     warnings: list[str] = []
     out = finish(side, out, warnings)
     if not out:
@@ -472,7 +610,8 @@ def validate(side: str, chapters: list[dict]) -> list[dict]:
 
 
 def export_pgn(lesson: dict) -> str:
-    """One game per chapter, with the chapter name, orientation and notes as comments. parse_pgn reads it back."""
+    """One game per chapter, with the chapter name, orientation, notes as comments and the author's arrows and squares
+    as [%cal] and [%csl]. parse_pgn reads it back. Opening plans are left out: a drafted plan isn't the author's text."""
     out = []
     orientation = "white" if lesson["side"] == "w" else "black"
     for i, ch in enumerate(lesson["chapters"]):
@@ -488,13 +627,16 @@ def export_pgn(lesson: dict) -> str:
         if lesson.get("tags"):
             game.headers["Tags"] = "; ".join(t.replace(";", ",") for t in lesson["tags"])
         game.headers["Result"] = "*"
-        if i == 0 and lesson.get("ideas"):
-            _set_comment(game, "\n".join(lesson["ideas"]))
+        marks = {a["ply"]: _marks_pgn(a) for a in ch.get("annotations") or []}
+        ideas = lesson.get("ideas") or [] if i == 0 else []
+        if ideas or 0 in marks:
+            _set_comment(game, "\n".join([*ideas, *([marks[0]] if 0 in marks else [])]))
         node: chess.pgn.GameNode = game
-        for p in plies_of(ch):
+        for ply, p in enumerate(plies_of(ch), 1):
             node = node.add_variation(chess.Move.from_uci(p["uci"]))
-            if p["note"]:
-                _set_comment(node, p["note"])
+            text = " ".join(t for t in (p["note"], marks.get(ply, "")) if t)
+            if text:
+                _set_comment(node, text)
         out.append(str(game))
     return "\n\n".join(out) + "\n"
 

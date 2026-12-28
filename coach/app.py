@@ -27,6 +27,7 @@ from coach.bots import router as bots_router
 from coach.importers import AccountError, add_account, index_moves, parse_account, platform_name
 from coach.motifs import MOTIFS
 from coach.pgn_import import import_pgn
+from coach.plans_api import router as plans_router
 from coach.repertoire_api import router as repertoire_router
 from coach.saved import router as saved_router
 from coach.teacher import router as teacher_router
@@ -58,6 +59,7 @@ app.include_router(teacher_router)
 app.include_router(saved_router)
 app.include_router(activity_router)
 app.include_router(repertoire_router)
+app.include_router(plans_router)
 app.include_router(bots_router)
 
 

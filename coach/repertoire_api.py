@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import time
+from typing import Any
 
 import chess
 from fastapi import APIRouter, HTTPException
@@ -37,6 +38,7 @@ class ChapterIn(BaseModel):
     title: str = ""
     moves: list[str]
     notes: dict[str, str] = {}
+    annotations: list[dict[str, Any]] = []  # the author's arrows and squares, checked by repertoire.validate
 
 
 class RepertoireIn(BaseModel):
@@ -167,8 +169,9 @@ def create(body: RepertoireIn) -> dict:
              body.source, (body.source_ref or "")[:500] or None, now, now),
         ).lastrowid
         c.executemany(
-            "INSERT INTO rep_chapters(rep_id, ord, title, moves, notes) VALUES (?, ?, ?, ?, ?)",
-            [(rid, i, ch["title"], " ".join(ch["moves"]), json.dumps(ch["notes"])) for i, ch in enumerate(chapters)],
+            "INSERT INTO rep_chapters(rep_id, ord, title, moves, notes, annotations) VALUES (?, ?, ?, ?, ?, ?)",
+            [(rid, i, ch["title"], " ".join(ch["moves"]), json.dumps(ch["notes"]), json.dumps(ch["annotations"]))
+             for i, ch in enumerate(chapters)],
         )
     lessons.invalidate()
     out: dict = {"id": rid, "lesson_id": f"u{rid}", "chapters": len(chapters)}
@@ -195,6 +198,8 @@ def merge(rid: int, body: MergeIn) -> dict:
     c = db.connect()
     new_idx: list[int] = []
     extended = 0
+    diagrams_added = 0
+    diagram_conflicts = 0
     grown: dict[int, list[str]] = {}  # chapter index -> its new, longer moves
     c.execute("BEGIN IMMEDIATE")
     try:
@@ -204,13 +209,28 @@ def merge(rid: int, body: MergeIn) -> dict:
             if ch["status"] == "extends":
                 old = target["chapters"][ch["extends"]]
                 notes = {**ch["notes"], **old["notes"]}  # keep your existing notes where both have one
-                c.execute("UPDATE rep_chapters SET moves = ?, notes = ? WHERE rep_id = ? AND ord = ?",
-                          (" ".join(ch["moves"]), json.dumps(notes), rid, ch["extends"]))
+                marks, conflicts = repertoire.merge_annotations(old["annotations"], ch["annotations"])  # and your diagrams
+                diagrams_added += len(marks) - len(old["annotations"])
+                diagram_conflicts += conflicts
+                c.execute("UPDATE rep_chapters SET moves = ?, notes = ?, annotations = ? WHERE rep_id = ? AND ord = ?",
+                          (" ".join(ch["moves"]), json.dumps(notes), json.dumps(marks), rid, ch["extends"]))
                 grown[ch["extends"]] = list(ch["moves"])
                 extended += 1
+            elif ch["status"] == "duplicate" and ch["annotations"]:
+                # Reimporting an already-saved line can fill missing author diagrams without changing moves/progress.
+                for idx, moves in enumerate(existing):
+                    if moves[:len(ch["moves"])] != ch["moves"]:
+                        continue
+                    stored = c.execute("SELECT annotations FROM rep_chapters WHERE rep_id = ? AND ord = ?", (rid, idx)).fetchone()
+                    old_marks = json.loads(stored["annotations"] or "[]")
+                    marks, conflicts = repertoire.merge_annotations(old_marks, ch["annotations"])
+                    diagrams_added += len(marks) - len(old_marks)
+                    diagram_conflicts += conflicts
+                    c.execute("UPDATE rep_chapters SET annotations = ? WHERE rep_id = ? AND ord = ?", (json.dumps(marks), rid, idx))
             elif ch["status"] == "new":
-                c.execute("INSERT INTO rep_chapters(rep_id, ord, title, moves, notes) VALUES (?, ?, ?, ?, ?)",
-                          (rid, top, ch["title"], " ".join(ch["moves"]), json.dumps(ch["notes"])))
+                c.execute("INSERT INTO rep_chapters(rep_id, ord, title, moves, notes, annotations) VALUES (?, ?, ?, ?, ?, ?)",
+                          (rid, top, ch["title"], " ".join(ch["moves"]), json.dumps(ch["notes"]),
+                           json.dumps(ch["annotations"])))
                 new_idx.append(top)
                 top += 1
         c.execute("UPDATE repertoires SET updated_at = ? WHERE id = ?", (int(time.time()), rid))
@@ -233,6 +253,8 @@ def merge(rid: int, body: MergeIn) -> dict:
             for ln in db.rows("SELECT id FROM lines WHERE lesson = ?", (f"u{rid}:{idx}",)):
                 extend_line(ln["id"], ucis)
     out: dict = {"added": len(new_idx), "extended": extended, "skipped": sum(ch["status"] == "duplicate" for ch in marked)}
+    out["diagrams_added"] = diagrams_added
+    out["diagram_conflicts"] = diagram_conflicts
     if body.add_to_training and new_idx:
         from coach.training import LessonAdd, lesson_add
 

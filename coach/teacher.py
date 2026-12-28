@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Generator, Iterator
@@ -102,8 +103,35 @@ def models() -> list[dict]:
 
 
 def refresh_models() -> None:
-    global _models_cache
+    global _models_cache, _not_ready
     _models_cache = (0.0, "", [])
+    _not_ready = (0.0, "")
+
+
+_not_ready: tuple[float, str] = (0.0, "")  # when pi last listed no models, so a page load doesn't run it again
+
+
+def ready() -> bool:
+    """Whether the teacher can answer: pi is installed and logged in. A "no" is remembered for a minute."""
+    global _not_ready
+    pi = pi_path()
+    if not pi or (_not_ready[1] == pi and time.time() - _not_ready[0] < 60):
+        return False
+    if models():
+        return True
+    _not_ready = (time.time(), pi)
+    return False
+
+
+def ready_cached() -> bool | None:
+    """`ready()` without running pi: None when nothing is known yet (call `ready()` to find out)."""
+    pi = pi_path()
+    if not pi or (_not_ready[1] == pi and time.time() - _not_ready[0] < 60):
+        return False
+    at, cached_pi, cached = _models_cache
+    if cached and cached_pi == pi and time.time() - at < 600:
+        return True
+    return None
 
 
 def _pick_effective_model() -> str:
@@ -653,8 +681,10 @@ def refresh() -> dict:
 def _today() -> dict:
     start = int(datetime.combine(date.today(), datetime.min.time()).timestamp())
     r = db.required(
-        "SELECT COUNT(*) AS n, COALESCE(SUM(cost), 0) AS cost FROM teacher_messages WHERE role = 'assistant' AND created_at >= ?",
-        (start,),
+        """SELECT COUNT(*) AS n, COALESCE(SUM(cost), 0) AS cost FROM (
+               SELECT cost FROM teacher_messages WHERE role = 'assistant' AND created_at >= ?
+               UNION ALL SELECT cost FROM teacher_usage WHERE created_at >= ?)""",
+        (start, start),
     )
     return {"answers": r["n"], "cost": r["cost"]}
 
@@ -740,6 +770,25 @@ def _reserve(cid: str) -> None:
 def _release(cid: str) -> None:
     with _run_lock:
         _reserved.pop(cid, None)
+
+
+def count_request(kind: str, model: str) -> int:
+    """Count one model call outside a chat toward the daily cap before it is made, so a failed one counts too.
+    Atomic with the answers being written. Raises 429."""
+    with _run_lock:
+        over = _over_daily_cap(len(_reserved))
+        if over:
+            raise HTTPException(429, over)
+        with db.connect() as c:
+            row = c.execute(
+                "INSERT INTO teacher_usage(kind, model, created_at) VALUES (?, ?, ?)", (kind, model, int(time.time()))
+            )
+        return row.lastrowid or 0
+
+
+def record_cost(usage: int, cost: float) -> None:
+    with db.connect() as c:
+        c.execute("UPDATE teacher_usage SET cost = ? WHERE id = ?", (cost, usage))
 
 
 def _reserved_stream(cid: str, gen: Iterator[str]) -> Generator[str]:
@@ -871,6 +920,65 @@ def _pi(cid: str, model: str, prompt: str) -> Generator[str, None, tuple[list[st
         with _run_lock:
             _running.pop(cid, None)
     return texts, cost, error
+
+
+def one_shot(model: str, system: str, prompt: str, timeout: int) -> tuple[str, float, str | None]:
+    """(answer, cost, error) from one pi run without a session, tools or context files."""
+    thinking = db.setting("teacher_thinking") or "low"
+    cmd = [
+        pi_path() or "pi",
+        "--mode", "json", "--no-session", "--offline",
+        "--model", model, "--thinking", thinking if thinking in THINKING else "low",
+        "--no-tools", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-mcp",
+        "--no-themes", "--system-prompt", system, "--", prompt,
+    ]  # fmt: skip
+    text, cost, error = "", 0.0, None
+    expired = threading.Event()
+    with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryFile() as stderr:
+        try:
+            proc = subprocess.Popen(
+                cmd, cwd=cwd, env=pi_setup.pi_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=stderr
+            )
+        except OSError as e:
+            return "", 0.0, f"Couldn't run pi: {e}"
+
+        def stop() -> None:
+            expired.set()
+            proc.kill()
+
+        timer = threading.Timer(timeout, stop)
+        timer.start()
+        try:
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                try:
+                    ev = json.loads(raw.decode("utf-8", "replace"))
+                except json.JSONDecodeError:
+                    continue
+                m = ev.get("message") if isinstance(ev, dict) and ev.get("type") == "message_end" else None
+                if not isinstance(m, dict) or m.get("role") != "assistant":
+                    continue
+                cost += float(((m.get("usage") or {}).get("cost") or {}).get("total") or 0)
+                if m.get("stopReason") in ("error", "aborted"):
+                    error = str(m.get("errorMessage") or m.get("stopReason"))[:300]
+                else:  # an answer after a failed attempt: pi retried by itself
+                    error = None
+                text = "".join(b.get("text", "") for b in m.get("content") or [] if b.get("type") == "text").strip()
+            proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            if proc.stdout:
+                proc.stdout.close()
+        if expired.is_set():
+            return "", cost, f"no answer within {timeout} seconds"
+        if not error and (proc.returncode or not text):
+            stderr.seek(0)
+            err = stderr.read().decode("utf-8", "replace").strip()
+            error = err.splitlines()[-1][:300] if err else f"pi exited with code {proc.returncode} and no answer"
+    return text, cost, error
 
 
 def _known(cid: str, extra: set[str]) -> set[str]:

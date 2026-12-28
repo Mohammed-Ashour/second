@@ -34,6 +34,9 @@ The first request for a line builds its legal moves or notation. Bounded in-memo
 | `coach/pgn_import.py` | PGN import (ChessUp exports, over-the-board games) |
 | `coach/analysis.py` | Stockfish + Pawn analysis workers, drill creation, sync scheduler |
 | `coach/motifs.py` | Names each mistake: hanging material, allowed tactic, missed mate... |
+| `coach/plans.py`, `coach/plans_api.py` | Chapter plan validation, saved drafts, explicit generation and Keep API |
+| `coach/static/openingplans.js` | Lesson-board plan mode, source labels, AI draft preview and restoring study state |
+| `coach/data/opening_plans.json` | Authored pilot plans, separate from practice lines |
 | `coach/lessons.py` | Opening lessons: lines and the idea behind each key move |
 | `coach/repertoire.py` | Imported repertoires: opening search, PGN and Lichess study parsing, masters lines, building from your games, merge, export |
 | `coach/repertoire_api.py` | Repertoire API: previews, saving, merging, listing, rename, delete, PGN export |

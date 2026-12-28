@@ -149,6 +149,15 @@ CREATE TABLE IF NOT EXISTS teacher_messages (
     cost REAL NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
+-- Teacher model calls outside a chat, failed ones included. They count toward teacher_daily_cap like answers do.
+CREATE TABLE IF NOT EXISTS teacher_usage (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,                 -- plan
+    model TEXT NOT NULL,
+    cost REAL NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS teacher_usage_at ON teacher_usage(created_at);
 
 -- Lines you saved from the analysis board or the repertoire page, trained move by move.
 CREATE TABLE IF NOT EXISTS opening_paths (
@@ -194,7 +203,19 @@ CREATE TABLE IF NOT EXISTS rep_chapters (
     title TEXT NOT NULL,
     moves TEXT NOT NULL,                -- space separated SAN from the standard start
     notes TEXT NOT NULL DEFAULT '{}',   -- JSON {"3.Bc4": "text", "3...Bc5": "text"}
+    annotations TEXT NOT NULL DEFAULT '[]', -- JSON [{ply, arrows: [{from, to, color}], squares: [{square, color}]}]
     UNIQUE (rep_id, ord)
+);
+-- AI-drafted opening plans you kept, one per chapter (coach/plans.py). Shown only while source_hash still matches.
+CREATE TABLE IF NOT EXISTS opening_plans (
+    lesson TEXT NOT NULL,               -- lesson id: "italian" or "u<repertoire id>"
+    chapter INTEGER NOT NULL,           -- chapter index in the lesson
+    rep_id INTEGER REFERENCES repertoires(id) ON DELETE CASCADE,  -- NULL for a built-in lesson
+    plan TEXT NOT NULL,                 -- JSON
+    source_hash TEXT NOT NULL,          -- the chapter content it was drafted from
+    model TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (lesson, chapter)
 );
 
 -- Analysis boards (a move tree) you saved.
@@ -261,6 +282,7 @@ MIGRATIONS = [
     ("teacher_messages", "revised", "INTEGER NOT NULL DEFAULT 0"),  # 1: rewritten after failing the Stockfish check
     ("accounts", "synced_through", "INTEGER"),
     ("games", "bot", "TEXT"),
+    ("rep_chapters", "annotations", "TEXT NOT NULL DEFAULT '[]'"),  # the PGN author's arrows and circles
 ]
 
 DEFAULT_SETTINGS = {

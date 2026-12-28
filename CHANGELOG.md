@@ -4,6 +4,13 @@ All notable changes to Second are documented here. The format is based on [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Visual opening-plan mode with step-by-step piece routes, key squares, both sides' ideas and a return to the same lesson position.
+- Offline pilot plans for Italian and Caro-Kann chapters, plus existing notes for other chapters.
+- Optional one-chapter AI plan drafts with explicit Keep, source labels, usage limits and stale-content detection.
+- Preservation of PGN author arrows and square highlights through repertoire preview, saving, merging and export.
+
 ## [0.3.1] - 2026-12-24
 
 ### Fixed

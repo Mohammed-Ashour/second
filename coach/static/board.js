@@ -78,6 +78,37 @@ function arrowsSvg(arrows, orientation, circles = []) {
   return `<svg class="arrows" viewBox="0 0 8 8">${parts.join("")}</svg>`;
 }
 
+// Schematic plan marks (openingplans.js), drawn under the ordinary arrows and never mixed with the user's own marks:
+// routes [{path: [square, ...]}] are dashed, cased paths over several turns; support [[from, to]] are plain lines without
+// a head; rings [{sq, color?}] mark key squares. Each shape is drawn twice (casing, then core) to read on every board.
+function planSvg({ routes = [], support = [], rings = [] }, orientation) {
+  const at = (sq) => sqXY(sq, orientation);
+  const toward = ([x1, y1], [x2, y2], d) => {
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    return [x1 + ((x2 - x1) / len) * d, y1 + ((y2 - y1) / len) * d];
+  };
+  const list = (pts) => pts.map((p) => p.map((n) => n.toFixed(3)).join(",")).join(" ");
+  const out = [];
+  for (const { sq, color } of rings) {
+    const [cx, cy] = at(sq);
+    out.push(`<circle class="plan-ring case" cx="${cx}" cy="${cy}" r=".41"/><circle class="plan-ring core" cx="${cx}" cy="${cy}" r=".41"${color ? ` style="stroke:${color}"` : ""}/>`);
+  }
+  for (const [from, to] of support) {
+    const a = at(from), b = at(to), pts = list([toward(a, b, 0.3), toward(b, a, 0.3)]);
+    out.push(`<polyline class="plan-support case" points="${pts}"/><polyline class="plan-support core" points="${pts}"/>`);
+  }
+  for (const { path } of routes) {
+    const pts = path.map(at), n = pts.length;
+    const tip = toward(pts[n - 1], pts[n - 2], 0.1), base = toward(pts[n - 1], pts[n - 2], 0.38);
+    const px = (tip[1] - base[1]) * 0.6, py = (base[0] - tip[0]) * 0.6;
+    const line = list([toward(pts[0], pts[1], 0.26), ...pts.slice(1, -1), base]);
+    const head = list([tip, [base[0] + px, base[1] + py], [base[0] - px, base[1] - py]]);
+    out.push(`<polyline class="plan-route case" points="${line}"/><polyline class="plan-route core" points="${line}"/>
+      ${pts.slice(1, -1).map(([x, y]) => `<circle class="plan-stop" cx="${x}" cy="${y}" r=".1"/>`).join("")}<polygon class="plan-head" points="${head}"/>`);
+  }
+  return `<svg class="plan-marks" viewBox="0 0 8 8" aria-hidden="true">${out.join("")}</svg>`;
+}
+
 // Material: what each side has captured, and who is ahead (pawn = 1, knight and bishop = 3, rook = 5, queen = 9).
 // Captures count against the full set, or against `startMap` (the start position's map) for a game from a set-up FEN.
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -157,6 +188,7 @@ export class Board {
     this.drag = null;
     this.drawn = []; // right-click arrows [{uci, color}]
     this.circles = []; // right-click circles [{sq, color}]
+    this.plan = null; // schematic marks {routes, support, rings}: see planSvg
     this.rdrag = null;
     this.focusSq = null; // the square holding the board's single tab stop
     this._pending = []; // announcements collected this tick, spoken together
@@ -174,7 +206,7 @@ export class Board {
     this.render();
   }
 
-  set({ fen, legal, movable, last, arrows, marks } = {}) {
+  set({ fen, legal, movable, last, arrows, marks, plan } = {}) {
     const prevMap = this.map, prevLast = this.last;
     const moved = fen !== undefined && fen.split(" ")[0] !== this.fen.split(" ")[0];
     if (marks !== undefined) this.marks = marks || {};
@@ -184,6 +216,7 @@ export class Board {
     if (movable !== undefined) this.movable = movable;
     if (last !== undefined) this.last = last;
     if (arrows !== undefined) this.arrows = arrows || [];
+    if (plan !== undefined) this.plan = plan;
     this.selected = null;
     this.render();
     // Speak a move that arrived from outside (the opponent's reply, stepping through a game), not our own echo.
@@ -195,6 +228,16 @@ export class Board {
   destroy() {
     window.removeEventListener("pointermove", this._onMove);
     window.removeEventListener("pointerup", this._onUp);
+  }
+
+  // Everything a temporary view of another position must put back, including the user's own drawings.
+  snapshot() {
+    const { fen, legal, movable, last, arrows, marks, checkSquare, drawn, circles, plan, onMove } = this;
+    return { fen, legal, movable, last, arrows, marks, checkSquare, plan, onMove, drawn: [...drawn], circles: [...circles] };
+  }
+  restore(state) {
+    Object.assign(this, state, { selected: null, rdrag: null });
+    this.render();
   }
 
   setOrientation(o) { this.orientation = o; this.render(); }
@@ -246,6 +289,7 @@ export class Board {
     if (targets.has(sq)) bits.push(p ? "can capture" : "can move here");
     if (this.last && (this.last.slice(0, 2) === sq || this.last.slice(2, 4) === sq)) bits.push("last move");
     if (inCheck === sq) bits.push("in check");
+    if (this.plan?.rings?.some((r) => r.sq === sq)) bits.push("marked");
     if (this.marks[sq]) bits.push(MARK_WORD[this.marks[sq]] || this.marks[sq]);
     return bits.join(", ");
   }
@@ -364,7 +408,7 @@ export class Board {
     }
     a11yNodes();
     const side = this.orientation === "w" ? "White" : "Black";
-    this.el.innerHTML = `${top}<div class="board" role="grid" aria-label="Chess board, ${side} at the bottom" aria-describedby="board-help">${cells.join("")}${this._overlay()}</div>${bottom}`;
+    this.el.innerHTML = `${top}<div class="board" role="grid" aria-label="Chess board, ${side} at the bottom" aria-describedby="board-help">${cells.join("")}${this.plan ? planSvg(this.plan, this.orientation) : ""}${this._overlay()}</div>${bottom}`;
     this.boardEl = this.el.querySelector(".board");
     if (hadFocus) this.boardEl.querySelector(`[data-sq="${this.focusSq}"]`)?.focus({ preventScroll: true });
   }
