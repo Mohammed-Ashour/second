@@ -207,6 +207,8 @@ def test_lesson_actions_close_the_plan(page: Page, base_url: str, assert_no_erro
 
 def test_notes_work_without_a_teacher(page: Page, no_pi_server: dict[str, Any], assert_no_errors: Check) -> None:
     seen = record(page)
+    # The evaluation bar asks Stockfish, which a CI runner may not have; that 503 is handled and not what this test is about.
+    page.route("**/api/lesson-score", lambda r: r.fulfill(json={"score": "+0.30", "white": 0.55}))
     open_lesson(page, no_pi_server["base"], ch=1, pos=3)
     board = page.evaluate(PLACEMENT)
     open_plan(page)
