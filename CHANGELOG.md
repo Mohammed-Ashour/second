@@ -4,6 +4,8 @@ All notable changes to Second are documented here. The format is based on [Keep 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Added
 
 - Visual opening-plan mode with step-by-step piece routes, key squares, both sides' ideas and a return to the same lesson position.
